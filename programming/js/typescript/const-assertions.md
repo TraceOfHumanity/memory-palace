@@ -1,355 +1,797 @@
-# TypeScript: const assertions (`as const`)
+# TypeScript: розширення літералів і const assertions (`as const`)
 
-## 0. Загальна ідея
+Коли TS виводить тип зі значення, він часто **розширює** (widening) літерал до загального типу: `"GET"` → `string`, `[1, 2]` → `number[]`. `as const` вимикає розширення: значення отримує найвужчий можливий тип — літерали, `readonly`-властивості, `readonly`-кортежі. Ця нотатка пояснює, коли і чому відбувається розширення, як працює `as const`, і споріднені інструменти — `const`-параметри типу і `satisfies`.
 
-`as const` — це інструкція компілятору: «виведи для цього значення найвужчий, найконкретніший можливий тип, а не загальний». Без неї TS зазвичай «розширює» (widening) конкретні літерали до їхніх загальних типів (`string`, `number`) — бо припускає, що значення може бути змінене пізніше. `as const` вимикає це розширення.
+Пов'язані нотатки: [TypeScript — зміст](TypeScript%20—%20зміст.md), [basic-types.md](basic-types.md), [enums.md](enums.md), [satisfies.md](satisfies.md), [typeof-and-keyof.md](typeof-and-keyof.md), [generics.md](generics.md).
 
-Це не пов'язано з ключовим словом `const` (яке забороняє перепризначення змінної в JS, детально — `common/variables-and-execution-context/const.md`): `as const` — окрема, TS-специфічна конструкція для типів, хоча назва навмисно перегукується з `const`.
+Під прикладами коду стоїть блок результатів: `ім'я: тип` — тип, який виводить компілятор; `✗ рядок N, TSxxxx` — помилка компілятора в рядку N блоку; `▶` — те, що програма друкує в консоль.
 
-## 1. Type widening — чому TS «розширює» типи за замовчуванням
+---
+
+## 1. Розширення (widening): що і коли
+
+TS виводить тип, думаючи про те, **що потім можна буде покласти** в це місце.
 
 ```ts
-let mutableString = "hello"; // TS виводить широкий тип: string (не "hello")
-mutableString = "goodbye"; // ok — TS заздалегідь "передбачив", що let можна перепризначити
-
-const constString = "hello"; // а тут TS виводить вузький тип: "hello" (літерал!)
-// constString = "goodbye"; // ❌ Cannot assign to 'constString' because it is a constant.
+const a = "hello";
+let b = "hello";
+const obj = { method: "GET", retries: 3 };
+const arr = ["a", "b"];
+const t = [1, "x"];
 ```
 
-Це логічно для змінних (`let`/`var` — широкий тип, `const` — вузький), але всередині об'єктів і масивів TS «розширює» типи властивостей незалежно від того, `const` це чи `let` — саме це й вирішує `as const`:
-
-```ts
-const pointWithoutAsConst = { x: 10, y: 20 };
-// тип pointWithoutAsConst — { x: number; y: number }, а не { x: 10; y: 20 } —
-// хоча сама змінна оголошена через const! Причина: const захищає лише
-// binding змінної, а не вміст об'єкта (детально —
-// common/data-structures/Object/Object.md, розділ про const vs freeze):
-pointWithoutAsConst.x = 999; // ok — властивість об'єкта мутабельна, тому TS і не звужував тип до 10
+```text
+a: "hello"
+b: string
+obj: { method: string; retries: number; }
+arr: string[]
+t: (string | number)[]
 ```
 
-## 2. `as const` на об'єкті — фіксує і типи властивостей, і readonly
+- `const a` ніколи не зміниться → тип `"hello"`.
+- `let b` можна переприсвоїти будь-яким рядком → `string`.
+- Властивості об'єкта змінювані навіть у `const`-змінній: `const` захищає лише **прив'язку** (binding), а не вміст. Тому `method: string`.
+- Масив — змінювана колекція → `string[]`; кортеж не виводиться ніколи.
+
+### 1.1. Наслідок: значення «не підходить» туди, куди мало б
 
 ```ts
-const pointWithAsConst = { x: 10, y: 20 } as const;
-// тип: { readonly x: 10; readonly y: 20 } — конкретні літерали, а не number, і readonly
+type Method = "GET" | "POST";
+function request(url: string, method: Method) {}
+const options = { url: "/api", method: "GET" };
+request(options.url, options.method);
+```
 
-// pointWithAsConst.x = 999; // ❌ Cannot assign to 'x' because it is a read-only property.
+```text
+✗ рядок 4, TS2345: Argument of type 'string' is not assignable to parameter of type 'Method'.
+```
 
-console.log(pointWithAsConst.x); // 10 — тип точно 10, не "будь-яке число"
+`options.method` має тип `string`, а `string` ширший за `"GET" | "POST"`. Логічно все правильно, але тип загубив інформацію.
 
-function acceptsExactTen(value: 10) {
-  console.log(value);
+### 1.2. Літеральні типи, що «розширюються»
+
+Тонкість: `const a = "hello"` дає не просто `"hello"`, а **widening literal type** — літерал, який розшириться, щойно потрапить у змінюване місце:
+
+```ts
+const a = "hello";
+let b = a;
+const c = a;
+const box = { v: a };
+const explicit: "hello" = "hello";
+let d = explicit;
+```
+
+```text
+b: string
+c: "hello"
+box: { v: string; }
+d: "hello"
+```
+
+Літерал з явною анотацією (`explicit: "hello"`) — non-widening: він не розширюється.
+
+## 2. `as const` на об'єкті
+
+```ts
+const options = { url: "/api", method: "GET", retry: { count: 3 } } as const;
+options.method = "POST";
+options.retry.count = 5;
+```
+
+```text
+options: { readonly url: "/api"; readonly method: "GET"; readonly retry: { readonly count: 3; }; }
+✗ рядок 2, TS2540: Cannot assign to 'method' because it is a read-only property.
+✗ рядок 3, TS2540: Cannot assign to 'count' because it is a read-only property.
+```
+
+`as const` робить три речі одночасно і **рекурсивно**, на всіх рівнях вкладеності:
+
+1. літерали не розширюються (`"GET"`, `3`);
+2. усі властивості стають `readonly`;
+3. масиви стають `readonly`-кортежами.
+
+Тепер приклад з §1.1 компілюється:
+
+```ts
+type Method = "GET" | "POST";
+function request(url: string, method: Method) {}
+const options = { url: "/api", method: "GET" } as const;
+request(options.url, options.method);
+```
+
+## 3. `as const` на масиві
+
+```ts
+const roles = ["admin", "user", "guest"] as const;
+type Role = (typeof roles)[number];
+roles.push("x");
+const first = roles[0];
+const len = roles.length;
+```
+
+```text
+roles: readonly ["admin", "user", "guest"]
+Role: "admin" | "user" | "guest"
+first: "admin"
+len: 3
+✗ рядок 3, TS2339: Property 'push' does not exist on type 'readonly ["admin", "user", "guest"]'.
+```
+
+Це найпоширеніший патерн: **одне джерело правди** — масив значень існує в рантаймі (його можна перебрати, показати в списку, валідувати), а union-тип виводиться з нього автоматично. `T[number]` — індексний доступ «будь-яким числовим індексом», тобто union усіх елементів ([indexed-access-types.md](indexed-access-types.md)).
+
+```ts
+const roles = ["admin", "user", "guest"] as const;
+type Role = (typeof roles)[number];
+function isRole(s: string): s is Role {
+  return (roles as readonly string[]).includes(s);
 }
-acceptsExactTen(pointWithAsConst.x); // 10 — ✅ тип точно 10, підходить
-// acceptsExactTen(pointWithoutAsConst.x); // ❌ Argument of type 'number' is not assignable to parameter of type '10'.
+console.log(isRole("admin"), isRole("root"));
 ```
 
-## 3. `as const` на масиві — звичайний масив стає readonly tuple
-
-```ts
-const arrWithoutAsConst = [1, 2, 3];
-// тип: number[] — звичайний, мутабельний масив
-arrWithoutAsConst.push(4); // ok
-
-const arrWithAsConst = [1, 2, 3] as const;
-// тип: readonly [1, 2, 3] — readonly tuple з конкретними літералами
-// arrWithAsConst.push(4); // ❌ Property 'push' does not exist on type 'readonly [1, 2, 3]'.
-// arrWithAsConst[0] = 999; // ❌ Cannot assign to '0' because it is a read-only property.
-
-console.log(arrWithAsConst); // [ 1, 2, 3 ]
+```text
+▶ true false
 ```
 
-Це й пояснює трюк `(typeof responseTuple)[number]` з [typeof-and-keyof.md](typeof-and-keyof.md): саме `as const` перетворює звичайний масив на tuple, з якого можна «витягти» union конкретних значень, а не просто розширений `number`/`string`.
+Зверни увагу на `roles as readonly string[]`: `roles.includes(s)` з `s: string` не скомпілювався б, бо `includes` у кортежу літералів приймає лише ці літерали. Розширення через `as` до `readonly string[]` — безпечне (це вгору по ієрархії).
 
-## 4. Найпоширеніше застосування: замінник enum без рантайм-коду
-
-Класична проблема: без `as const` літеральний union доводиться оголошувати двічі — один раз як рядкові значення (для рантайму), і ще раз як тип (для перевірки) — з ризиком, що вони розійдуться.
+## 4. Замінник enum
 
 ```ts
-// ❌ без as const — TS "розширює" значення властивостей до string
-const DirectionsWidened = {
-  UP: "up",
-  DOWN: "down",
-  LEFT: "left",
-  RIGHT: "right",
-};
-// typeof DirectionsWidened.UP тут — просто string, а не "up"
-function moveWidened(direction: string) {
-  // довелось узяти "широкий" string, бо конкретики звідси не витягти
-  console.log(`move: ${direction}`);
-}
-moveWidened("literally anything"); // move: literally anything — жодної помилки, string приймає все
-
-// ✅ з as const — точні літерали автоматично, без дублювання опису
-const Directions = {
-  UP: "up",
-  DOWN: "down",
-  LEFT: "left",
-  RIGHT: "right",
+const Direction = {
+  Up: "UP",
+  Down: "DOWN",
 } as const;
-
-type Direction = (typeof Directions)[keyof typeof Directions]; // "up" | "down" | "left" | "right"
-// (детальний розбір цієї конструкції — typeof-and-keyof.md)
-
-function move(direction: Direction) {
-  console.log(`move: ${direction}`);
+type Direction = (typeof Direction)[keyof typeof Direction];
+type DirectionKey = keyof typeof Direction;
+function move(d: Direction) {
+  return d;
 }
-move(Directions.UP); // move: up
-// move("literally anything"); // ❌ Argument of type '"literally anything"' is not assignable to parameter of type 'Direction'.
+console.log(move(Direction.Up), move("DOWN"));
 ```
 
-Перевага над справжнім `enum`: цей об'єкт — звичайний JS-об'єкт без додаткового згенерованого коду в рантаймі (`enum` компілюється в окрему IIFE, що заповнює об'єкт; детально порівняння — [enums.md](enums.md)).
+```text
+Direction: "UP" | "DOWN"
+DirectionKey: "Up" | "Down"
+▶ UP DOWN
+```
 
-## 5. `as const` на рядковому/числовому літералі — зафіксувати точне значення
+Покроково: `typeof Direction` — тип об'єкта `{ readonly Up: "UP"; readonly Down: "DOWN" }`; `keyof` від нього — `"Up" | "Down"`; індексний доступ цим union — `"UP" | "DOWN"`. Детальне порівняння з `enum` — [enums.md](enums.md).
 
-Рідше застосовується напряму до примітива, але корисно розуміти:
+## 5. `as const` на окремих значеннях
 
 ```ts
-let widenedLiteral = "GET"; // тип: string
-let narrowedLiteral = "GET" as const; // тип: "GET" (буквально це значення)
-
-function sendRequest(method: "GET" | "POST") {
-  console.log(`Method: ${method}`);
+let a = "x" as const;
+let n = 42 as const;
+const tuple = [1, 2] as const;
+function pair() {
+  return ["id", 7] as const;
 }
-// sendRequest(widenedLiteral); // ❌ Argument of type 'string' is not assignable to parameter of type '"GET" | "POST"'.
-sendRequest(narrowedLiteral); // Method: GET — ✅ тип точно "GET"
+const p = pair();
+const [k, v] = pair();
+const kk = k;
 ```
 
-## 6. Глибина as const — застосовується рекурсивно, до всіх рівнів вкладеності
+```text
+a: "x"
+n: 42
+tuple: readonly [1, 2]
+p: readonly ["id", 7]
+kk: "id"
+```
+
+Останній приклад — частий практичний випадок: функція, що повертає кортеж (як `useState` у React). Без `as const` вона повертала б `(string | number)[]`, і деструктуризація втратила б типи позицій.
+
+### 5.1. Обмеження
+
+`as const` можна застосувати лише до **літералів** — рядкових, числових, булевих, масивів і об'єктів. До довільного виразу — ні:
 
 ```ts
-const nestedConfig = {
-  server: {
-    host: "localhost",
-    port: 8080,
-  },
-  features: ["auth", "logging"],
-} as const;
-
-// усі рівні стали readonly й найвужчими:
-// nestedConfig.server.port = 9090; // ❌ Cannot assign to 'port' because it is a read-only property.
-// nestedConfig.features.push("cache"); // ❌ Property 'push' does not exist on type 'readonly ["auth", "logging"]'.
-
-type FeatureName = (typeof nestedConfig.features)[number]; // "auth" | "logging"
-const feature: FeatureName = "auth"; // ok
-console.log(feature); // auth
+const x = Math.random() as const;
+const s = String(1) as const;
+const cond = (Math.random() > 0.5 ? "a" : "b") as const;
+const plain = Math.random() > 0.5 ? "a" : "b";
 ```
 
-## 7. `as const` vs `Readonly<T>` / `ReadonlyArray<T>` — чим відрізняється
+```text
+plain: "a" | "b"
+✗ рядок 1, TS1355: A 'const' assertions can only be applied to references to enum members, or string, number, boolean, array, or object literals.
+✗ рядок 2, TS1355: A 'const' assertions can only be applied to references to enum members, or string, number, boolean, array, or object literals.
+✗ рядок 3, TS1355: A 'const' assertions can only be applied to references to enum members, or string, number, boolean, array, or object literals.
+```
 
-`Readonly<T>` (детально — [utility-types.md](utility-types.md)) бере вже існуючий тип `T` і робить його поля readonly — але не звужує самі типи значень (`number` лишається `number`, а не конкретним літералом):
+Навіть умовний вираз з літералами в обох гілках не підходить. Втім, він і не потрібен: `const`-змінна з такого виразу вже має тип `"a" | "b"`. Окрім літералів, `as const` дозволений ще для посилань на члени enum.
+
+## 6. `readonly` від `as const` — лише compile-time
 
 ```ts
-interface Point3D {
-  x: number;
-  y: number;
-}
-const readonlyViaUtility: Readonly<Point3D> = { x: 10, y: 20 };
-// тип x тут — лише readonly number, будь-яке число підійшло б при створенні:
-const anotherReadonly: Readonly<Point3D> = { x: 999, y: -1 }; // ok, число будь-яке
-
-// as const, навпаки, і робить readonly, і звужує значення до конкретних літералів:
-const literalPoint = { x: 10, y: 20 } as const;
-// тип x тут — саме readonly 10, а не "readonly будь-яке число"
+const config = { debug: false } as const;
+(config as { debug: boolean }).debug = true;
+console.log(config.debug, Object.isFrozen(config));
 ```
 
-Правило вибору: `Readonly<T>` — коли важлива лише незмінність, а конкретні значення можуть бути будь-якими (типова структура даних); `as const` — коли важливо зафіксувати саме ці значення (константи, enum-подібні об'єкти, конфігурації для literal union).
+```text
+▶ true false
+```
 
-## 8. Пастка: as const не захищає в рантаймі (так само, як `Readonly<T>`)
-
-`as const` — лише compile-time перевірка. Для справжнього захисту від мутації в рантаймі потрібен `Object.freeze()` (детально — `common/data-structures/Object/Object.md`):
+`as const` нічого не робить у рантаймі. Справжня незмінність — `Object.freeze` (і вона теж неглибока). Тип `Object.freeze` у TS повертає `Readonly<T>`, але **не** зберігає літерали для вкладених об'єктів:
 
 ```ts
-const compileTimeOnly = { value: 1 } as const;
-function unsafeMutation(obj: Record<string, unknown>) {
-  obj.value = 999; // всередині функції obj має ширший, мутабельний тип
-}
-unsafeMutation(compileTimeOnly); // ⚠️ TS тут мовчить: readonly-об'єкт приймається як мутабельний
-console.log(compileTimeOnly.value); // 999 — as const не захистив у рантаймі!
+const frozen = Object.freeze({ method: "GET", nested: { a: 1 } });
 ```
 
-Зверни увагу на другу, менш очевидну проблему: TS дозволив передати `readonly`-об'єкт у параметр з мутабельним типом `Record<string, unknown>` без жодного попередження. `readonly` у TypeScript не заважає присвоюваності (readonly-тип вважається сумісним з мутабельним) — це відома «дірка» в системі типів, тож на `readonly` не можна покладатись як на гарантію, щойно об'єкт іде в чужий код.
-
-Для реального, рантайм-незмінного значення поєднують обидва підходи:
-
-```ts
-const trulyFrozen = Object.freeze({ value: 1 } as const);
-try {
-  unsafeMutation(trulyFrozen);
-} catch (err) {
-  console.log((err as Error).message); // Cannot assign to read only property 'value' of object '#<Object>'
-}
-console.log(trulyFrozen.value); // 1 — тепер захищено і в рантаймі
+```text
+frozen: { readonly method: "GET"; readonly nested: { a: number; }; }
 ```
 
-Помилка кидається, бо код, скомпільований з `--strict`, виконується в strict mode (`--strict` вмикає `alwaysStrict`, і `tsc` додає `"use strict"`). У нестрогому режимі запис у заморожений об'єкт мовчки ігнорувався б, але значення так само лишилося б `1`.
+## 7. `as const` проти `Readonly<T>` / `ReadonlyArray<T>`
 
-## Шпаргалка
-
-| Запис | Тип властивості `x` при `{ x: 10 }` | Мутація дозволена? |
+| | `as const` | `Readonly<T>` |
 |---|---|---|
-| `let obj = { x: 10 }` | `number` | так (і змінна, і поле) |
-| `const obj = { x: 10 }` | `number` (!) | поле — так, змінну — ні |
-| `const obj = { x: 10 } as const` | `10` (літерал) | ні (readonly на compile-time) |
-| `const obj: Readonly<{x:number}> = {x:10}` | `number` (widened) | ні (readonly, але тип широкий) |
-| `Object.freeze({ x: 10 } as const)` | `10` (літерал) | ні навіть у рантаймі |
+| Де застосовується | до значення (виразу) | до типу |
+| Глибина | рекурсивно, усі рівні | лише один рівень |
+| Літерали | зберігає | не змінює типи властивостей |
+| Масиви | стають `readonly`-кортежами | `ReadonlyArray<T>` лише через окремий тип |
 
-## Підсумок
+```ts
+type Conf = { tags: string[]; mode: string };
+type R = Readonly<Conf>;
+const c = { tags: ["a"], mode: "x" } as const;
+```
 
-- За замовчуванням TS «розширює» (widening) конкретні літерали до загальних типів (`string`/`number`) усередині об'єктів і масивів — навіть якщо сама змінна оголошена через `const` (`const` захищає лише binding змінної, а не типи властивостей усередині).
-- `as const` вимикає це розширення: властивості об'єкта стають readonly з найвужчим (літеральним) типом; масив стає readonly tuple із конкретними значеннями на кожній позиції.
-- Працює рекурсивно — на всіх рівнях вкладеності об'єкта/масиву.
-- Найпоширеніше застосування: enum-подібний об'єкт без додаткового рантайм-коду, у зв'язці з `(typeof obj)[keyof typeof obj]`.
-- Відрізняється від `Readonly<T>`: `as const` одночасно і робить readonly, і звужує значення до літералів; `Readonly<T>` лише додає readonly, залишаючи типи значень широкими.
-- Як і `Readonly<T>`, `as const` — лише compile-time; до того ж readonly-об'єкт можна непомітно передати туди, де очікується мутабельний тип. Для реального рантайм-захисту потрібен `Object.freeze()`, і їх зазвичай комбінують: `Object.freeze({...} as const)`.
+```text
+R: { readonly tags: string[]; readonly mode: string; }
+c: { readonly tags: readonly ["a"]; readonly mode: "x"; }
+```
+
+## 8. `const`-параметри типу (TS 5.0)
+
+Коли значення передається в generic-функцію, TS теж розширює літерали:
+
+```ts
+function routes<T extends readonly string[]>(paths: T) {
+  return paths;
+}
+const r1 = routes(["/a", "/b"]);
+function routesConst<const T extends readonly string[]>(paths: T) {
+  return paths;
+}
+const r2 = routesConst(["/a", "/b"]);
+```
+
+```text
+r1: string[]
+r2: readonly ["/a", "/b"]
+```
+
+Модифікатор `const` перед параметром типу просить TS виводити `T` так, ніби аргумент написаний з `as const`. Викликачу не треба нічого писати. Обмеження впливає на `readonly`: з `readonly string[]` виходить readonly-кортеж. Зі змінюваним `string[]` TS (з версії 5.3) виводить змінюваний кортеж літералів — літерали зберігаються, а `readonly` ні:
+
+```ts
+function mutable<const T extends string[]>(paths: T) {
+  return paths;
+}
+const r3 = mutable(["/a", "/b"]);
+```
+
+```text
+r3: ["/a", "/b"]
+```
+
+## 9. `as const` + `satisfies`
+
+`as const` фіксує літерали, але не перевіряє, що значення відповідає якомусь типу. `satisfies` перевіряє, не змінюючи виведений тип ([satisfies.md](satisfies.md)). Разом — найточніший опис конфігурації:
+
+```ts
+type Route = { path: `/${string}`; auth: boolean };
+const routes = {
+  home: { path: "/", auth: false },
+  admin: { path: "/admin", auth: true },
+} as const satisfies Record<string, Route>;
+const p = routes.admin.path;
+const bad = {
+  home: { path: "home", auth: false },
+} as const satisfies Record<string, Route>;
+```
+
+```text
+p: "/admin"
+✗ рядок 8, TS2322: Type '"home"' is not assignable to type '`/${string}`'.
+```
+
+## 10. Кілька способів зрозуміти
+
+| Модель | Що вона пояснює |
+|---|---|
+| **Розширення — передбачення змін** | TS бере широкий тип там, де значення можна змінити; `as const` каже «не зміниться» |
+| **`as const` — «заморозка» типу** | літерали + `readonly` на всіх рівнях; але лише в типах, не в рантаймі |
+| **Значення як джерело типу** | масив/об'єкт існує в рантаймі, тип отримуємо `typeof` + `[number]`/`keyof` |
+| **`const T` — `as const` на боці функції** | автор функції вирішує, що аргументи виводяться вузько |
+
+### Ключовий приклад: список кольорів і тип кольору
+
+Задача: є кольори `red`, `green`, `blue`; треба і масив для `<select>`, і тип `Color`.
+
+**Спосіб 1 — два окремі описи** (дублювання, можуть розійтися):
+
+```ts
+type Color = "red" | "green" | "blue";
+const colors: Color[] = ["red", "green", "blue"];
+```
+
+**Спосіб 2 — `as const` і виведення типу** (одне джерело правди):
+
+```ts
+const colors = ["red", "green", "blue"] as const;
+type Color = (typeof colors)[number];
+```
+
+```text
+Color: "red" | "green" | "blue"
+```
+
+**Спосіб 3 — об'єкт з метаданими** (коли кольорам потрібні підписи):
+
+```ts
+const colorLabels = { red: "Червоний", green: "Зелений", blue: "Синій" } as const;
+type Color = keyof typeof colorLabels;
+const label = colorLabels.red;
+```
+
+```text
+Color: "red" | "green" | "blue"
+label: "Червоний"
+```
+
+**Спосіб 4 — `satisfies`**, щоб перевірити, що підписи є рядками, і не втратити ключі:
+
+```ts
+const colorLabels = { red: "Червоний", green: "Зелений", blue: 3 } satisfies Record<string, string>;
+```
+
+```text
+✗ рядок 1, TS2322: Type 'number' is not assignable to type 'string'.
+```
+
+## 11. Типові помилки
+
+| Помилка | Чому так | Як правильно |
+|---|---|---|
+| Чекати літерал у `const obj = { m: "GET" }` | властивості розширюються | `as const` або анотація |
+| Думати, що `as const` заморожує об'єкт | лише типи | `Object.freeze` |
+| `roles.includes(someString)` на `as const`-кортежі | `includes` приймає лише літерали | `(roles as readonly string[]).includes(s)` або предикат |
+| `as const` на виклику функції | лише для літералів | `as const` у самій функції або `const T` |
+| `<const T>` з аргументом-змінною | `const` впливає лише на літерал у місці виклику | передавати літерал або `as const` у змінній |
+| Передати `as const`-масив у функцію з параметром `string[]` | readonly не присвоюється в змінюваний | параметр `readonly string[]` |
+| Дублювати union і масив значень | розходяться з часом | масив `as const` + `(typeof a)[number]` |
+
+```ts
+const xs = ["a", "b"] as const;
+function takes(arr: string[]) {}
+takes(xs);
+function takesRo(arr: readonly string[]) {}
+takesRo(xs);
+```
+
+```text
+✗ рядок 3, TS2345: Argument of type 'readonly ["a", "b"]' is not assignable to parameter of type 'string[]'.
+```
+
+## 12. Шпаргалка
+
+- `let` і властивості розширюються; `const`-змінна з примітивом — ні.
+- `x as const` — літерали + `readonly` рекурсивно; масив → `readonly`-кортеж.
+- `(typeof arr)[number]` — union елементів; `(typeof obj)[keyof typeof obj]` — union значень; `keyof typeof obj` — union ключів.
+- `as const` лише на літералах; у рантаймі нічого не робить.
+- `<const T extends readonly unknown[]>` — `as const` для аргументів generic-функції; зі змінюваним обмеженням — кортеж літералів без `readonly`.
+- `as const satisfies Type` — вузькі типи + перевірка.
+- Параметри, що приймають `as const`-значення, мають бути `readonly`.
+
+---
 
 ## Задачі для закріплення
 
-19 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в TypeScript Playground чи через tsc.
+### Рівень 1. Розширення
 
-### Рівень 1. Основи
-
-**1.** Тип `let x = 'a'` (widening).
+**1.** Який тип має `x`?
 
 ```ts
-let x = 'a';
+const x = true;
 ```
 
-**2.** Тип `const x = 'a'`.
+**2.** Який тип має `x`?
 
 ```ts
-const x = 'a';
+let x = true;
 ```
 
-**3.** Тип об'єкта без `as const`.
+**3.** Який тип має `o`?
 
 ```ts
-const o = { mode: 'dark', size: 3 };
+const o = { a: 1, b: "s", c: false };
 ```
 
-**4.** Тип того самого об'єкта з `as const`.
+**4.** Який тип має `y`?
 
 ```ts
-const o = { mode: 'dark', size: 3 } as const;
+const x = 10;
+let y = x;
 ```
 
-**5.** Тип масиву з `as const`.
+**5.** Який тип має `y`?
 
 ```ts
-const a = [1, 2, 3] as const;
+const x: 10 = 10;
+let y = x;
 ```
 
-### Рівень 2. Деталі й поведінка
-
-**6.** Тип елемента масиву `as const` через індекс.
+**6.** Який тип має `xs`?
 
 ```ts
-const a = ['x', 'y'] as const;
-type E = (typeof a)[number];
+const xs = [1, 2, 3];
 ```
 
-**7.** Union ключів об'єкта `as const`.
+**7.** Що скаже компілятор?
 
 ```ts
-const o = { a: 1, b: 2 } as const;
-type K = keyof typeof o;
+type M = "a" | "b";
+const o = { m: "a" };
+const m: M = o.m;
 ```
 
-**8.** Union значень об'єкта `as const`.
+**8.** Який тип має `o`?
 
 ```ts
-const o = { a: 'x', b: 'y' } as const;
+const o = { m: "a" as const, n: "b" };
+```
+
+**9.** Який тип має `r`?
+
+```ts
+function f() {
+  return { kind: "circle", r: 1 };
+}
+const r = f();
+```
+
+**10.** Чому `const obj = { a: 1 }` має тип `{ a: number }`, а не `{ a: 1 }`?
+
+### Рівень 2. as const
+
+**11.** Який тип має `o`?
+
+```ts
+const o = { a: 1, b: ["x", "y"] } as const;
+```
+
+**12.** Що скаже компілятор?
+
+```ts
+const o = { a: { b: 1 } } as const;
+o.a.b = 2;
+```
+
+**13.** Який тип має `t`?
+
+```ts
+const t = [1, "a", true] as const;
+```
+
+**14.** Який тип має `L`?
+
+```ts
+const t = ["a", "b", "c"] as const;
+type L = (typeof t)["length"];
+```
+
+**15.** Який тип має `U`?
+
+```ts
+const t = ["a", "b", "c"] as const;
+type U = (typeof t)[number];
+```
+
+**16.** Який тип має `V`?
+
+```ts
+const o = { x: "X", y: "Y" } as const;
 type V = (typeof o)[keyof typeof o];
 ```
 
-**9.** Чи можна змінити поле об'єкта з `as const`?
+**17.** Що скаже компілятор?
+
+```ts
+const v = Date.now() as const;
+```
+
+**18.** Що скаже компілятор?
+
+```ts
+declare const flag: boolean;
+const v = (flag ? 1 : 2) as const;
+```
+
+**19.** Що виведе програма?
 
 ```ts
 const o = { a: 1 } as const;
-o.a = 2;
+(o as { a: number }).a = 2;
+console.log(o.a);
 ```
 
-**10.** Чи можна додати елемент до `as const` масиву?
+**20.** Який тип має `k`?
 
 ```ts
-const a = [1, 2] as const;
-a.push(3);
+function useToggle() {
+  return [false, () => {}] as const;
+}
+const [k, toggle] = useToggle();
+const kk = k;
 ```
 
-### Рівень 3. Нюанси та пастки
+### Рівень 3. readonly і сумісність
 
-**11.** Тип кортежу `as const` із вкладеним об'єктом.
+**21.** Що скаже компілятор?
 
 ```ts
-const t = [{ id: 1 }, 'a'] as const;
+const xs = [1, 2] as const;
+function sum(a: number[]) {}
+sum(xs);
 ```
 
-**12.** Тип при поверненні `as const` з функції.
+**22.** Що скаже компілятор?
 
 ```ts
-const f = () => ({ ok: true, code: 200 }) as const;
-type R = ReturnType<typeof f>;
+const xs = [1, 2] as const;
+function sum(a: readonly number[]) {}
+sum(xs);
 ```
 
-**13.** Чи сумісний `string` із літеральним типом `'a' | 'b'`?
+**23.** Що скаже компілятор?
 
 ```ts
-const s: string = 'a';
-const x: 'a' | 'b' = s;
+const roles = ["a", "b"] as const;
+declare const s: string;
+roles.includes(s);
 ```
 
-**14.** А літерал із `as const`?
+**24.** Що скаже компілятор?
 
 ```ts
-const s = 'a' as const;
-const x: 'a' | 'b' = s;
+const roles = ["a", "b"] as const;
+declare const s: string;
+(roles as readonly string[]).includes(s);
 ```
 
-**15.** Створіть тип ролей із масиву `as const`.
+**25.** Який тип має `f`?
 
 ```ts
-const roles = ['admin', 'user', 'guest'] as const;
-type Role = typeof roles[number];
+const f = Object.freeze({ a: 1, n: { b: 2 } });
 ```
 
-### Рівень 4. Практика
-
-**16.** Тип шаблонного літерала з `as const`.
+**26.** Який тип має `f`?
 
 ```ts
-const p = 'id' as const;
-const k = `${p}_1` as const;
+const f = Object.freeze(["a", "b"]);
 ```
 
-**17.** Чи можна застосувати `as const` до змінної?
+**27.** Який тип має `R`?
 
 ```ts
-const a = 5;
-const b = a as const;
+type R = Readonly<{ a: number; n: { b: number } }>;
 ```
 
-**18.** Що робить `as const`?
+**28.** Що скаже компілятор?
 
-**19.** Чим `as const` відрізняється від `Object.freeze` щодо типів?
+```ts
+type R = Readonly<{ n: { b: number } }>;
+declare const r: R;
+r.n.b = 1;
+```
+
+**29.** Що скаже компілятор?
+
+```ts
+const p = [1, 2] as const;
+const q: [number, number] = p;
+```
+
+**30.** Чим `as const` відрізняється від `Readonly<T>` за глибиною?
+
+### Рівень 4. const-параметри типу і satisfies
+
+**31.** Який тип має `r`?
+
+```ts
+function f<T>(x: T) {
+  return x;
+}
+const r = f({ a: "x" });
+```
+
+**32.** Який тип має `r`?
+
+```ts
+function f<const T>(x: T) {
+  return x;
+}
+const r = f({ a: "x" });
+```
+
+**33.** Який тип має `r`?
+
+```ts
+function f<const T extends readonly string[]>(x: T) {
+  return x;
+}
+const r = f(["a", "b"]);
+```
+
+**34.** Який тип має `r`?
+
+```ts
+function f<const T extends string[]>(x: T) {
+  return x;
+}
+const r = f(["a", "b"]);
+```
+
+**35.** Який тип має `r`?
+
+```ts
+function f<const T extends readonly string[]>(x: T) {
+  return x;
+}
+const arr = ["a", "b"];
+const r = f(arr);
+```
+
+**36.** Який тип має `p`?
+
+```ts
+const c = { port: 80, host: "x" } satisfies Record<string, string | number>;
+const p = c.port;
+```
+
+**37.** Який тип має `p`?
+
+```ts
+const c: Record<string, string | number> = { port: 80, host: "x" };
+const p = c.port;
+```
+
+**38.** Що скаже компілятор?
+
+```ts
+const c = { port: "80" } as const satisfies { port: number };
+```
+
+**39.** Який тип має `m`?
+
+```ts
+const c = { mode: "dev" } as const satisfies { mode: string };
+const m = c.mode;
+```
+
+**40.** Навіщо поєднувати `as const` і `satisfies`?
+
+### Рівень 5. Практика
+
+**41.** Створіть масив `SIZES` зі значеннями `"s"`, `"m"`, `"l"` і тип `Size`, виведений з нього.
+
+**42.** Напишіть предикат `isSize(v: string): v is Size` для масиву з попередньої задачі без `any`.
+
+**43.** Напишіть функцію `tuple(...args)`, яка повертає аргументи як readonly-кортеж літеральних типів (без `as const` у місці виклику).
+
+**44.** Опишіть об’єкт `HTTP` з кодами `ok: 200`, `notFound: 404` і тип `HttpCode`, що є union значень.
+
+**45.** Опишіть конфіг `routes` (ключ → `{ path: string }`), щоб перевірялась форма, а `routes.home.path` мав тип літерала.
+
+**46.** Напишіть функцію `pick` (`keys` — масив ключів, переданий як літерал), яка повертає об’єкт лише з цими ключами, з точним типом результату.
+
+**47.** Що виведе програма?
+
+```ts
+function pick<T extends object, const K extends readonly (keyof T)[]>(obj: T, keys: K) {
+  const out = {} as Pick<T, K[number]>;
+  for (const k of keys) out[k] = obj[k];
+  return out;
+}
+console.log(pick({ a: 1, b: "x", c: true }, ["a", "c"]));
+```
+
+**48.** Чому функція, що повертає кортеж для деструктуризації, зазвичай пише `return [...] as const`?
+
+**49.** Що повертає `typeof` у `(typeof roles)[number]` — значення чи тип?
+
+**50.** Які три зміни робить `as const` з об’єктним літералом?
 
 ### Відповіді
 
-1. `string`
-2. `"a"`
-3. `{ mode: string; size: number; }`
-4. `{ readonly mode: "dark"; readonly size: 3; }`
-5. `readonly [1, 2, 3]`
-6. `"x" | "y"`
-7. `"a" | "b"`
-8. `"x" | "y"`
-9. Помилка: `TS2540: Cannot assign to 'a' because it is a read-only property.`
-10. Помилка: `TS2339: Property 'push' does not exist on type 'readonly [1, 2]'.`
-11. `readonly [{ readonly id: 1; }, "a"]`
-12. `{ readonly ok: true; readonly code: 200; }`
-13. Помилка: `TS2322: Type 'string' is not assignable to type '"a" | "b"'.`
-14. Компілюється без помилок
-15. `"admin" | "user" | "guest"`
-16. `"id_1"`
-17. Помилка: `TS1355: A 'const' assertions can only be applied to references to enum members, or string, number, boolean, array, or object literals.`
-18. Вимикає widening: літерали зберігають точні типи, об'єкти й масиви стають `readonly`, а кортежі — фіксованої довжини
-19. `as const` діє лише на рівні типів (під час виконання нічого не заморожує), а `Object.freeze` — лише у рантаймі та на один рівень
+1. `true`
+2. `boolean`
+3. `{ a: number; b: string; c: boolean; }`
+4. `number`
+5. `10`
+6. `number[]`
+7. Помилка `TS2322: Type 'string' is not assignable to type 'M'.`
+8. `{ m: "a"; n: string; }`
+9. `{ kind: string; r: number; }`
+10. `const` забороняє лише переприсвоєння змінної; властивість `a` можна змінити (`obj.a = 2`), тому TS розширює її тип
+11. `{ readonly a: 1; readonly b: readonly ["x", "y"]; }`
+12. Помилка `TS2540: Cannot assign to 'b' because it is a read-only property.`
+13. `readonly [1, "a", true]`
+14. `3`
+15. `"a" | "b" | "c"`
+16. `"X" | "Y"`
+17. Помилка `TS1355: A 'const' assertions can only be applied to references to enum members, or string, number, boolean, array, or object literals.`
+18. Помилка `TS1355: A 'const' assertions can only be applied to references to enum members, or string, number, boolean, array, or object literals.`
+19. `2`
+20. `false`
+21. Помилка `TS2345: Argument of type 'readonly [1, 2]' is not assignable to parameter of type 'number[]'.`
+22. Компілюється без помилок
+23. Помилка `TS2345: Argument of type 'string' is not assignable to parameter of type '"a" | "b"'.`
+24. Компілюється без помилок
+25. `{ readonly a: 1; readonly n: { b: number; }; }`
+26. `readonly string[]`
+27. `{ readonly a: number; readonly n: { b: number; }; }`
+28. Компілюється без помилок
+29. Помилка `TS4104: The type 'readonly [1, 2]' is 'readonly' and cannot be assigned to the mutable type '[number, number]'.`
+30. `as const` діє рекурсивно на всі рівні вкладеності і зберігає літерали; `Readonly<T>` робить `readonly` лише властивості першого рівня і не змінює їхні типи
+31. `{ a: string; }`
+32. `{ readonly a: "x"; }`
+33. `readonly ["a", "b"]`
+34. `["a", "b"]`
+35. `string[]`. `const`-параметр впливає лише на літерал, написаний прямо в аргументі; змінна `arr` уже має виведений тип `string[]`
+36. `number`
+37. `string | number`
+38. Помилка `TS2322: Type 'string' is not assignable to type 'number'.`
+39. `"dev"`
+40. `as const` зберігає найвужчі типи (літерали, readonly), а `satisfies` перевіряє відповідність потрібному типу без розширення — отримуємо і точність, і перевірку
+41. Один із розв’язків:
+
+    ```ts
+    const SIZES = ["s", "m", "l"] as const;
+    type Size = (typeof SIZES)[number];
+    ```
+42. Один із розв’язків:
+
+    ```ts
+    const SIZES = ["s", "m", "l"] as const;
+    type Size = (typeof SIZES)[number];
+    function isSize(v: string): v is Size {
+      return (SIZES as readonly string[]).includes(v);
+    }
+    ```
+43. Один із розв’язків:
+
+    ```ts
+    function tuple<const T extends readonly unknown[]>(...args: T): T {
+      return args;
+    }
+    ```
+44. Один із розв’язків:
+
+    ```ts
+    const HTTP = { ok: 200, notFound: 404 } as const;
+    type HttpCode = (typeof HTTP)[keyof typeof HTTP];
+    ```
+45. Один із розв’язків:
+
+    ```ts
+    const routes = {
+      home: { path: "/" },
+      about: { path: "/about" },
+    } as const satisfies Record<string, { path: string }>;
+    ```
+46. Один із розв’язків:
+
+    ```ts
+    function pick<T extends object, const K extends readonly (keyof T)[]>(obj: T, keys: K): Pick<T, K[number]> {
+      const out = {} as Pick<T, K[number]>;
+      for (const k of keys) out[k] = obj[k];
+      return out;
+    }
+    ```
+47. `{ a: 1, c: true }`
+48. Без `as const` масив виводиться як `(A | B)[]` і деструктуризація дає union для кожної змінної; `as const` зберігає тип кожної позиції
+49. Тип: це оператор простору типів, який бере тип змінної `roles`; потім індексний доступ `[number]` дає union типів її елементів
+50. Літерали не розширюються, усі властивості стають `readonly`, масиви стають `readonly`-кортежами — рекурсивно на всіх рівнях

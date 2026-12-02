@@ -1,426 +1,988 @@
-# TypeScript: generics — типи, параметризовані іншими типами
+# TypeScript: generics — типи з параметрами
 
-## 0. Загальна ідея
+Generic (узагальнення) — функція, тип, інтерфейс чи клас з **параметром типу**: `function first<T>(xs: T[]): T`. Параметр типу — це «змінна» на рівні типів. Її значення (конкретний тип) підставляється при кожному використанні, явно або через виведення. Generics дозволяють написати один код для багатьох типів і при цьому **зберегти зв'язок** між типами входу і виходу, який `any` знищує.
 
-Generic — це спосіб написати функцію/тип/клас, який працює з будь-яким типом, але зберігає зв'язок між типом входу і типом виходу. Це рішення проблеми, яка виникає, якщо намагатись «узагальнити» функцію через `any`: `any` може прийняти будь-що, але повністю втрачає інформацію про те, який саме тип був переданий.
+Пов'язані нотатки: [TypeScript — зміст](TypeScript%20—%20зміст.md), [functions.md](functions.md), [typeof-and-keyof.md](typeof-and-keyof.md), [conditional-types.md](conditional-types.md), [utility-types.md](utility-types.md), [classes.md](classes.md), [type-compatibility-and-variance.md](type-compatibility-and-variance.md).
 
-Generic-параметр пишеться в кутових дужках `<T>` одразу після імені функції/типу/класу — за конвенцією одна велика літера (`T`, `U`, `K`, `V`), хоча можна писати й повне слово.
+Під прикладами коду стоїть блок результатів: `ім'я: тип` — тип, який виводить компілятор; `✗ рядок N, TSxxxx` — помилка компілятора в рядку N блоку; `▶` — те, що програма друкує в консоль.
 
-## 1. Проблема, яку вирішують generics
+---
+
+## 1. Проблема, яку розв'язують generics
 
 ```ts
-// ❌ Варіант 1: конкретний тип — працює лише з number, для рядків
-// доведеться писати окрему, майже ідентичну функцію:
-function firstNumber(arr: number[]): number {
-  return arr[0];
+function firstNumber(xs: number[]): number {
+  return xs[0];
 }
-
-// ❌ Варіант 2: any — "працює з усім", але втрачає тип результату:
-function firstAny(arr: any[]): any {
-  return arr[0];
+function firstAny(xs: any[]): any {
+  return xs[0];
 }
-const resultAny = firstAny([1, 2, 3]);
-try {
-  resultAny.toUpperCase(); // компілятор мовчить: для any дозволено все
-} catch (err) {
-  console.log((err as Error).message); // resultAny.toUpperCase is not a function
+const a = firstAny(["x"]);
+a.toFixed();
+function first<T>(xs: T[]): T {
+  return xs[0];
 }
-
-// ✅ Варіант 3: generic — одна функція, що працює з будь-яким типом,
-// але зберігає, який саме тип був переданий:
-function first<T>(arr: T[]): T {
-  return arr[0];
-}
-const firstString = first(["a", "b", "c"]); // T виведено як string
-console.log(firstString.toUpperCase()); // A — TS знає, що це string
-
-const firstNum = first([1, 2, 3]); // T виведено як number
-console.log(firstNum.toFixed(2)); // 1.00 — TS знає, що це number
+const s = first(["x", "y"]);
+const n = first([1, 2]);
+s.toFixed();
 ```
 
-## 2. Generic-функції: T виводиться автоматично з аргументу
-
-У більшості випадків `T` не потрібно вказувати вручну — компілятор сам виводить його з переданого аргументу (той самий принцип type inference, що й у [basic-types.md](basic-types.md)):
-
-```ts
-function wrapInArray<T>(value: T): T[] {
-  return [value];
-}
-const wrappedNumbers = wrapInArray(42); // T виведено як number → number[]
-const wrappedStrings = wrapInArray("text"); // T виведено як string → string[]
-console.log(wrappedNumbers, wrappedStrings); // [ 42 ] [ 'text' ]
-
-// явна вказівка типу (коли вивід неможливий або потрібно змінити
-// висновок компілятора) — той самий синтаксис <T> при виклику:
-const explicitCall = wrapInArray<string | number>(42); // (string | number)[]
-console.log(explicitCall); // [ 42 ]
+```text
+a: any
+s: string
+n: number
+✗ рядок 14, TS2551: Property 'toFixed' does not exist on type 'string'. Did you mean 'fixed'?
 ```
 
-## 3. Кілька generic-параметрів одночасно
+- Конкретний тип (`number[]`) — працює лише для одного типу; для рядків довелося б дублювати.
+- `any` — працює для всього, але **розриває зв'язок**: результат `any`, і помилка `a.toFixed()` на рядку не помічена.
+- Generic `<T>` — один код, і тип результату **пов'язаний** з типом аргументу.
 
-Функція може мати скільки завгодно generic-параметрів — кожен незалежно виводиться зі свого аргументу:
+## 2. Параметр типу: синтаксис і стирання
 
 ```ts
-function pair<K, V>(key: K, value: V): [K, V] {
-  return [key, value];
+function identity<T>(value: T): T {
+  return value;
 }
-const idNamePair = pair(1, "Oleg"); // [number, string]
-console.log(idNamePair); // [ 1, 'Oleg' ]
-
-// типовий приклад — злиття двох об'єктів зі збереженням типів обох
-// аргументів у типі результату (A & B — intersection,
-// детально — union-and-intersection-types.md):
-function merge<A, B>(a: A, b: B): A & B {
-  return { ...a, ...b };
+const arrow = <T,>(value: T): T => value;
+type Box<T> = { value: T };
+interface Pair<A, B> {
+  first: A;
+  second: B;
 }
-const mergedConfig = merge({ name: "Oleg" }, { age: 30 });
-console.log(mergedConfig.name, mergedConfig.age); // Oleg 30 — TS знає обидва поля
+class Container<T> {
+  constructor(public value: T) {}
+}
 ```
 
-## 4. Generic constraints (extends) — обмеження, що T має вміти
-
-Без обмежень `T` може бути будь-яким типом — а отже, компілятор дозволяє звертатись лише до того, що є в абсолютно всіх типах:
+- Параметри типу пишуться в кутових дужках після імені. Конвенція — одна велика літера (`T`, `U`, `K`, `V`), але для складних типів краще осмислені імена (`TItem`, `TKey`).
+- У стрілочній функції в `.tsx` треба `<T,>` (кома), бо `<T>` парсер прийме за JSX-тег.
+- Як і всі типи, параметри **стираються**: у рантаймі немає `T`. Не можна написати `new T()`, `typeof x === T` чи `x instanceof T`.
 
 ```ts
-// function getLengthBad<T>(value: T): number { return value.length; } // ❌ Property 'length' does not exist on type 'T'.
-// (T міг бути числом, у якого немає .length)
-
-// ✅ extends обмежує T до типів, що мають конкретну властивість —
-// тут "має length: number" (не плутати з extends у класах чи
-// interface — тут це обмеження, а не наслідування):
-function getLength<T extends { length: number }>(value: T): number {
-  return value.length; // тепер TS знає, що value точно має .length
+function create<T>(): T {
+  return new T();
 }
-console.log(getLength("string")); // 6 — у string є .length
-console.log(getLength([1, 2, 3, 4])); // 4 — у масиву є .length
-// console.log(getLength(42)); // ❌ Argument of type 'number' is not assignable to parameter of type '{ length: number; }'.
-```
-
-## 5. Обмеження до конкретного союзу типів — і пастка з `as T`
-
-Оригінальний приклад виглядав так:
-
-```ts
-function double<T extends number | string>(value: T): T {
-  if (typeof value === "number") return (value * 2) as T;
-  return ((value as string) + (value as string)) as T; // as — type assertion
+function createFrom<T>(C: new () => T): T {
+  return new C();
 }
-console.log(double(5)); // 10
-console.log(double("ab")); // abab
 ```
 
-Працює в рантаймі, але тип результату — неправда. Для виклику `double(5)` TS виводить `T` як літеральний тип `5` (бо `T extends number | string` зберігає літерал), і сигнатура `(value: T): T` обіцяє повернути саме `5`:
-
-```ts
-const doubled = double(5);
-const proof: 5 = doubled; // компілюється — TS вважає, що тут рівно 5
-console.log(proof); // 10 — а в рантаймі 10
-// const honest: 10 = doubled; // ❌ Type '5' is not assignable to type '10'.
+```text
+✗ рядок 2, TS2693: 'T' only refers to a type, but is being used as a value here.
 ```
 
-> ⚠️ Уточнення відносно оригінального файлу: там цей приклад подавався як правильне застосування generic-обмеження. Насправді `as T` тут приховує помилку типів — generic, що повертає `T`, обіцяє «той самий тип, що на вході», а подвоєне значення вже інше. Узагальнене правило: `as` у generic-функції — сигнал, що сигнатура бреше.
+Якщо в рантаймі потрібен «тип», його передають **значенням** — конструктором, фабрикою, схемою.
 
-Чесний варіант — overloads (перевантаження сигнатур): «число на вході → число на виході, рядок → рядок», без прив'язки до конкретного літерала:
+## 3. Як TS виводить параметр типу
+
+При виклику без явних аргументів типу TS **зіставляє** типи аргументів з типами параметрів і збирає «кандидатів» для кожного `T`.
 
 ```ts
-function doubleSafe(value: number): number;
-function doubleSafe(value: string): string;
-function doubleSafe(value: number | string): number | string {
-  return typeof value === "number" ? value * 2 : value + value;
+function pair<A, B>(a: A, b: B): [A, B] {
+  return [a, b];
 }
-const safeNum = doubleSafe(5); // тип: number
-const safeStr = doubleSafe("ab"); // тип: string
-console.log(safeNum, safeStr); // 10 abab
+const p = pair(1, "x");
+function same<T>(a: T, b: T): T {
+  return a;
+}
+const u = same(1, 2);
+const bad = same(1, "x");
 ```
 
-## 6. keyof + generic — типобезпечний доступ до властивостей об'єкта
+```text
+p: [number, string]
+u: 1 | 2
+✗ рядок 9, TS2345: Argument of type '"x"' is not assignable to parameter of type '1'.
+```
 
-`keyof T` — тип-union з усіх імен властивостей `T` (детально — [typeof-and-keyof.md](typeof-and-keyof.md)); у поєднанні з generics це найпоширеніший практичний прийом:
+### 3.1. Кілька кандидатів
+
+Коли `T` зустрічається в кількох позиціях, TS збирає кандидатів з кожної. Літерали одного примітиву він об'єднує: для `same(1, 2)` вийшло `1 | 2`. Але кандидатів з різних «сімей» (`1` і `"x"`) він в union **не** об'єднує: обирається перший кандидат (`1`), і другий аргумент не підходить. Щоб дозволити union — вкажи явно:
 
 ```ts
-function getProperty<T, K extends keyof T>(obj: T, key: K): T[K] {
+function same<T>(a: T, b: T): T {
+  return a;
+}
+const ok = same<number | string>(1, "x");
+const arr = [1, "x"];
+function firstOf<T>(xs: T[]): T {
+  return xs[0];
+}
+const f = firstOf(arr);
+```
+
+```text
+ok: string | number
+f: string | number
+```
+
+### 3.2. Літерали: коли зберігаються
+
+```ts
+function id<T>(x: T): T {
+  return x;
+}
+function wrap<T>(x: T): { v: T } {
+  return { v: x };
+}
+function lit<T extends string>(x: T): T {
+  return x;
+}
+const a = id("a");
+const b = wrap("a");
+const c = lit("a");
+let d = id("a");
+```
+
+```text
+a: "a"
+b: { v: string; }
+c: "a"
+d: string
+```
+
+Правило: літерал (`"a"`) для параметра типу зберігається, якщо
+
+- параметр має обмеження з примітивом (`T extends string`), **або**
+- `T` стоїть на верхньому рівні типу результату (`(x: T): T`).
+
+Інакше (як у `wrap`) літерал розширюється. А `let d` розширює вже готовий тип — так само, як `let d = "a"`.
+
+### 3.3. Виведення через колбеки (контекстна типізація)
+
+TS виводить у кілька проходів: спочатку з аргументів, що не залежать від контексту, потім типізує колбеки, потім виводить те, що залежить від результатів колбеків.
+
+```ts
+function map<T, U>(xs: T[], f: (x: T) => U): U[] {
+  return xs.map(f);
+}
+const lens = map(["a", "bb"], (s) => s.length);
+function pipe<A, B, C>(a: A, ab: (a: A) => B, bc: (b: B) => C): C {
+  return bc(ab(a));
+}
+const r = pipe("5", Number, (n) => n * 2);
+```
+
+```text
+lens: number[]
+r: number
+```
+
+`s` отримав тип `string` з першого аргументу, а `U` — з результату колбека. У `pipe` інформація протікає зліва направо: `A = string` → `B = number` → `C = number`.
+
+### 3.4. Явні аргументи типу і часткове виведення
+
+Можна вказати всі аргументи типу явно, але **не частину** з них: якщо вказано хоч один, решта береться з дефолтів, а не виводиться.
+
+```ts
+function convert<From, To>(x: From, f: (x: From) => To): To {
+  return f(x);
+}
+const a = convert<string, number>("1", Number);
+const b = convert<string>("1", Number);
+```
+
+```text
+a: number
+✗ рядок 5, TS2558: Expected 2 type arguments, but got 1.
+```
+
+Обхід — карування (функція повертає функцію) або дефолти параметрів типу.
+
+### 3.5. `NoInfer` (TS 5.4)
+
+Іноді параметр **не повинен** бути джерелом виведення. Класичний приклад — значення за замовчуванням, яке має бути одним з допустимих:
+
+```ts
+function choose<T extends string>(options: T[], initial: T) {
+  return initial;
+}
+const c1 = choose(["a", "b"], "c");
+function chooseSafe<T extends string>(options: T[], initial: NoInfer<T>) {
+  return initial;
+}
+const c2 = chooseSafe(["a", "b"], "c");
+```
+
+```text
+c1: "a" | "b" | "c"
+✗ рядок 8, TS2345: Argument of type '"c"' is not assignable to parameter of type '"a" | "b"'.
+```
+
+Без `NoInfer` кандидатом для `T` став і `"c"`, тож `T = "a" | "b" | "c"`. `NoInfer<T>` вимикає виведення з цієї позиції: `T` виводиться лише з `options`.
+
+## 4. Обмеження: `T extends ...`
+
+Без обмежень про `T` нічого не відомо — можна робити лише те, що можна з `unknown`. Обмеження каже: «`T` — будь-який тип, але **підтип** ось цього».
+
+```ts
+function len<T>(x: T) {
+  return x.length;
+}
+function len2<T extends { length: number }>(x: T) {
+  return x.length;
+}
+len2("abc");
+len2([1, 2]);
+len2(5);
+```
+
+```text
+✗ рядок 2, TS2339: Property 'length' does not exist on type 'T'.
+✗ рядок 9, TS2345: Argument of type 'number' is not assignable to parameter of type '{ length: number; }'.
+```
+
+`extends` тут означає «присвоюваний у», а не наслідування класів. У моделі множин: `T ⊆ { length: number }`.
+
+### 4.1. Обмеження через інший параметр: `K extends keyof T`
+
+```ts
+function get<T, K extends keyof T>(obj: T, key: K): T[K] {
   return obj[key];
 }
-
-const userForGetProp = { name: "Maria", age: 28, email: "maria@example.com" };
-const nameValue = getProperty(userForGetProp, "name"); // TS знає: тип — string
-const ageValue = getProperty(userForGetProp, "age"); // TS знає: тип — number
-console.log(nameValue.toUpperCase(), ageValue.toFixed(0)); // MARIA 28
-
-// getProperty(userForGetProp, "phone"); // ❌ Argument of type '"phone"' is not assignable to parameter of type '"name" | "age" | "email"'.
+const user = { name: "Ann", age: 30 };
+const n = get(user, "name");
+const a = get(user, "age");
+get(user, "email");
 ```
 
-Це основна перевага: неможливо звернутись до властивості, якої не існує на об'єкті — помилка ловиться ще до запуску, а не як `undefined` у рантаймі (у чистому JS `userForGetProp.phone === undefined` без жодного попередження).
+```text
+n: string
+a: number
+✗ рядок 7, TS2345: Argument of type '"email"' is not assignable to parameter of type '"name" | "age"'.
+```
 
-## 7. Generic interfaces / type aliases
+`T[K]` — indexed access type ([indexed-access-types.md](indexed-access-types.md)): тип властивості `K` у `T`. Це найпоширеніший практичний generic-патерн.
 
-Так само, як функції, `interface` і `type` можуть бути параметризовані:
+### 4.2. Пастка: обмеження — не тип
+
+`T extends string` не означає, що `T = string`: `T` може бути вужчим (`"a"`). Тому повертати «просто рядок» як `T` не можна:
 
 ```ts
-interface Box<T> {
-  value: T;
+function upper<T extends string>(s: T): T {
+  return s.toUpperCase();
 }
-const numberBox: Box<number> = { value: 42 };
-const stringBox: Box<string> = { value: "text" };
-console.log(numberBox.value, stringBox.value); // 42 text
-
-// поширений реальний приклад — типізована "обгортка" для відповіді API
-// (discriminated union з union-and-intersection-types.md, тепер параметризований):
-type ApiResult<T> = { status: "success"; data: T } | { status: "error"; message: string };
-
-function handleUserResult(result: ApiResult<{ name: string; age: number }>) {
-  if (result.status === "success") {
-    console.log(result.data.name, result.data.age); // TS знає форму data
-  } else {
-    console.log("Error:", result.message);
-  }
+function upper2<T extends string>(s: T): Uppercase<T> {
+  return s.toUpperCase() as Uppercase<T>;
 }
-handleUserResult({ status: "success", data: { name: "Ivan", age: 40 } }); // Ivan 40
+const u = upper2("abc");
 ```
 
-## 8. Generic classes
+```text
+u: "ABC"
+✗ рядок 2, TS2322: Type 'string' is not assignable to type 'T'.
+```
+
+`toUpperCase()` повертає `string`, а `T` може бути `"abc"` — тип результату збрехав би. Те саме з об'єктами: `T extends { a: number }` може мати додаткові поля, тож `return { a: 1 }` як `T` — помилка.
 
 ```ts
-class Stack<T> {
-  private items: T[] = [];
-
-  push(item: T): void {
-    this.items.push(item);
-  }
-  pop(): T | undefined {
-    return this.items.pop();
-  }
-  peek(): T | undefined {
-    return this.items[this.items.length - 1];
-  }
-  get size(): number {
-    return this.items.length;
-  }
+function defaults<T extends { a: number }>(x: T): T {
+  return { a: 1 };
 }
-
-const numberStack = new Stack<number>();
-numberStack.push(1);
-numberStack.push(2);
-numberStack.push(3);
-console.log(numberStack.pop()); // 3
-console.log(numberStack.size); // 2
-// numberStack.push("text"); // ❌ Argument of type 'string' is not assignable to parameter of type 'number'.
-
-const stringStack = new Stack<string>();
-stringStack.push("a");
-stringStack.push("b");
-console.log(stringStack.peek()); // b
 ```
 
-У чистому JS клас `Stack` був би тим самим кодом (типів немає), але нічого не заважало б випадково зробити `numberStack.push("text")` — помилка виявилась би лише там, де результат реально зламав би логіку, а не в місці самої помилки.
+```text
+✗ рядок 2, TS2322: Type '{ a: number; }' is not assignable to type 'T'.
+```
 
-Зверни увагу: `private` тут — лише TS-перевірка, у рантаймі `items` звичайне поле; справжня приватність — `#items` (детально — `common/data-structures/Object/Object.md`).
+Повідомлення «`'{ a: number }' is assignable to the constraint of type 'T', but 'T' could be instantiated with a different subtype`» — одне з найчастіших у generic-коді. Воно означає саме це.
 
-## 9. Default type parameters — тип «за замовчуванням» для generic
-
-Так само, як у параметрів функцій можуть бути дефолтні значення, у generic-параметрів можуть бути дефолтні типи — якщо конкретний тип не вказано явно й нема звідки його вивести:
+## 5. Параметри типу за замовчуванням
 
 ```ts
-interface Container<T = string> {
-  value: T;
+interface ApiResponse<TData = unknown, TError = string> {
+  data?: TData;
+  error?: TError;
 }
-const defaultContainer: Container = { value: "text" }; // T = string (за замовчуванням)
-const explicitContainer: Container<number> = { value: 42 }; // T явно вказано як number
-console.log(defaultContainer.value, explicitContainer.value); // text 42
+const r1: ApiResponse = {};
+type D1 = ApiResponse["data"];
+const r2: ApiResponse<number> = { data: 1 };
+type E2 = ApiResponse<number>["error"];
 ```
 
-## 10. Generic-функція, що повертає іншу функцію (збереження типів крізь колбеки)
+```text
+D1: unknown
+E2: string | undefined
+```
 
-Поширений реальний патерн — фабрика функцій-валідаторів/трансформаторів, де важливо, щоб тип входу й тип виходу лишались пов'язаними навіть крізь «прошарок» функції вищого порядку:
+- Параметр з дефолтом стає необов'язковим при використанні типу.
+- Параметри з дефолтами — після обов'язкових.
+- Дефолт може посилатися на попередні параметри: `<T, U = T[]>`.
+
+## 6. Generic-типи, інтерфейси, класи
 
 ```ts
-function createArrayValidator<T>(predicate: (item: T) => boolean) {
-  return function validate(items: T[]): T[] {
-    return items.filter(predicate);
-  };
+type Result<T, E = Error> = { ok: true; value: T } | { ok: false; error: E };
+function parse(s: string): Result<number> {
+  const n = Number(s);
+  return Number.isNaN(n) ? { ok: false, error: new Error("NaN") } : { ok: true, value: n };
 }
-
-const keepPositive = createArrayValidator<number>((n) => n > 0);
-console.log(keepPositive([1, -2, 3, -4, 5])); // [ 1, 3, 5 ]
-
-const keepNonEmpty = createArrayValidator<string>((s) => s.length > 0);
-console.log(keepNonEmpty(["a", "", "b", ""])); // [ 'a', 'b' ]
+const r = parse("1");
+if (r.ok) {
+  const v = r.value;
+}
+class TypedMap<K, V> {
+  #m = new Map<K, V>();
+  set(k: K, v: V): this {
+    this.#m.set(k, v);
+    return this;
+  }
+  get(k: K): V | undefined {
+    return this.#m.get(k);
+  }
+}
+const m = new TypedMap<string, number>().set("a", 1);
+const g = m.get("a");
 ```
 
-## Підсумок
+```text
+v: number
+g: number | undefined
+```
 
-- Generic (`<T>`) — параметризація типу: функція/interface/type/клас працює з будь-яким типом, але зберігає зв'язок між типом входу й типом виходу — на відміну від `any`, який цей зв'язок повністю втрачає.
-- `T` переважно виводиться автоматично з аргументу (type inference); явна вказівка `<Тип>` при виклику потрібна рідко.
-- Можна мати кілька generic-параметрів одночасно (`<K, V>`).
-- `extends` у generic-контексті — обмеження («`T` має бути хоча б таким»), не наслідування; дозволяє звертатись лише до того, що гарантовано є в усіх допустимих `T`.
-- Пастка: `T extends number | string` виводить літеральні типи, тож сигнатура `(value: T): T` з `as T` всередині може обіцяти `5`, повертаючи `10`. Якщо результат не «той самий тип, що на вході» — потрібні overloads, а не `as T`.
-- `<T, K extends keyof T>` — типобезпечний доступ до властивостей об'єкта: неможливо звернутись до неіснуючого ключа.
-- Generic interface/type/class — той самий принцип параметризації, застосований до опису форми даних чи структури класу.
-- Default type parameters (`<T = string>`) — тип «за замовчуванням», якщо конкретний не вказано й нема звідки вивести.
-- Головна практична вигода: одна функція/клас/тип замінює багато майже ідентичних — без втрати перевірки типів, яку дав би `any`.
+У generic-класі параметри типу доступні в екземплярних членах, але **не** в статичних ([classes.md](classes.md)).
+
+## 7. Generic-функції як значення
+
+Тип generic-функції пишеться так само, з параметрами перед списком аргументів:
+
+```ts
+type Identity = <T>(x: T) => T;
+const id: Identity = (x) => x;
+const a = id(5);
+type IdentityOf<T> = (x: T) => T;
+const idNum: IdentityOf<number> = (x) => x;
+idNum("a");
+```
+
+```text
+a: 5
+✗ рядок 6, TS2345: Argument of type 'string' is not assignable to parameter of type 'number'.
+```
+
+Різниця важлива:
+
+- `<T>(x: T) => T` — **generic-функція**: `T` обирається при кожному виклику;
+- `IdentityOf<T>` — **generic-тип функції**: `T` обирається, коли пишеш тип, а сама функція вже не generic.
+
+## 8. Правила хорошого generic-коду
+
+1. **Параметр типу має з'являтися щонайменше двічі** — інакше він нічого не пов'язує. `function f<T>(x: T): void` — те саме, що `function f(x: unknown): void`.
+2. **Менше параметрів — краще.** Якщо `U` завжди дорівнює `T[]`, обійдися `T`.
+3. **Обмеження — найслабше потрібне.** `T extends { id: string }` замість `T extends User`.
+4. **Параметр типу — якомога ближче до місця, де він потрібен.** Не роби весь клас generic заради одного методу.
+5. **Не бреши через `as T`.** Якщо результат не «той самий тип», що на вході, — потрібні перевантаження або умовний тип.
+
+```ts
+function logBad<T>(x: T): void {
+  console.log(x);
+}
+function logGood(x: unknown): void {
+  console.log(x);
+}
+function double<T extends number | string>(x: T): T {
+  return (typeof x === "number" ? x * 2 : String(x).repeat(2)) as T;
+}
+const d = double(5);
+```
+
+```text
+d: 5
+```
+
+Останній приклад: тип каже `5`, а в рантаймі `10`. Чесний варіант — перевантаження ([functions.md](functions.md)): `(x: number): number; (x: string): string`.
+
+## 9. Кілька способів зрозуміти
+
+| Модель | Що вона пояснює |
+|---|---|
+| **Функція на рівні типів** | `Box<T>` — як функція `T ↦ { value: T }`; аргумент — тип |
+| **Шаблон із дірками** | generic-код — заготовка, де `T` заповнюється при використанні |
+| **Зв'язок «вхід–вихід»** | головна цінність — тип результату обчислюється з типу аргументу |
+| **Квантор «для будь-якого»** | `<T>(x: T) => T` читається «для будь-якого `T` функція приймає `T` і повертає `T`»; реалізація не може залежати від конкретного `T` |
+
+Останній пункт пояснює, чому реалізація generic-функції так обмежена: вона мусить працювати для **кожного** `T`, тож не може нічого знати про нього, крім обмеження.
+
+### Ключовий приклад: функція `groupBy`
+
+Задача: згрупувати масив об'єктів за значенням поля.
+
+**Спосіб 1 — без generics** (`any` і втрата типів):
+
+```ts
+function groupBy(xs: any[], key: string): Record<string, any[]> {
+  const out: Record<string, any[]> = {};
+  for (const x of xs) (out[x[key]] ??= []).push(x);
+  return out;
+}
+const g = groupBy([{ t: "a", n: 1 }], "tt");
+```
+
+```text
+g: { [x: string]: any[]; }
+```
+
+Друкарська помилка `"tt"` пройшла, а результат — `any[]`.
+
+**Спосіб 2 — generic по елементу і ключу:**
+
+```ts
+function groupBy<T, K extends keyof T>(xs: T[], key: K): Record<string, T[]> {
+  const out: Record<string, T[]> = {};
+  for (const x of xs) (out[String(x[key])] ??= []).push(x);
+  return out;
+}
+const items = [
+  { t: "a", n: 1 },
+  { t: "b", n: 2 },
+  { t: "a", n: 3 },
+];
+const g = groupBy(items, "t");
+console.log(g);
+```
+
+```text
+g: { [x: string]: { t: string; n: number; }[]; }
+▶ { a: [ { t: 'a', n: 1 }, { t: 'a', n: 3 } ], b: [ { t: 'b', n: 2 } ] }
+```
+
+**Спосіб 3 — ще точніший тип ключів результату** (ключі — значення поля):
+
+```ts
+function groupBy<T extends Record<K, PropertyKey>, K extends keyof T>(xs: T[], key: K): Partial<Record<T[K], T[]>> {
+  const out: Partial<Record<T[K], T[]>> = {};
+  for (const x of xs) (out[x[key]] ??= []).push(x);
+  return out;
+}
+const items = [
+  { t: "a" as const, n: 1 },
+  { t: "b" as const, n: 2 },
+];
+const g = groupBy(items, "t");
+```
+
+```text
+g: { a?: ({ t: "a"; n: number; } | { t: "b"; n: number; })[] | undefined; b?: ({ t: "a"; n: number; } | { t: "b"; n: number; })[] | undefined; }
+```
+
+**Спосіб 4 — функція-ключ замість імені поля** (найгнучкіше, як `Object.groupBy`):
+
+```ts
+function groupBy<T, K extends PropertyKey>(xs: T[], keyOf: (x: T) => K): Partial<Record<K, T[]>> {
+  const out: Partial<Record<K, T[]>> = {};
+  for (const x of xs) (out[keyOf(x)] ??= []).push(x);
+  return out;
+}
+const g = groupBy([1, 2, 3, 4], (n) => (n % 2 ? "odd" : "even"));
+```
+
+```text
+g: { odd?: number[] | undefined; even?: number[] | undefined; }
+```
+
+## 10. Типові помилки
+
+| Помилка | Чому так | Як правильно |
+|---|---|---|
+| `any` замість generic | розриває зв'язок типів | `<T>` |
+| Параметр типу трапляється один раз | нічого не пов'язує | `unknown` або прибрати параметр |
+| `new T()` / `instanceof T` | `T` не існує в рантаймі | передати конструктор `new () => T` |
+| Повертати `string` як `T extends string` | `T` може бути вужчим | змінити тип результату або перевантаження |
+| `as T` у тілі | приховує брехню типів | чесна сигнатура |
+| Вказати частину аргументів типу | решта не виводиться | усі явно, дефолти або карування |
+| `<T>` у стрілці в `.tsx` | парситься як JSX | `<T,>` |
+| Очікувати, що TS виведе union з різних аргументів | обирається перший кандидат | явний аргумент типу |
+| Значення за замовчуванням розширює `T` | теж кандидат виведення | `NoInfer<T>` |
+
+## 11. Шпаргалка
+
+- Оголошення: `function f<T>(x: T)`, `type B<T>`, `interface I<T>`, `class C<T>`, `<T,>() => {}` у `.tsx`.
+- Обмеження: `T extends X`; ключі: `K extends keyof T`, доступ `T[K]`.
+- Дефолти: `<T = unknown>`; посилання на попередні параметри дозволені.
+- Виведення: з аргументів → колбеки → результати; літерали зберігаються при обмеженні-примітиві або `T` на верхньому рівні результату.
+- `NoInfer<T>` — не виводити з цієї позиції.
+- Часткового виведення немає.
+- `<T>(x: T) => T` (generic-функція) ≠ `F<T> = (x: T) => T` (generic-тип).
+- Параметр типу — щонайменше двічі; найслабше обмеження; без `as T`.
+
+---
 
 ## Задачі для закріплення
 
-Двадцять задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в TypeScript Playground чи через tsc.
+### Рівень 1. Основи і виведення
 
-### Рівень 1. Основи
-
-**1.** Тип результату `identity` для числа.
+**1.** Який тип має `r`?
 
 ```ts
-function id<T>(x: T): T { return x; }
+function id<T>(x: T): T {
+  return x;
+}
 const r = id(5);
 ```
 
-**2.** А для рядка з явним аргументом?
+**2.** Який тип має `r`?
 
 ```ts
-function id<T>(x: T): T { return x; }
-const r = id<string>('a');
+function id<T>(x: T): T {
+  return x;
+}
+const r = id<number>(5);
 ```
 
-**3.** Тип `first` для масиву чисел.
+**3.** Який тип має `r`?
 
 ```ts
-function first<T>(a: T[]): T | undefined { return a[0]; }
-const r = first([1, 2]);
+function first<T>(xs: T[]): T | undefined {
+  return xs[0];
+}
+const r = first(["a", "b"]);
 ```
 
-**4.** Тип `pair` із двома generic-параметрами.
+**4.** Який тип має `r`?
 
 ```ts
-function pair<A, B>(a: A, b: B): [A, B] { return [a, b]; }
-const r = pair('x', 1);
+function pair<A, B>(a: A, b: B): [A, B] {
+  return [a, b];
+}
+const r = pair(true, null);
 ```
 
-**5.** Що буде без обмеження, якщо звернутись до `.length`?
+**5.** Який тип має `r`?
 
 ```ts
-function len<T>(x: T) { return x.length; }
+function wrap<T>(x: T) {
+  return [x];
+}
+const r = wrap("a");
 ```
 
-### Рівень 2. Деталі й поведінка
-
-**6.** З обмеженням `extends { length: number }`.
+**6.** Який тип має `r`?
 
 ```ts
-function len<T extends { length: number }>(x: T) { return x.length; }
-len('abc'); len([1]);
+function wrap<T extends string>(x: T) {
+  return [x];
+}
+const r = wrap("a");
 ```
 
-**7.** Чи підходить число під обмеження `{ length: number }`?
+**7.** Що скаже компілятор?
 
 ```ts
-function len<T extends { length: number }>(x: T) { return x.length; }
-len(5);
+function same<T>(a: T, b: T) {}
+same(1, "a");
 ```
 
-**8.** `keyof` обмеження: тип значення за ключем.
+**8.** Що скаже компілятор?
 
 ```ts
-function get<T, K extends keyof T>(o: T, k: K): T[K] { return o[k]; }
-const r = get({ a: 1, b: 'x' }, 'b');
+function same<T>(a: T, b: T) {}
+same<number | string>(1, "a");
 ```
 
-**9.** Неіснуючий ключ у `get`.
+**9.** Який тип має `r`?
 
 ```ts
-function get<T, K extends keyof T>(o: T, k: K): T[K] { return o[k]; }
-get({ a: 1 }, 'z');
+function same<T>(a: T, b: T): T {
+  return a;
+}
+const r = same({ a: 1 }, { a: 2 });
 ```
 
-**10.** Generic-інтерфейс `Box<T>`.
+**10.** Що скаже компілятор?
 
 ```ts
-interface Box<T> { value: T }
-const b: Box<number> = { value: 1 };
+function make<T>(): T {
+  return new T();
+}
 ```
 
-### Рівень 3. Нюанси та пастки
+### Рівень 2. Обмеження
 
-**11.** Generic-клас `Stack<T>`: тип `pop`.
+**11.** Що скаже компілятор?
 
 ```ts
-class Stack<T> { items: T[] = []; pop(): T | undefined { return this.items.pop(); } }
-const s = new Stack<string>();
-const r = s.pop();
+function f<T>(x: T) {
+  return x.toString();
+}
 ```
 
-**12.** Параметр за замовчуванням generic.
+**12.** Що скаже компілятор?
 
 ```ts
-interface R<T = string> { v: T }
-const r: R = { v: 'a' };
+function f<T extends {}>(x: T) {
+  return x.toString();
+}
 ```
 
-**13.** Generic-тип `Maybe<T>`.
+**13.** Що скаже компілятор?
 
 ```ts
-type Maybe<T> = T | null;
-type M = Maybe<number>;
+function f<T extends { id: number }>(x: T) {
+  return x.id;
+}
+f({ id: 1, name: "a" });
 ```
 
-**14.** Generic-функція стрілкою в `.ts`.
+**14.** Що скаже компілятор?
 
 ```ts
-const wrap = <T,>(x: T) => [x];
-const r = wrap(1);
+function f<T extends { id: number }>(x: T) {}
+f({ name: "a" });
 ```
 
-**15.** Умовний тип у generic.
+**15.** Який тип має `r`?
 
 ```ts
-type IsStr<T> = T extends string ? 'yes' : 'no';
-type A = IsStr<string>;
-type B = IsStr<number>;
+function get<T, K extends keyof T>(o: T, k: K): T[K] {
+  return o[k];
+}
+const r = get({ a: 1, b: [true] }, "b");
 ```
 
-### Рівень 4. Практика
-
-**16.** Розподіл умовного типу по union.
+**16.** Що скаже компілятор?
 
 ```ts
-type ToArr<T> = T extends any ? T[] : never;
-type R = ToArr<string | number>;
+function get<T, K extends keyof T>(o: T, k: K) {
+  return o[k];
+}
+get({ a: 1 }, "c");
 ```
 
-**17.** Виведення `T` із масиву через `T[number]`.
+**17.** Що скаже компілятор?
 
 ```ts
-type El<T extends readonly unknown[]> = T[number];
-type R = El<['a', 'b']>;
+function f<T extends string>(x: T): T {
+  return x.trim();
+}
 ```
 
-**18.** Generic-функція з обмеженням-union.
+**18.** Що скаже компілятор?
 
 ```ts
-function f<T extends string | number>(x: T): T { return x; }
-const r = f('lit');
+function f<T extends { a: number }>(x: T): T {
+  return { ...x, a: 1 };
+}
 ```
 
-**19.** Яку проблему вирішують generics?
+**19.** Що скаже компілятор?
 
-**20.** Що означає `T extends U` у параметрі типу?
+```ts
+function f<T extends { a: number }>(x: T): T {
+  return { a: 1 };
+}
+```
+
+**20.** Що означає повідомлення «… is assignable to the constraint of type `T`, but `T` could be instantiated with a different subtype»?
+
+### Рівень 3. Виведення через колбеки, дефолти, NoInfer
+
+**21.** Який тип має `r`?
+
+```ts
+function map<T, U>(xs: T[], f: (x: T) => U): U[] {
+  return xs.map(f);
+}
+const r = map([1, 2], (n) => n > 1);
+```
+
+**22.** Який тип має `r`?
+
+```ts
+function reduce<T, A>(xs: T[], f: (acc: A, x: T) => A, init: A): A {
+  return xs.reduce(f, init);
+}
+const r = reduce(["a", "bb"], (acc, s) => acc + s.length, 0);
+```
+
+**23.** Що скаже компілятор?
+
+```ts
+function conv<A, B>(a: A, f: (a: A) => B): B {
+  return f(a);
+}
+conv<string>("1", Number);
+```
+
+**24.** Який тип має `D`?
+
+```ts
+interface Res<T = string> { data: T }
+type D = Res["data"];
+```
+
+**25.** Який тип має `X`?
+
+```ts
+type Wrap<T, U = T[]> = { one: T; many: U };
+type X = Wrap<number>["many"];
+```
+
+**26.** Що скаже компілятор?
+
+```ts
+type W<T = string, U> = { a: T; b: U };
+```
+
+**27.** Який тип має `r`?
+
+```ts
+function pick<T extends string>(opts: T[], def: T) {
+  return def;
+}
+const r = pick(["a", "b"], "z");
+```
+
+**28.** Що скаже компілятор?
+
+```ts
+function pick<T extends string>(opts: T[], def: NoInfer<T>) {
+  return def;
+}
+pick(["a", "b"], "z");
+```
+
+**29.** Який тип має `r`?
+
+```ts
+function create<T = { id: number }>(): T {
+  return {} as T;
+}
+const r = create();
+```
+
+**30.** Який тип має `r`?
+
+```ts
+function last<T>(xs: readonly T[]): T | undefined {
+  return xs.at(-1);
+}
+const r = last(["a", 1] as const);
+```
+
+### Рівень 4. Generic-типи, інтерфейси, класи
+
+**31.** Який тип має `v`?
+
+```ts
+type Box<T> = { value: T };
+type Unbox<B> = B extends Box<infer V> ? V : never;
+type V1 = Unbox<Box<Date>>;
+const v: V1 = new Date();
+const w = v;
+```
+
+**32.** Що скаже компілятор?
+
+```ts
+type Box<T> = { value: T };
+const b: Box = { value: 1 };
+```
+
+**33.** Який тип має `a`?
+
+```ts
+type Identity = <T>(x: T) => T;
+const id: Identity = (x) => x;
+const a = id("s");
+```
+
+**34.** Що скаже компілятор?
+
+```ts
+type F<T> = (x: T) => T;
+const f: F<number> = (x) => x;
+f("s");
+```
+
+**35.** Який тип має `r`?
+
+```ts
+class Store<T> {
+  constructor(private items: T[] = []) {}
+  all() {
+    return this.items;
+  }
+}
+const r = new Store(["a"]).all();
+```
+
+**36.** Який тип має `r`?
+
+```ts
+class Store<T> {
+  items: T[] = [];
+}
+const r = new Store().items;
+```
+
+**37.** Який тип має `r`?
+
+```ts
+type Result<T, E = Error> = { ok: true; value: T } | { ok: false; error: E };
+type Ok<R> = R extends { ok: true; value: infer V } ? V : never;
+type R1 = Ok<Result<string[]>>;
+const x: R1 = [];
+const r = x;
+```
+
+**38.** Що виведе програма?
+
+```ts
+function memo<A extends unknown[], R>(fn: (...a: A) => R) {
+  const cache = new Map<string, R>();
+  return (...a: A): R => {
+    const k = JSON.stringify(a);
+    if (!cache.has(k)) cache.set(k, fn(...a));
+    return cache.get(k)!;
+  };
+}
+let calls = 0;
+const sq = memo((n: number) => (calls++, n * n));
+console.log(sq(3), sq(3), sq(4), calls);
+```
+
+**39.** Який тип має `sq`?
+
+```ts
+function memo<A extends unknown[], R>(fn: (...a: A) => R): (...a: A) => R {
+  return fn;
+}
+const sq = memo((n: number, s: string) => s.repeat(n));
+```
+
+**40.** Чим відрізняються типи `<T>(x: T) => T` і `type F<T> = (x: T) => T`?
+
+### Рівень 5. Практика
+
+**41.** Напишіть `mapValues(obj, f)`, що застосовує `f` до кожного значення об’єкта і зберігає ключі в типі.
+
+**42.** Напишіть `pluck(xs, key)`, що повертає масив значень поля `key` з кожного об’єкта, з правильним типом елементів.
+
+**43.** Напишіть `createStore<S>(initial: S)` з методами `get(): S` і `set(patch: Partial<S>): void`.
+
+**44.** Напишіть `select(options, initial)`, де `initial` мусить бути одним з `options`, і помилковий дефолт не розширює тип.
+
+**45.** Напишіть `uniqueBy(xs, key)`, що лишає перший елемент для кожного значення поля `key`.
+
+**46.** Напишіть generic-інтерфейс `Paginated<T>` з `items: T[]`, `total: number`, `next?: string` і функцію `emptyPage<T>(): Paginated<T>`.
+
+**47.** Що виведе програма?
+
+```ts
+function groupBy<T, K extends PropertyKey>(xs: T[], f: (x: T) => K) {
+  const out = {} as Partial<Record<K, T[]>>;
+  for (const x of xs) (out[f(x)] ??= []).push(x);
+  return out;
+}
+console.log(groupBy(["ant", "bee", "ape"], (s) => s[0]));
+```
+
+**48.** Чому `function log<T>(x: T): void` — поганий generic?
+
+**49.** Чому в реалізації `<T>(x: T): T` не можна повернути `5`?
+
+**50.** Чому не можна вказати лише перший з двох параметрів типу і дати TS вивести другий?
 
 ### Відповіді
 
 1. `5`
-2. `string`
-3. `number | undefined`
-4. `[string, number]`
-5. Помилка: `TS2339: Property 'length' does not exist on type 'T'.`
-6. Компілюється без помилок
-7. Помилка: `TS2345: Argument of type 'number' is not assignable to parameter of type '{ length: number; }'.`
-8. `string`
-9. Помилка: `TS2345: Argument of type '"z"' is not assignable to parameter of type '"a"'.`
-10. `Box<number>`
-11. `string | undefined`
-12. `R<string>`
-13. `number | null`
-14. `number[]`
-15. `"yes"`
-16. `string[] | number[]`
-17. `"a" | "b"`
-18. `"lit"`
-19. Дозволяють писати типобезпечний код для різних типів без `any` і дублювання: тип параметра пов'язується з типом результату
-20. Обмеження: аргумент типу має бути сумісним із `U`; усередині функції доступні члени `U`
+2. `number`
+3. `string | undefined`
+4. `[boolean, null]`
+5. `string[]`
+6. `"a"[]`
+7. Помилка `TS2345: Argument of type 'string' is not assignable to parameter of type 'number'.`
+8. Компілюється без помилок
+9. `{ a: number; }`
+10. Помилка `TS2693: 'T' only refers to a type, but is being used as a value here.`
+11. Помилка `TS2339: Property 'toString' does not exist on type 'T'.`
+12. Компілюється без помилок
+13. Компілюється без помилок
+14. Помилка `TS2353: Object literal may only specify known properties, and 'name' does not exist in type '{ id: number; }'.`
+15. `boolean[]`
+16. Помилка `TS2345: Argument of type '"c"' is not assignable to parameter of type '"a"'.`
+17. Помилка `TS2322: Type 'string' is not assignable to type 'T'.`
+18. Компілюється без помилок
+19. Помилка `TS2322: Type '{ a: number; }' is not assignable to type 'T'.`
+20. Значення підходить під обмеження `T`, але не обов’язково під сам `T`: при виклику `T` може виявитися вужчим типом (літерал, об’єкт з додатковими полями), тож повернути таке значення як `T` небезпечно
+21. `boolean[]`
+22. `number`
+23. Помилка `TS2558: Expected 2 type arguments, but got 1.`
+24. `string`
+25. `number[]`
+26. Помилка `TS2706: Required type parameters may not follow optional type parameters.`
+27. `"a" | "b" | "z"`
+28. Помилка `TS2345: Argument of type '"z"' is not assignable to parameter of type '"a" | "b"'.`
+29. `{ id: number; }`
+30. `"a" | 1 | undefined`
+31. `Date`
+32. Помилка `TS2314: Generic type 'Box' requires 1 type argument(s).`
+33. `"s"`
+34. Помилка `TS2345: Argument of type 'string' is not assignable to parameter of type 'number'.`
+35. `string[]`
+36. `unknown[]`
+37. `string[]`
+38. `9 9 16 2`
+39. `(n: number, s: string) => string`
+40. Перший — generic-функція: `T` обирається при кожному виклику; другий — generic-тип: `T` фіксується при використанні типу (`F<number>`), а функція такого типу вже не generic
+41. Один із розв’язків:
+
+    ```ts
+    function mapValues<T extends object, U>(obj: T, f: (v: T[keyof T]) => U): { [K in keyof T]: U } {
+      const out = {} as { [K in keyof T]: U };
+      for (const k in obj) out[k] = f(obj[k]);
+      return out;
+    }
+    ```
+42. Один із розв’язків:
+
+    ```ts
+    function pluck<T, K extends keyof T>(xs: T[], key: K): T[K][] {
+      return xs.map((x) => x[key]);
+    }
+    ```
+43. Один із розв’язків:
+
+    ```ts
+    function createStore<S extends object>(initial: S) {
+      let state = initial;
+      return {
+        get: (): S => state,
+        set: (patch: Partial<S>) => {
+          state = { ...state, ...patch };
+        },
+      };
+    }
+    ```
+44. Один із розв’язків:
+
+    ```ts
+    function select<const T extends string>(options: readonly T[], initial: NoInfer<T>): T {
+      return initial;
+    }
+    ```
+45. Один із розв’язків:
+
+    ```ts
+    function uniqueBy<T, K extends keyof T>(xs: T[], key: K): T[] {
+      const seen = new Set<T[K]>();
+      return xs.filter((x) => (seen.has(x[key]) ? false : (seen.add(x[key]), true)));
+    }
+    ```
+46. Один із розв’язків:
+
+    ```ts
+    interface Paginated<T> {
+      items: T[];
+      total: number;
+      next?: string;
+    }
+    function emptyPage<T>(): Paginated<T> {
+      return { items: [], total: 0 };
+    }
+    ```
+47. `{ a: [ 'ant', 'ape' ], b: [ 'bee' ] }`
+48. Параметр `T` трапляється лише раз і нічого не пов’язує; така функція еквівалентна `(x: unknown) => void`
+49. Функція має працювати для будь-якого `T`, а `5` має тип `number`, який не обов’язково збігається з `T`
+50. TS не підтримує часткового виведення: якщо вказано хоч один аргумент типу, решта береться з дефолтів (або це помилка, якщо дефолтів немає)

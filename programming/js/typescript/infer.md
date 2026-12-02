@@ -1,431 +1,820 @@
-# TypeScript: infer — «змінна типу» всередині conditional types
+# TypeScript: `infer` — змінні типів у шаблонах
 
-## 0. Загальна ідея
+`infer X` оголошує **змінну типу** всередині умови умовного типу: `T extends Promise<infer V> ? V : never`. TS намагається підібрати `V` так, щоб `T` підійшов під шаблон. Якщо вдалося — `V` доступна в гілці `true`. Це pattern matching на рівні типів: «якщо `T` має таку форму, назви ось цю частину `V`». На `infer` побудовані `ReturnType`, `Parameters`, `Awaited`, `InstanceType` і більшість типів, що «розбирають» інші типи.
 
-`infer` — ключове слово, яке можна використати лише всередині умови conditional type (`T extends ... ? ... : ...`, коротко — [interface-vs-type.md](interface-vs-type.md)). Воно оголошує нову «змінну типу» прямо всередині шаблону, якою TS заповнює «дірку» в структурі типу — і це значення можна потім використати в гілці `true` цього ж conditional type.
+Пов'язані нотатки: [TypeScript — зміст](TypeScript%20—%20зміст.md), [conditional-types.md](conditional-types.md), [template-literal-types.md](template-literal-types.md), [recursive-types.md](recursive-types.md), [utility-types.md](utility-types.md), [functions.md](functions.md).
 
-Найпростіша аналогія — деструктуризація, але на рівні типів, а не значень: так само, як `const { x } = point` «витягує» значення `x` зі змінної `point`, `infer U` «витягує» тип `U` з типу `T`.
+Під прикладами коду стоїть блок результатів: `ім'я: тип` — тип, який виводить компілятор; `✗ рядок N, TSxxxx` — помилка компілятора в рядку N блоку; `▶` — те, що програма друкує в консоль.
 
-## Як перевіряти твердження про типи
+---
 
-Коментар `// number` біля типу — лише обіцянка. Щоб компілятор сам перевіряв, що тип дорівнює очікуваному, у цій нотатці використовується невеликий помічник (популярний прийом з бібліотек на кшталт type-challenges):
-
-```ts
-type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
-function assertType<_ extends true>() {}
-
-assertType<Equal<string, string>>(); // ок
-// assertType<Equal<string, number>>(); // ❌ Type 'false' does not satisfy the constraint 'true'.
-```
-
-`Equal` порівнює типи суворо (на відміну від простого `A extends B`, який лише перевіряє сумісність). Якщо будь-яке твердження нижче стане хибним — файл перестане компілюватись.
-
-## 1. Conditional types без infer (основа, на якій працює infer)
+## 1. Перший приклад: тип елемента масиву
 
 ```ts
-type IsString<T> = T extends string ? true : false;
-type CheckA = IsString<"text">;
-type CheckB = IsString<42>;
-assertType<Equal<CheckA, true>>();
-assertType<Equal<CheckB, false>>();
+type ElementOf<T> = T extends (infer E)[] ? E : never;
+type A = ElementOf<string[]>;
+type B = ElementOf<(number | boolean)[]>;
+type C = ElementOf<string>;
 ```
-
-Тут `T extends string` — перевірка «чи `T` сумісний зі `string`». `infer` додає до цього можливість не просто перевірити, а й «витягти» якусь частину `T`, якщо перевірка пройшла.
-
-## 2. Перший приклад: «витягти» тип елемента з масиву
-
-Без `infer` ми вже вміємо брати тип елемента масиву через `(typeof arr)[number]` ([typeof-and-keyof.md](typeof-and-keyof.md)) — але це працює лише для конкретного значення (з `typeof`). Якщо ж є generic-тип «масив чогось» і потрібно дістати «щось» — знадобиться саме `infer`:
-
-```ts
-type ElementType<T> = T extends (infer U)[] ? U : never;
-//                              ^^^^^^^^^^
-//                              "якщо T — масив якогось типу U, візьми саме U"
-
-assertType<Equal<ElementType<number[]>, number>>();
-assertType<Equal<ElementType<string[]>, string>>();
-assertType<Equal<ElementType<boolean>, never>>(); // boolean не масив → гілка false
-
-const oneNumber: ElementType<number[]> = 42;
-const oneString: ElementType<string[]> = "ok";
-console.log(oneNumber, oneString); // 42 ok
-```
-
-Порівняння з `(typeof arr)[number]`: той бере тип елемента з реального значення `arr`, а `ElementType<T>` — з будь-якого типу `T`, навіть якщо жодного значення немає (наприклад, `T` прийшов як generic-параметр іншої функції).
-
-## 3. Як побудований ReturnType<T>
-
-Спрощена власна версія:
-
-```ts
-type MyReturnType<T extends (...args: never[]) => unknown> = T extends (...args: never[]) => infer R ? R : never;
-//                                                                                       ^^^^^^^
-//                                              "якщо T — функція, що повертає щось R, візьми саме R"
-
-function createPoint(x: number, y: number) {
-  return { x, y, magnitude: Math.hypot(x, y) };
-}
-type MyPoint = MyReturnType<typeof createPoint>;
-assertType<Equal<MyPoint, { x: number; y: number; magnitude: number }>>();
-
-const samplePoint: MyPoint = { x: 3, y: 4, magnitude: 5 };
-console.log(samplePoint); // { x: 3, y: 4, magnitude: 5 }
-```
-
-А ось справжнє визначення зі стандартної бібліотеки (`lib.es5.d.ts`, TypeScript 5.8):
 
 ```text
-type ReturnType<T extends (...args: any) => any> = T extends (...args: any) => infer R ? R : any;
-type Parameters<T extends (...args: any) => any> = T extends (...args: infer P) => any ? P : never;
+A: string
+B: number | boolean
+C: never
 ```
 
-Ідея та сама, але зверни увагу на відмінності: бібліотека використовує `any` в обмеженні, а гілка «не функція» у `ReturnType` дає `any`, а не `never`. Тому `ReturnType`/`Parameters` ([utility-types.md](utility-types.md)) не «магічні» — це звичайні conditional types з `infer`, просто вже готові.
+Читати так: «якщо `T` можна подати як `E[]` для якогось `E` — поверни цей `E`, інакше `never`».
 
-## 4. Як побудований Parameters<T> — infer з tuple
+Порівняй з indexed access ([indexed-access-types.md](indexed-access-types.md)): `T[number]` теж дає тип елемента, але лише якщо `T` гарантовано масив (інакше помилка). `infer` дозволяє **перевірити форму** і в разі невідповідності повернути запасний тип.
+
+## 2. Де можна писати `infer`
+
+- Лише в гілці `extends` умовного типу (на місці «шаблону»).
+- Змінна доступна лише в гілці `true`.
+- В одному шаблоні може бути кілька `infer`.
 
 ```ts
-type MyParameters<T extends (...args: never[]) => unknown> = T extends (...args: infer P) => unknown ? P : never;
-//                                                                                ^^^^^^^
-//                                                   "візьми весь tuple аргументів як один тип P"
-
-type CreatePointArgs = MyParameters<typeof createPoint>;
-assertType<Equal<CreatePointArgs, [x: number, y: number]>>();
-
-function callWithLoggedArgs(...args: CreatePointArgs) {
-  console.log("calling with args:", args);
-  return createPoint(...args);
-}
-console.log(callWithLoggedArgs(1, 2));
-// calling with args: [ 1, 2 ]
-// { x: 1, y: 2, magnitude: 2.23606797749979 }
+type Bad = infer X;
+type Bad2<T> = T extends string ? infer X : never;
+type First<T> = T extends [infer A, ...unknown[]] ? A : never;
+type F = First<[1, 2, 3]>;
 ```
-
-## 5. Awaited<T> — infer «зазирає всередину» Promise
-
-Спрощена версія:
-
-```ts
-type MyAwaited<T> = T extends Promise<infer V> ? V : T;
-//                                    ^^^^^^^^
-//                   "якщо T — Promise чогось V, візьми саме V"
-
-async function fetchUserById(id: number) {
-  return { id, name: "Loaded user" };
-}
-type FetchedUser = MyAwaited<ReturnType<typeof fetchUserById>>;
-// ReturnType<typeof fetchUserById> — Promise<{ id: number; name: string }>,
-// а MyAwaited "розгортає" Promise:
-assertType<Equal<FetchedUser, { id: number; name: string }>>();
-
-async function useAwaited() {
-  const user: FetchedUser = await fetchUserById(1);
-  console.log(user.name); // Loaded user
-}
-useAwaited();
-```
-
-Справжній вбудований `Awaited<T>` відрізняється двічі. По-перше, він рекурсивний — розгортає навіть `Promise<Promise<T>>`, а наш — лише один шар:
-
-```ts
-assertType<Equal<MyAwaited<Promise<Promise<number>>>, Promise<number>>>(); // лише один шар
-assertType<Equal<Awaited<Promise<Promise<number>>>, number>>(); // до кінця
-```
-
-По-друге, він шукає не `Promise`, а будь-який «thenable» — об'єкт з методом `then`, як і сам оператор `await`. Спрощене визначення з `lib.es5.d.ts`:
 
 ```text
-type Awaited<T> = T extends null | undefined ? T :
-    T extends object & { then(onfulfilled: infer F, ...args: infer _): any; } ?
-        F extends ((value: infer V, ...args: infer _) => any) ?
-            Awaited<V> :   // рекурсивно розгортаємо значення
-        never :
-    T;
+F: 1
+✗ рядок 1, TS1338: 'infer' declarations are only permitted in the 'extends' clause of a conditional type.
+✗ рядок 2, TS1338: 'infer' declarations are only permitted in the 'extends' clause of a conditional type.
 ```
 
-Тут одразу три `infer` в одному типі — і рекурсія, про яку далі.
-
-## 6. Distributive conditional types — умова над union
-
-Якщо conditional type застосувати до union-типу, TS обчислює його окремо для кожного члена union, а потім об'єднує результати:
+## 3. Як побудовані вбудовані utility types
 
 ```ts
-type ElementOrSelf<T> = T extends (infer U)[] ? U : T;
+type MyReturnType<F> = F extends (...args: any[]) => infer R ? R : never;
+type MyParameters<F> = F extends (...args: infer P) => any ? P : never;
+type MyInstanceType<C> = C extends abstract new (...args: any[]) => infer I ? I : never;
+type MyConstructorParameters<C> = C extends abstract new (...args: infer P) => any ? P : never;
 
-type Mixed = ElementOrSelf<number[] | string | boolean[]>;
-// number[]  → number
-// string    → string (не масив, гілка T)
-// boolean[] → boolean
-assertType<Equal<Mixed, number | string | boolean>>();
-
-const mixedValue: Mixed = "just a string"; // ok, string — один із варіантів
-console.log(mixedValue); // just a string
+function fn(a: number, b?: string): boolean {
+  return true;
+}
+class Point {
+  constructor(public x: number, public y: number) {}
+}
+type R = MyReturnType<typeof fn>;
+type P = MyParameters<typeof fn>;
+type I = MyInstanceType<typeof Point>;
+type CP = MyConstructorParameters<typeof Point>;
 ```
-
-Розподіл діє лише тоді, коли з лівого боку `extends` стоїть «голий» параметр типу. Якщо обгорнути його в tuple `[T]`, union перевіряється цілком:
-
-```ts
-type ElementTypeWhole<T> = [T] extends [(infer U)[]] ? U : never;
-assertType<Equal<ElementType<number[] | boolean>, number>>(); // розподіл: boolean → never, зникає з union
-assertType<Equal<ElementTypeWhole<number[] | boolean>, never>>(); // цілком: "number[] | boolean" не масив
-assertType<Equal<ElementTypeWhole<number[] | string[]>, number | string>>();
-```
-
-## 7. Кілька infer в одній умові
-
-Можна «витягти» одразу декілька частин типу за один conditional type:
-
-```ts
-type FirstAndRest<T> = T extends [infer First, ...infer Rest] ? [First, Rest] : never;
-
-type SplitTuple = FirstAndRest<[string, number, boolean]>;
-assertType<Equal<SplitTuple, [string, [number, boolean]]>>();
-
-const splitResult: SplitTuple = ["text", [42, true]];
-console.log(splitResult); // [ 'text', [ 42, true ] ]
-```
-
-Саме такий шаблон (`[infer First, ...infer Rest]`) лежить в основі багатьох «рекурсивних» бібліотечних типів, що обробляють tuple поелементно (наприклад, типізація каррінгу).
-
-## 8. Рекурсивний infer — «розгорнути» вкладеність повністю
-
-Conditional type може посилатись сам на себе — так виходить рекурсія на рівні типів. Класичний приклад — повне «розгортання» вкладених масивів (аналог `Array.prototype.flat(Infinity)` з [Array.md](../common/data-structures/Array/Array.md), але для типів):
-
-```ts
-type DeepFlatten<T> = T extends (infer U)[] ? DeepFlatten<U> : T;
-
-type Nested = DeepFlatten<number[][][]>;
-assertType<Equal<Nested, number>>(); // "пройшло" крізь усі три рівні
-
-const deepValue: Nested = 42;
-console.log(deepValue); // 42
-```
-
-Покроково:
 
 ```text
-DeepFlatten<number[][][]>   (U = number[][])
-→ DeepFlatten<number[][]>
-→ DeepFlatten<number[]>
-→ DeepFlatten<number>        ← number не масив → гілка T
-→ number
+R: boolean
+P: [a: number, b?: string | undefined]
+I: Point
+CP: [x: number, y: number]
 ```
 
-## 9. Чому infer працює лише всередині extends
-
-`infer` потребує «шаблону», з яким TS порівнюватиме `T`, щоб зрозуміти, яка саме частина відповідає інфер-змінній — саме conditional type (`T extends Шаблон ? ... : ...`) і дає цей шаблон. Поза ним «з чим порівнювати» просто немає:
+Чому в шаблоні `(...args: any[])`, а не `unknown[]`? Через контраваріантність параметрів: функція `(a: number) => ...` **не** присвоюється в `(...args: unknown[]) => ...` (вона не прийме будь-що), але присвоюється в `(...args: any[]) => ...`. Детально — [type-compatibility-and-variance.md](type-compatibility-and-variance.md).
 
 ```ts
-// type Invalid<T> = infer U; // ❌ 'infer' declarations are only permitted in the 'extends' clause of a conditional type.
+type R1<F> = F extends (...args: unknown[]) => infer R ? R : "no match";
+type R2<F> = F extends (...args: any[]) => infer R ? R : "no match";
+type A = R1<(n: number) => string>;
+type B = R2<(n: number) => string>;
+type C = R1<() => string>;
 ```
 
-## 10. Практичний приклад: тип для «розпаковки» API-відповіді
+```text
+A: "no match"
+B: string
+C: string
+```
 
-Комбінація `infer` + discriminated union ([union-and-intersection-types.md](union-and-intersection-types.md)) — «дістати» тип `data` з успішної гілки відповіді API, не пишучи його вручну ще раз:
+### 3.1. `this`-параметр і перевантаження
 
 ```ts
-type ApiResult<T> = { status: "success"; data: T } | { status: "error"; message: string };
-
-type ExtractData<T> = T extends { status: "success"; data: infer D } ? D : never;
-
-type UserResult = ApiResult<{ name: string; age: number }>;
-type ExtractedUserData = ExtractData<UserResult>;
-assertType<Equal<ExtractedUserData, { name: string; age: number }>>();
-
-function handleSuccess(data: ExtractedUserData) {
-  console.log(data.name, data.age);
+function withThis(this: { n: number }, k: string) {
+  return k;
 }
-handleSuccess({ name: "Iryna", age: 30 }); // Iryna 30
+type P = Parameters<typeof withThis>;
+type T = ThisParameterType<typeof withThis>;
+declare function over(x: string): number;
+declare function over(x: number): string;
+type OR = ReturnType<typeof over>;
+type OP = Parameters<typeof over>;
 ```
 
-Тут працює й розподіл з розділу 6: для гілки `error` умова хибна і дає `never`, який зникає з union — лишається тільки тип з гілки `success`.
+```text
+P: [k: string]
+T: { n: number; }
+OR: string
+OP: [x: number]
+```
 
-## Шпаргалка
+Для перевантажених функцій `infer` бере **останню** сигнатуру. Це обмеження: отримати всі перевантаження через `infer` неможливо (крім трюків з обмеженою кількістю сигнатур).
 
-| Шаблон | Що «витягує» `infer` |
+## 4. `Awaited` — розпаковка `Promise`
+
+```ts
+type Unwrap<T> = T extends Promise<infer V> ? V : T;
+type A = Unwrap<Promise<string>>;
+type B = Unwrap<Promise<Promise<number>>>;
+type C = Awaited<Promise<Promise<number>>>;
+type D = Awaited<string | Promise<boolean>>;
+```
+
+```text
+A: string
+B: Promise<number>
+C: number
+D: string | boolean
+```
+
+Простий `Unwrap` знімає лише один рівень. Вбудований `Awaited` — рекурсивний і працює з будь-якими «thenable» (об'єктами з методом `then`), а не лише з `Promise`. Спрощена версія:
+
+```ts
+type MyAwaited<T> = T extends null | undefined
+  ? T
+  : T extends object & { then(onfulfilled: infer F, ...args: infer _): any }
+    ? F extends (value: infer V, ...args: infer _) => any
+      ? MyAwaited<V>
+      : never
+    : T;
+type X = MyAwaited<Promise<Promise<"deep">>>;
+```
+
+```text
+X: "deep"
+```
+
+`async`-функції повертають `Promise<T>`, тож результат виклику після `await` описується як `Awaited<ReturnType<typeof f>>`:
+
+```ts
+async function load() {
+  return { id: 1 };
+}
+type Res = ReturnType<typeof load>;
+type Data = Awaited<ReturnType<typeof load>>;
+```
+
+```text
+Res: Promise<{ id: number; }>
+Data: { id: number; }
+```
+
+## 5. `infer` з кортежами
+
+```ts
+type Head<T> = T extends [infer H, ...unknown[]] ? H : never;
+type Tail<T> = T extends [unknown, ...infer R] ? R : never;
+type Last<T> = T extends [...unknown[], infer L] ? L : never;
+type Init<T> = T extends [...infer I, unknown] ? I : never;
+type H = Head<[1, 2, 3]>;
+type Tl = Tail<[1, 2, 3]>;
+type L = Last<[1, 2, 3]>;
+type In = Init<[1, 2, 3]>;
+type E = Head<[]>;
+```
+
+```text
+H: 1
+Tl: [2, 3]
+L: 3
+In: [1, 2]
+E: never
+```
+
+Rest-елементи в шаблоні можуть стояти будь-де, а `infer` перед `...` збирає кілька елементів у кортеж.
+
+## 6. `infer` з шаблонними рядками
+
+У template literal type ([template-literal-types.md](template-literal-types.md)) `infer` «вирізає» частини рядка:
+
+```ts
+type TrimLeft<S> = S extends ` ${infer R}` ? TrimLeft<R> : S;
+type Prefix<S> = S extends `${infer P}_${string}` ? P : never;
+type Param<S> = S extends `/users/:${infer Id}` ? Id : never;
+type A = TrimLeft<"   hi">;
+type B = Prefix<"user_name_full">;
+type C = Param<"/users/:userId">;
+```
+
+```text
+A: "hi"
+B: "user"
+C: "userId"
+```
+
+Правило зіставлення: кожен `infer` перед літеральним роздільником захоплює **найкоротший** можливий шматок (до першого входження роздільника). Тому `Prefix<"user_name_full">` — `"user"`, а не `"user_name"`.
+
+```ts
+type Split<S extends string, D extends string> = S extends `${infer H}${D}${infer T}` ? [H, ...Split<T, D>] : [S];
+type S1 = Split<"a,b,c", ",">;
+type FirstChar<S> = S extends `${infer C}${string}` ? C : never;
+type F = FirstChar<"hello">;
+```
+
+```text
+S1: ["a", "b", "c"]
+F: "h"
+```
+
+`${infer C}${string}` без роздільника захоплює рівно один символ.
+
+## 7. `infer ... extends ...` — обмеження змінної (TS 4.7)
+
+Можна одразу вимагати, щоб виведена змінна мала певний тип. Це зручно для перетворення рядків у числа і для «перевірити і взяти» в одному кроці:
+
+```ts
+type ToNumber<S> = S extends `${infer N extends number}` ? N : never;
+type A = ToNumber<"42">;
+type B = ToNumber<"x">;
+type FirstString<T> = T extends [infer S extends string, ...unknown[]] ? S : never;
+type C = FirstString<["a", 1]>;
+type D = FirstString<[1, "a"]>;
+```
+
+```text
+A: 42
+B: never
+C: "a"
+D: never
+```
+
+## 8. Кілька кандидатів: коваріантні і контраваріантні позиції
+
+Якщо одна змінна `infer X` трапляється в шаблоні кілька разів, результат залежить від позиції:
+
+- у **коваріантних** позиціях (властивості, результати функцій) кандидати об'єднуються в **union**;
+- у **контраваріантних** позиціях (параметри функцій) — у **intersection**.
+
+```ts
+type Co<T> = T extends { a: infer X; b: infer X } ? X : never;
+type Contra<T> = T extends { a: (x: infer X) => void; b: (x: infer X) => void } ? X : never;
+type A = Co<{ a: string; b: number }>;
+type B = Contra<{ a: (x: { p: 1 }) => void; b: (x: { q: 2 }) => void }>;
+```
+
+```text
+A: string | number
+B: { p: 1; } & { q: 2; }
+```
+
+Цей ефект лежить в основі знаменитого трюку **union → intersection**:
+
+```ts
+type UnionToIntersection<U> = (U extends unknown ? (x: U) => void : never) extends (x: infer I) => void ? I : never;
+type R = UnionToIntersection<{ a: 1 } | { b: 2 }>;
+type S = UnionToIntersection<"a" | "b">;
+```
+
+```text
+R: { a: 1; } & { b: 2; }
+S: never
+```
+
+Розбір: розподільна частина перетворює `A | B` на `((x: A) => void) | ((x: B) => void)`. Потім цей union функцій зіставляється з `(x: infer I) => void`: `I` у параметрі — контраваріантна позиція, кандидати `A` і `B` об'єднуються в `A & B`.
+
+## 9. Рекурсивний `infer`
+
+```ts
+type DeepElement<T> = T extends readonly (infer E)[] ? DeepElement<E> : T;
+type A = DeepElement<number[][][]>;
+type Reverse<T extends unknown[]> = T extends [infer H, ...infer R] ? [...Reverse<R>, H] : [];
+type B = Reverse<[1, 2, 3]>;
+```
+
+```text
+A: number
+B: [3, 2, 1]
+```
+
+Детально про рекурсивні типи і їхні межі — [recursive-types.md](recursive-types.md).
+
+## 10. Практичні шаблони
+
+### 10.1. Розпаковка відповіді API
+
+```ts
+type ApiResponse<T> = { data: T; status: number };
+type DataOf<R> = R extends ApiResponse<infer D> ? D : never;
+async function fetchUser(): Promise<ApiResponse<{ id: number; name: string }>> {
+  return { data: { id: 1, name: "Ann" }, status: 200 };
+}
+type User = DataOf<Awaited<ReturnType<typeof fetchUser>>>;
+```
+
+```text
+User: { id: number; name: string; }
+```
+
+### 10.2. Тип props React-подібного компонента
+
+```ts
+type Component<P> = (props: P) => unknown;
+type PropsOf<C> = C extends Component<infer P> ? P : never;
+const Button = (props: { label: string; onClick(): void }) => null;
+type BP = PropsOf<typeof Button>;
+```
+
+```text
+BP: { label: string; onClick(): void; }
+```
+
+### 10.3. Тип значення з `Map` або `Set`
+
+```ts
+type MapValue<M> = M extends Map<unknown, infer V> ? V : never;
+type SetItem<S> = S extends Set<infer I> ? I : never;
+type MV = MapValue<Map<string, Date>>;
+type SI = SetItem<Set<"a" | "b">>;
+```
+
+```text
+MV: Date
+SI: "a" | "b"
+```
+
+## 11. Кілька способів зрозуміти
+
+| Модель | Що вона пояснює |
 |---|---|
-| `T extends (infer U)[] ? U : never` | тип елемента масиву |
-| `T extends (...args: any) => infer R ? R : any` | тип результату функції (як `ReturnType`) |
-| `T extends (...args: infer P) => any ? P : never` | tuple аргументів функції (як `Parameters`) |
-| `T extends Promise<infer V> ? V : T` | значення всередині Promise (один шар; `Awaited` — рекурсивно, для будь-якого thenable) |
-| `T extends [infer First, ...infer Rest] ? ... : never` | перший елемент tuple + «решта» окремо |
-| `T extends (infer U)[] ? DeepFlatten<U> : T` | повністю «розгорнутий» тип (рекурсія) |
+| **Pattern matching / деструктуризація** | `T extends [infer A, ...infer R]` — як `const [a, ...r] = t`, але для типів |
+| **Рівняння з невідомим** | «знайди `V` таке, що `Promise<V>` = `T`» |
+| **Регулярний вираз для типів** | у шаблонних рядках `infer` — група захоплення, ліниво до роздільника |
+| **Варіантність** | union у коваріантних позиціях, intersection у контраваріантних |
 
-## Підсумок
+### Ключовий приклад: тип параметрів маршруту з рядка
 
-- `infer` оголошує нову «змінну типу» всередині умови conditional type; працює лише там (поза `extends` — помилка компіляції).
-- Механіка: TS порівнює `T` із шаблоном, що містить `infer U`, і якщо структура збігається — «заповнює» `U` відповідною частиною `T` для гілки `true`.
-- На `infer` побудовані бібліотечні `ReturnType`/`Parameters`/`Awaited` — це звичайні conditional types, а не магія; справжні визначення трохи відрізняються від «навчальних» (`any` замість `never`, рекурсивний `Awaited` для будь-якого thenable).
-- Conditional type над union обчислюється окремо для кожного члена (distributive), якщо ліворуч «голий» параметр типу; `[T] extends [...]` вимикає розподіл.
-- Можна «витягти» кілька частин одночасно (`[infer First, ...infer Rest]`).
-- Conditional type може бути рекурсивним — так реалізують повне «розгортання» вкладеності на рівні типів.
-- Твердження про типи варто перевіряти компілятором (`assertType<Equal<A, B>>()`), а не лише коментарем.
+Задача: з `"/users/:userId/posts/:postId"` отримати `{ userId: string; postId: string }`.
+
+**Спосіб 1 — рекурсивний `infer` у шаблонних рядках:**
+
+```ts
+type Params<S extends string> = S extends `${string}:${infer P}/${infer Rest}`
+  ? P | Params<`/${Rest}`>
+  : S extends `${string}:${infer P}`
+    ? P
+    : never;
+type P = Params<"/users/:userId/posts/:postId">;
+type Obj = { [K in Params<"/users/:userId/posts/:postId">]: string };
+```
+
+```text
+P: "userId" | "postId"
+Obj: { userId: string; postId: string; }
+```
+
+**Спосіб 2 — спочатку розбити на сегменти, потім відфільтрувати:**
+
+```ts
+type Split<S extends string> = S extends `${infer H}/${infer T}` ? [H, ...Split<T>] : [S];
+type ParamOf<Seg> = Seg extends `:${infer N}` ? N : never;
+type Params<S extends string> = ParamOf<Split<S>[number]>;
+type P = Params<"/users/:userId/posts/:postId">;
+```
+
+```text
+P: "userId" | "postId"
+```
+
+**Спосіб 3 — `Record` з результату:**
+
+```ts
+type ParamOf<Seg> = Seg extends `:${infer N}` ? N : never;
+type Split<S extends string> = S extends `${infer H}/${infer T}` ? [H, ...Split<T>] : [S];
+type RouteParams<S extends string> = Record<ParamOf<Split<S>[number]>, string>;
+type R = RouteParams<"/a/:x/b/:y">;
+```
+
+```text
+R: { x: string; y: string; }
+```
+
+**Спосіб 4 — застосування у функції:**
+
+```ts
+type ParamOf<Seg> = Seg extends `:${infer N}` ? N : never;
+type Split<S extends string> = S extends `${infer H}/${infer T}` ? [H, ...Split<T>] : [S];
+type RouteParams<S extends string> = Record<ParamOf<Split<S>[number]>, string>;
+declare function route<S extends string>(path: S, handler: (params: RouteParams<S>) => void): void;
+route("/users/:id", (p) => {
+  const id = p.id;
+  p.name;
+});
+```
+
+```text
+id: string
+✗ рядок 7, TS2339: Property 'name' does not exist on type 'RouteParams<"/users/:id">'.
+```
+
+Саме так типізують маршрути Express, Hono, React Router.
+
+## 12. Типові помилки
+
+| Помилка | Чому так | Як правильно |
+|---|---|---|
+| `infer` поза `extends` | синтаксис дозволяє лише в шаблоні умови | умовний тип |
+| `(...args: unknown[]) => infer R` для довільних функцій | функції з конкретними параметрами не присвоюються | `(...args: any[])` або `never[]` |
+| Очікувати всі перевантаження з `ReturnType` | береться остання сигнатура | окремі типи або обмежений трюк |
+| `Unwrap<Promise<Promise<T>>>` чекати `T` | один рівень | рекурсія або `Awaited` |
+| `${infer A}_${infer B}` чекати «до останнього `_`» | захоплення ліниве, до першого | рекурсія або інший шаблон |
+| Забути запасну гілку | невідповідність форми дає `never` | осмислений тип у `: ...` |
+| Кілька однакових `infer X` у параметрах | дає intersection, не union | розуміти варіантність |
+
+## 13. Шпаргалка
+
+- `T extends Шаблон<infer X> ? X : Запас` — витягти частину.
+- Функції: `(...a: any[]) => infer R`, `(...a: infer P) => any`; класи: `abstract new (...a: any[]) => infer I`.
+- Кортежі: `[infer H, ...infer R]`, `[...infer I, infer L]`.
+- Рядки: `` `${infer A}${Sep}${infer B}` `` — ліниво до першого `Sep`; `` `${infer C}${string}` `` — перший символ.
+- `infer N extends number` — обмеження + перетворення.
+- Повторний `infer X`: коваріантно → union, контраваріантно → intersection.
+- Перевантаження: береться остання сигнатура.
+- `Awaited` рекурсивний; `ReturnType` + `Awaited` для `async`.
+
+---
 
 ## Задачі для закріплення
 
-21 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в TypeScript Playground чи через tsc.
+### Рівень 1. Базовий infer
 
-### Рівень 1. Основи
-
-**1.** Тип `ReturnType` функції.
+**1.** Який тип має `X`?
 
 ```ts
-const f = (a: number) => a.toString();
-type R = ReturnType<typeof f>;
+type El<T> = T extends (infer E)[] ? E : "none";
+type X = El<Date[]>;
 ```
 
-**2.** Тип `Parameters` функції.
+**2.** Який тип має `X`?
 
 ```ts
-const f = (a: number, b: string) => {};
-type P = Parameters<typeof f>;
+type El<T> = T extends (infer E)[] ? E : "none";
+type X = El<Date>;
 ```
 
-**3.** Свій `MyReturn<T>` через `infer`.
+**3.** Який тип має `X`?
 
 ```ts
-type MyReturn<T> = T extends (...a: any[]) => infer R ? R : never;
-type X = MyReturn<() => boolean>;
+type El<T> = T extends (infer E)[] ? E : "none";
+type X = El<readonly Date[]>;
 ```
 
-**4.** `infer` для першого аргументу.
+**4.** Який тип має `X`?
 
 ```ts
-type First<T> = T extends [infer H, ...any[]] ? H : never;
-type X = First<[string, number]>;
+type Inner<T> = T extends { value: infer V } ? V : never;
+type X = Inner<{ value: [1, 2]; other: 3 }>;
 ```
 
-**5.** `infer` для останнього елемента кортежу.
+**5.** Який тип має `X`?
 
 ```ts
-type Last<T> = T extends [...any[], infer L] ? L : never;
-type X = Last<[1, 2, 3]>;
+type Arg<T> = T extends (x: infer A) => void ? A : never;
+type X = Arg<(x: string) => void>;
 ```
 
-**6.** `infer` для елемента масиву.
+**6.** Який тип має `X`?
 
 ```ts
-type El<T> = T extends (infer E)[] ? E : never;
-type X = El<string[]>;
+type X = ReturnType<() => { ok: true }>;
 ```
 
-### Рівень 2. Деталі й поведінка
-
-**7.** `Awaited` для вкладеного Promise.
+**7.** Який тип має `X`?
 
 ```ts
-type X = Awaited<Promise<Promise<number>>>;
+type X = Parameters<(a: number, ...rest: string[]) => void>;
 ```
 
-**8.** Свій `Unpromise`.
+**8.** Що скаже компілятор?
 
 ```ts
-type Unp<T> = T extends Promise<infer U> ? Unp<U> : T;
-type X = Unp<Promise<Promise<string>>>;
+type X<T> = infer T;
 ```
 
-**9.** `infer` у властивості об'єкта.
+**9.** Який тип має `X`?
 
 ```ts
-type IdOf<T> = T extends { id: infer I } ? I : never;
-type X = IdOf<{ id: number; name: string }>;
+class A {
+  constructor(public n: number) {}
+}
+type X = InstanceType<typeof A>["n"];
 ```
 
-**10.** Результат, якщо умова не виконується.
+**10.** Який тип має `X`?
 
 ```ts
-type IdOf<T> = T extends { id: infer I } ? I : never;
-type X = IdOf<{ name: string }>;
+type MapV<M> = M extends Map<infer K, infer V> ? [K, V] : never;
+type X = MapV<Map<string, boolean>>;
 ```
 
-**11.** Розподіл `infer` по union.
+### Рівень 2. Функції і Promise
+
+**11.** Який тип має `X`?
 
 ```ts
-type El<T> = T extends (infer E)[] ? E : T;
-type X = El<string[] | number>;
+type R1<F> = F extends (...a: unknown[]) => infer R ? R : "no";
+type X = R1<(n: number) => string>;
 ```
 
-**12.** `infer` у шаблонному літералі.
+**12.** Який тип має `X`?
 
 ```ts
-type Pre<S> = S extends `${infer P}-${string}` ? P : S;
-type X = Pre<'user-id'>;
+type R2<F> = F extends (...a: any[]) => infer R ? R : "no";
+type X = R2<(n: number) => string>;
 ```
 
-### Рівень 3. Нюанси та пастки
-
-**13.** `Split` через `infer`.
+**13.** Який тип має `X`?
 
 ```ts
-type Split<S, D extends string> = S extends `${infer H}${D}${infer T}` ? [H, ...Split<T, D>] : [S];
-type X = Split<'a.b.c', '.'>;
+declare function f(x: string): 1;
+declare function f(x: number): 2;
+type X = ReturnType<typeof f>;
 ```
 
-**14.** `infer` для аргументів конструктора.
+**14.** Який тип має `X`?
 
 ```ts
-class A { constructor(public n: number, public s: string) {} }
-type C = ConstructorParameters<typeof A>;
+function f(this: Date, n: number) {}
+type X = [Parameters<typeof f>, ThisParameterType<typeof f>];
 ```
 
-**15.** `InstanceType`.
+**15.** Який тип має `X`?
 
 ```ts
-class A { x = 1 }
-type I = InstanceType<typeof A>;
+type Un<T> = T extends Promise<infer V> ? V : T;
+type X = Un<Promise<Promise<1>>>;
 ```
 
-**16.** `ThisParameterType` та `OmitThisParameter` для методу.
+**16.** Який тип має `X`?
 
 ```ts
-function f(this: { n: number }, a: string) {}
-type T = ThisParameterType<typeof f>;
+type X = Awaited<Promise<Promise<1>>>;
 ```
 
-**17.** Чи можна використати `infer` поза умовним типом?
+**17.** Який тип має `X`?
 
 ```ts
-type X<T> = infer U;
+type X = Awaited<1 | Promise<2>>;
 ```
 
-**18.** Витягніть тип значень `Record`.
+**18.** Який тип має `X`?
 
 ```ts
-type V<T> = T extends Record<string, infer U> ? U : never;
-type X = V<{ a: number; b: number }>;
+async function f() {
+  return [1, 2];
+}
+type X = Awaited<ReturnType<typeof f>>;
 ```
 
-### Рівень 4. Практика
-
-**19.** Витягніть тип результату async-функції.
+**19.** Який тип має `X`?
 
 ```ts
-const f = async () => 42;
-type R = Awaited<ReturnType<typeof f>>;
+type X = Awaited<{ then(cb: (v: "thenable") => void): void }>;
 ```
 
-**20.** Що таке `infer`?
+**20.** Який тип має `X`?
 
-**21.** Де дозволено `infer`?
+```ts
+type Res<F> = F extends (...a: any[]) => Promise<infer V> ? V : never;
+type X = Res<() => Promise<string[]>>;
+```
+
+### Рівень 3. Кортежі
+
+**21.** Який тип має `X`?
+
+```ts
+type H<T> = T extends [infer A, ...unknown[]] ? A : never;
+type X = H<["a", "b"]>;
+```
+
+**22.** Який тип має `X`?
+
+```ts
+type Tl<T> = T extends [unknown, ...infer R] ? R : never;
+type X = Tl<["a", "b", "c"]>;
+```
+
+**23.** Який тип має `X`?
+
+```ts
+type L<T> = T extends [...unknown[], infer Z] ? Z : never;
+type X = L<[1, 2, 3]>;
+```
+
+**24.** Який тип має `X`?
+
+```ts
+type H<T> = T extends [infer A, ...unknown[]] ? A : "empty";
+type X = H<[]>;
+```
+
+**25.** Який тип має `X`?
+
+```ts
+type Sw<T> = T extends [infer A, infer B] ? [B, A] : never;
+type X = Sw<[1, "x"]>;
+```
+
+**26.** Який тип має `X`?
+
+```ts
+type Rev<T> = T extends [infer H, ...infer R] ? [...Rev<R>, H] : [];
+type X = Rev<["a", "b", "c"]>;
+```
+
+**27.** Який тип має `X`?
+
+```ts
+type Mid<T> = T extends [unknown, ...infer M, unknown] ? M : never;
+type X = Mid<[1, 2, 3, 4]>;
+```
+
+**28.** Який тип має `X`?
+
+```ts
+type H<T> = T extends [infer A, ...unknown[]] ? A : never;
+type X = H<string[]>;
+```
+
+**29.** Який тип має `X`?
+
+```ts
+type Fs<T> = T extends [infer S extends string, ...unknown[]] ? S : "no";
+type X = [Fs<["a", 1]>, Fs<[1, "a"]>];
+```
+
+**30.** Який тип має `X`?
+
+```ts
+type Len<T extends unknown[]> = T["length"];
+type Cat<A extends unknown[], B extends unknown[]> = [...A, ...B];
+type X = Len<Cat<[1, 2], [3]>>;
+```
+
+### Рівень 4. Рядки і варіантність
+
+**31.** Який тип має `X`?
+
+```ts
+type P<S> = S extends `${infer A}-${infer B}` ? [A, B] : never;
+type X = P<"a-b-c">;
+```
+
+**32.** Який тип має `X`?
+
+```ts
+type F<S> = S extends `${infer C}${string}` ? C : never;
+type X = F<"Kyiv">;
+```
+
+**33.** Який тип має `X`?
+
+```ts
+type Tr<S> = S extends ` ${infer R}` ? Tr<R> : S;
+type X = Tr<"   x ">;
+```
+
+**34.** Який тип має `X`?
+
+```ts
+type N<S> = S extends `${infer V extends number}` ? V : never;
+type X = N<"3.5">;
+```
+
+**35.** Який тип має `X`?
+
+```ts
+type N<S> = S extends `${infer V extends boolean}` ? V : never;
+type X = N<"true">;
+```
+
+**36.** Який тип має `X`?
+
+```ts
+type Ext<S> = S extends `${string}.${infer E}` ? E : never;
+type X = Ext<"archive.tar.gz">;
+```
+
+**37.** Який тип має `X`?
+
+```ts
+type Co<T> = T extends { a: infer X; b: infer X } ? X : never;
+type X = Co<{ a: 1; b: "2" }>;
+```
+
+**38.** Який тип має `X`?
+
+```ts
+type Ct<T> = T extends { a: (x: infer X) => 0; b: (x: infer X) => 0 } ? X : never;
+type X = Ct<{ a: (x: { p: 1 }) => 0; b: (x: { q: 2 }) => 0 }>;
+```
+
+**39.** Який тип має `X`?
+
+```ts
+type U2I<U> = (U extends unknown ? (x: U) => void : never) extends (x: infer I) => void ? I : never;
+type X = U2I<{ a: 1 } | { b: 2 } | { c: 3 }>;
+```
+
+**40.** Чому `${infer A}-${infer B}` для `"a-b-c"` дає `["a", "b-c"]`?
+
+### Рівень 5. Практика
+
+**41.** Напишіть `MyReturnType<F>` без вбудованих утиліт.
+
+**42.** Напишіть `PromiseValue<T>`, що рекурсивно розпаковує вкладені `Promise`.
+
+**43.** Напишіть `Split<S, D>` для розбиття рядка на кортеж за роздільником.
+
+**44.** Напишіть `RouteParams<S>` — union назв параметрів (`:name`) з шляху.
+
+**45.** Напишіть `LastParam<F>` — тип останнього параметра функції.
+
+**46.** Напишіть `UnionToIntersection<U>`.
+
+**47.** Чому для довільної функції в шаблоні пишуть `(...args: any[]) => infer R`, а не `unknown[]`?
+
+**48.** Яку сигнатуру перевантаженої функції бере `ReturnType`?
+
+**49.** Як працює `UnionToIntersection`?
+
+**50.** Чим `T extends (infer E)[] ? E : X` кращий за `T[number]`?
 
 ### Відповіді
 
-1. `string`
-2. `[a: number, b: string]`
-3. `boolean`
-4. `string`
-5. `3`
-6. `string`
-7. `number`
-8. `string`
+1. `Date`
+2. `"none"`
+3. `"none"`. `readonly Date[]` не є підтипом змінюваного `E[]`; для readonly-масивів шаблон має бути `readonly (infer E)[]`
+4. `[1, 2]`
+5. `string`
+6. `{ ok: true; }`
+7. `[a: number, ...rest: string[]]`
+8. Помилка `TS1338: 'infer' declarations are only permitted in the 'extends' clause of a conditional type.`
 9. `number`
-10. `never`
-11. `string | number`
-12. `"user"`
-13. `["a", "b", "c"]`
-14. `[n: number, s: string]`
-15. `A`
-16. `{ n: number; }`
-17. Помилка: `TS1338: 'infer' declarations are only permitted in the 'extends' clause of a conditional type.`
-18. `number`
-19. `number`
-20. Ключове слово в умовному типі, що оголошує змінну типу, яку TS виводить із зіставлення зі структурою (`T extends Promise<infer U> ? U : T`)
-21. Лише у `extends`-частині умовного типу
+10. `[string, boolean]`
+11. `"no"`
+12. `string`
+13. `2`
+14. `[[n: number], Date]`
+15. `Promise<1>`
+16. `1`
+17. `2 | 1`
+18. `number[]`
+19. `"thenable"`
+20. `string[]`
+21. `"a"`
+22. `["b", "c"]`
+23. `3`
+24. `"empty"`
+25. `["x", 1]`
+26. `["c", "b", "a"]`
+27. `[2, 3]`
+28. `never`
+29. `["a", "no"]`
+30. `3`
+31. `["a", "b-c"]`
+32. `"K"`
+33. `"x "`
+34. `3.5`
+35. `true`
+36. `"tar.gz"`
+37. `1 | "2"`
+38. `{ p: 1; } & { q: 2; }`
+39. `{ a: 1; } & { b: 2; } & { c: 3; }`
+40. Кожен `infer` перед роздільником захоплює найкоротший можливий фрагмент — до першого входження `-`; усе, що лишилось, потрапляє в останню змінну
+41. Один із розв’язків:
+
+    ```ts
+    type MyReturnType<F> = F extends (...args: any[]) => infer R ? R : never;
+    ```
+42. Один із розв’язків:
+
+    ```ts
+    type PromiseValue<T> = T extends Promise<infer V> ? PromiseValue<V> : T;
+    ```
+43. Один із розв’язків:
+
+    ```ts
+    type Split<S extends string, D extends string> = S extends `${infer H}${D}${infer T}` ? [H, ...Split<T, D>] : [S];
+    ```
+44. Один із розв’язків:
+
+    ```ts
+    type RouteParams<S extends string> = S extends `${string}:${infer P}/${infer R}` ? P | RouteParams<`/${R}`> : S extends `${string}:${infer P}` ? P : never;
+    ```
+45. Один із розв’язків:
+
+    ```ts
+    type LastParam<F> = F extends (...args: infer P) => any ? (P extends [...unknown[], infer L] ? L : never) : never;
+    ```
+46. Один із розв’язків:
+
+    ```ts
+    type UnionToIntersection<U> = (U extends unknown ? (x: U) => void : never) extends (x: infer I) => void ? I : never;
+    ```
+47. Параметри функцій контраваріантні: функція з конкретними параметрами (наприклад, `(n: number) => …`) не присвоюється в тип, що вимагає приймати будь-що (`unknown[]`); `any[]` знімає цю перевірку
+48. Останню оголошену сигнатуру перевантаження
+49. Розподільний умовний тип перетворює кожен член union на функцію з цим членом як параметром; потім `infer I` у позиції параметра (контраваріантній) збирає кандидатів у intersection
+50. Він перевіряє форму і має запасну гілку для не-масивів, тоді як `T[number]` для не-масиву — помилка компіляції

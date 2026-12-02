@@ -1,423 +1,885 @@
-# TypeScript: typeof і keyof — два оператори, що читають інформацію з коду в тип
+# TypeScript: `typeof` і `keyof` — читаємо типи з коду
 
-## 0. Загальна ідея
+`typeof` і `keyof` — два оператори простору типів, з яких починається вся «типова арифметика». `typeof x` бере **тип значення** `x`, `keyof T` — **union ключів** типу `T`. Разом вони дозволяють не дублювати інформацію: тип виводиться з коду, що вже існує, і автоматично змінюється разом з ним.
 
-`typeof` і `keyof` — два різні оператори TypeScript, які «видобувають» тип із чогось, що ти вже написав, замість того щоб описувати цей тип вручну заново. Вони не пов'язані один з одним напряму, але часто використовуються разом (`typeof x`, а потім `keyof typeof x`).
+Пов'язані нотатки: [TypeScript — зміст](TypeScript%20—%20зміст.md), [indexed-access-types.md](indexed-access-types.md), [const-assertions.md](const-assertions.md), [generics.md](generics.md), [mapped-types.md](mapped-types.md), [classes.md](classes.md), [utility-types.md](utility-types.md).
 
-Найголовніша річ, яку треба зрозуміти ще до прикладів: у TypeScript існують два «простори» — простір значень (values, той самий JS, що виконується в рантаймі) і простір типів (types, існує лише на етапі компіляції). `typeof` і `keyof` — це «мости» з простору значень у простір типів.
+Під прикладами коду стоїть блок результатів: `ім'я: тип` — тип, який виводить компілятор; `✗ рядок N, TSxxxx` — помилка компілятора в рядку N блоку; `▶` — те, що програма друкує в консоль.
 
-Приклади нижче перевіряють твердження про типи через помічник `assertType<Equal<A, B>>()` (як він працює — [infer.md](infer.md)):
+---
+
+## 0. Два простори імен: значення і типи
+
+У TS кожне ім'я живе в одному або двох «просторах»:
+
+| Оголошення | Простір значень | Простір типів |
+|---|---|---|
+| `const x = 1`, `let`, `function f` | так | ні |
+| `type T = ...`, `interface I` | ні | так |
+| `class C`, `enum E` | так | так |
+| `namespace N` з кодом | так | так |
+
+Оператори `typeof` і `keyof` — **мости** між цими просторами: `typeof` переносить значення в простір типів, а `keyof` працює всередині простору типів.
 
 ```ts
-type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
-function assertType<_ extends true>() {}
+const config = { port: 80 };
+type Config = typeof config;
+type Bad = config;
+const alsoBad = Config;
 ```
 
-## 1. typeof у JavaScript (простір значень) — що він робить у рантаймі
+```text
+✗ рядок 3, TS2749: 'config' refers to a value, but is being used as a type here. Did you mean 'typeof config'?
+✗ рядок 4, TS2693: 'Config' only refers to a type, but is being used as a value here.
+```
 
-Це той самий `typeof`, що є в чистому JS (детально — `common/type-coercion.md`) — рантайм-оператор, що повертає рядок із назвою типу значення:
+## 1. Два різні `typeof`
+
+Одне слово — два оператори, які TS розрізняє **за позицією**:
+
+| | `typeof` у виразі (JS) | `typeof` у типі (TS) |
+|---|---|---|
+| Де | там, де очікується значення | після `:`, у `type X = ...`, у generic-аргументі |
+| Коли працює | у рантаймі | під час компіляції |
+| Результат | рядок: `"number"`, `"object"`, … | тип: `number`, `{ port: number }`, … |
+| Після компіляції | лишається | зникає |
 
 ```ts
-const runtimeValue = 42;
-console.log(typeof runtimeValue); // number — це рядок, обчислений під час виконання
-
-// у TS-файлах JS-typeof працює так само, коли стоїть у звичайному виразі:
-function describeRuntime(value: unknown): string {
-  return typeof value; // рантайм typeof — повертає "number"/"string"/... як рядок
+function demo(value: number) {
+  const runtime = typeof value;
+  type Static = typeof value;
+  const n: Static = 100;
+  return [runtime, n];
 }
-console.log(describeRuntime("text")); // string
+console.log(demo(5));
 ```
 
-## 2. typeof у TypeScript (простір типів) — зовсім інша річ, названа однаково
+```text
+▶ [ 'number', 100 ]
+```
 
-Коли `typeof` застосовується в позиції типу (після двокрапки, у type alias тощо) — це вже інший оператор: «візьми тип цього значення, який TS вивів для нього», а не рядок-назву типу:
+JS-`typeof` ще й звужує типи ([narrowing-and-type-guards.md](narrowing-and-type-guards.md)). Його результат має тип-union усіх можливих рядків:
 
 ```ts
-const configObject = {
-  host: "localhost",
-  port: 8080,
-  debug: true,
-};
-
-type ConfigType = typeof configObject;
-assertType<Equal<ConfigType, { host: string; port: number; debug: boolean }>>();
-
-const anotherConfig: ConfigType = {
-  host: "example.com",
-  port: 443,
-  debug: false,
-};
-console.log(anotherConfig); // { host: 'example.com', port: 443, debug: false }
-// const invalidConfig: ConfigType = { host: "x", port: "443", debug: false }; // ❌ Type 'string' is not assignable to type 'number'.
+declare const x: unknown;
+const t = typeof x;
 ```
 
-Головна перевага: замість того щоб окремо написати `type`/`interface` і потім стежити, щоб об'єкт відповідав опису, `typeof` дозволяє спочатку написати реальний об'єкт, а тип «витягти» з нього автоматично — вони ніколи не розсинхронізуються.
+```text
+t: "string" | "number" | "bigint" | "boolean" | "symbol" | "undefined" | "object" | "function"
+```
 
-## 3. Як відрізнити два typeof між собою
-
-- `typeof` у звичайному виразі (там, де очікується значення) — рантайм-оператор JS, повертає рядок;
-- `typeof` після двокрапки типу / у type alias (там, де очікується тип) — TS-оператор, повертає тип.
-
-Обидва можуть зустрітися в одній функції, і компілятор безпомилково розрізняє їх за позицією:
+## 2. TS-`typeof`: що можна і що ні
 
 ```ts
-function demoTwoTypeofs(value: number) {
-  const runtimeCheck: string = typeof value; // ← рантайм typeof: "number" (рядок)
-  type ValueType = typeof value; // ← TS typeof: тип number (не рядок!)
-  const typed: ValueType = 100; // ValueType тут — просто number
-  console.log(runtimeCheck, typed);
+const user = { name: "Ann", tags: ["a"] };
+function greet(n: string, times = 1) {
+  return n.repeat(times);
 }
-demoTwoTypeofs(5); // number 100
+type U = typeof user;
+type G = typeof greet;
+type N = typeof user.name;
+type T0 = typeof user.tags[0];
+type Call = typeof greet("a");
 ```
 
-## 4. Найпоширеніше застосування TS typeof: тип із функції чи константи
+```text
+U: { name: string; tags: string[]; }
+G: (n: string, times?: number) => string
+N: string
+T0: string
+✗ рядок 9, TS1005: ';' expected.
+```
+
+- `typeof` приймає **ідентифікатор** або ланцюжок доступу через крапку (`user.name`).
+- Не приймає довільні вирази: виклики, арифметику, літерали. Для результату виклику — `ReturnType<typeof f>`.
+- `typeof user.tags[0]` працює, але не так, як здається: це не «`typeof` від виразу `user.tags[0]`», а **indexed access type** `(typeof user.tags)[0]` — тип масиву, проіндексований типом `0`. Тому для елемента масиву краще писати явно `(typeof arr)[number]`.
 
 ```ts
-// тип із самої функції (весь тип функції, разом із сигнатурою):
-function calculateArea(width: number, height: number): number {
-  return width * height;
+function greet(n: string, times = 1) {
+  return n.repeat(times);
 }
-type CalculateAreaFn = typeof calculateArea;
-assertType<Equal<CalculateAreaFn, (width: number, height: number) => number>>();
-
-function logAndCall(fn: CalculateAreaFn, ...args: Parameters<CalculateAreaFn>) {
-  // Parameters<T> — utility type (utility-types.md): typeof і Parameters працюють разом
-  console.log("calling with:", args);
-  return fn(...args);
-}
-console.log(logAndCall(calculateArea, 5, 10));
-// calling with: [ 5, 10 ]
-// 50
+type R = ReturnType<typeof greet>;
+type P = Parameters<typeof greet>;
+const tags = ["a", "b"];
+type Tag = (typeof tags)[number];
 ```
 
-Тип з enum-подібного об'єкта (детально `as const` — [const-assertions.md](const-assertions.md); без нього значення мали б ширший тип `string`):
+```text
+R: string
+P: [n: string, times?: number | undefined]
+Tag: string
+```
+
+### 2.1. `typeof` бере звужений тип
+
+`typeof x` бере тип змінної **в цій точці коду** — з урахуванням звуження:
+
+```ts
+function f(v: string | number) {
+  if (typeof v === "string") {
+    type Inside = typeof v;
+  }
+  type Outside = typeof v;
+}
+```
+
+```text
+Inside: string
+Outside: string | number
+```
+
+### 2.2. Літерали і `as const`
+
+`typeof` повертає саме той тип, який TS вивів: з розширенням для `let` і властивостей. Тому `typeof` найчастіше комбінують з `as const` ([const-assertions.md](const-assertions.md)):
+
+```ts
+const a = { mode: "dark" };
+const b = { mode: "dark" } as const;
+type A = typeof a;
+type B = typeof b;
+let c = "x";
+type C = typeof c;
+```
+
+```text
+A: { mode: string; }
+B: { readonly mode: "dark"; }
+C: string
+```
+
+## 3. `keyof`: union ключів
+
+```ts
+type User = { id: number; name: string; active: boolean };
+type K = keyof User;
+const k: keyof User = "name";
+const bad: keyof User = "email";
+type E = keyof {};
+```
+
+```text
+K: "id" | "name" | "active"
+E: never
+✗ рядок 4, TS2322: Type '"email"' is not assignable to type 'keyof User'.
+```
+
+`keyof T` — це union **імен властивостей** як рядкових (числових, символьних) літеральних типів. Для порожнього об'єктного типу — `never`.
+
+### 3.1. Index signatures і `keyof`
+
+```ts
+type Dict = { [k: string]: number };
+type NumDict = { [i: number]: string };
+type K1 = keyof Dict;
+type K2 = keyof NumDict;
+type Mixed = { [k: string]: unknown; id: number };
+type K3 = keyof Mixed;
+```
+
+```text
+K1: string | number
+K2: number
+K3: string | number
+```
+
+`keyof` словника з рядковими ключами — `string | number`, бо в JS `obj[1]` — це `obj["1"]`: числовий ключ теж валідний.
+
+### 3.2. `keyof` масивів і кортежів
+
+```ts
+type AK = keyof string[];
+type HasPush = "push" extends AK ? true : false;
+type HasNumber = number extends AK ? true : false;
+type TK = keyof [string, boolean];
+type Has0 = "0" extends TK ? true : false;
+type Has2 = "2" extends TK ? true : false;
+```
+
+```text
+HasPush: true
+HasNumber: true
+Has0: true
+Has2: false
+```
+
+`keyof` масиву — це `number` плюс **усі** методи і властивості `Array.prototype` (`"length"`, `"push"`, `"map"`…). Для кортежу додаються ще конкретні рядкові індекси `"0"`, `"1"`. Щоб отримати тип **елементів**, а не ключів, використовують `T[number]` ([indexed-access-types.md](indexed-access-types.md)).
+
+### 3.3. `keyof` для union і intersection
+
+```ts
+type A = { a: 1; c: 3 };
+type B = { b: 2; c: 3 };
+type KU = keyof (A | B);
+type KI = keyof (A & B);
+type C = { c: 4 };
+type KX = keyof (A & C);
+```
+
+```text
+KU: "c"
+KI: "a" | "b" | "c"
+KX: string | number | symbol
+```
+
+Ця двоїстість пояснена в [union-and-intersection-types.md](union-and-intersection-types.md): у union гарантовані лише спільні ключі, в intersection — усі. Остання строчка — пастка: у `A` і `C` властивість `c` має різні літеральні типи, тому перетин зводиться до `never`, а `keyof never` — це `string | number | symbol` (будь-який ключ «є» в неіснуючого значення).
+
+### 3.4. `keyof` примітивів
+
+```ts
+type SK = keyof string;
+type HasLen = "length" extends SK ? true : false;
+type HasUpper = "toUpperCase" extends SK ? true : false;
+type NK = keyof number;
+```
+
+```text
+HasLen: true
+HasUpper: true
+NK: "toString" | "toLocaleString" | "valueOf" | "toFixed" | "toExponential" | "toPrecision"
+```
+
+`keyof` примітива — ключі його об'єкта-обгортки (`String`, `Number`).
+
+### 3.5. `keyof any` і `PropertyKey`
+
+```ts
+type AnyKey = keyof any;
+type PK = PropertyKey;
+```
+
+```text
+AnyKey: string | number | symbol
+PK: string | number | symbol
+```
+
+`keyof any` — усі можливі типи ключів об'єкта: `string | number | symbol`. Вбудований псевдонім — `PropertyKey`. Його використовують в обмеженнях: `K extends PropertyKey`.
+
+## 4. `keyof typeof` — найпоширеніша комбінація
 
 ```ts
 const Colors = {
-  RED: "red",
-  GREEN: "green",
-  BLUE: "blue",
+  red: "#f00",
+  green: "#0f0",
+  blue: "#00f",
 } as const;
-
-type ColorValue = (typeof Colors)[keyof typeof Colors];
-assertType<Equal<ColorValue, "red" | "green" | "blue">>();
-// тут typeof і keyof працюють разом: ключі Colors → типи значень за цими ключами
-
-function paint(color: ColorValue) {
-  console.log(`Painting with color: ${color}`);
+type ColorName = keyof typeof Colors;
+type ColorHex = (typeof Colors)[keyof typeof Colors];
+function paint(c: ColorName) {
+  return Colors[c];
 }
-paint(Colors.RED); // Painting with color: red
-// paint("purple"); // ❌ Argument of type '"purple"' is not assignable to parameter of type 'ColorValue'.
+const hex = paint("red");
+paint("purple");
 ```
 
-## 5. keyof — union з усіх імен властивостей типу
+```text
+ColorName: "red" | "green" | "blue"
+ColorHex: "#f00" | "#0f0" | "#00f"
+hex: "#f00" | "#0f0" | "#00f"
+✗ рядок 12, TS2345: Argument of type '"purple"' is not assignable to parameter of type '"red" | "green" | "blue"'.
+```
 
-`keyof T` повертає тип, що є union-ом усіх ключів об'єктного типу `T` (`string`-, `number`- і `symbol`-літералів) — literal union, той самий принцип, що й у [union-and-intersection-types.md](union-and-intersection-types.md):
+Як читати `(typeof Colors)[keyof typeof Colors]`, зсередини назовні:
+
+1. `typeof Colors` → `{ readonly red: "#f00"; readonly green: "#0f0"; readonly blue: "#00f" }`;
+2. `keyof typeof Colors` → `"red" | "green" | "blue"`;
+3. `(typeof Colors)[...]` → тип властивостей за всіма цими ключами → `"#f00" | "#0f0" | "#00f"`.
+
+Пріоритет: `keyof typeof Colors` — це `keyof (typeof Colors)`, а `typeof Colors[K]` — це `(typeof Colors)[K]`: `typeof` зв'язується сильніше за індексацію типу. Тож дужки в п. 3 не обов'язкові, але їх зазвичай пишуть для читабельності.
+
+## 5. `keyof` + generics
 
 ```ts
-interface Product {
-  id: number;
-  name: string;
-  price: number;
+function getProp<T, K extends keyof T>(obj: T, key: K): T[K] {
+  return obj[key];
 }
-
-type ProductKey = keyof Product;
-assertType<Equal<ProductKey, "id" | "name" | "price">>();
-
-function getProductField(product: Product, key: ProductKey) {
-  return product[key];
+const u = { id: 1, name: "Ann" };
+const n = getProp(u, "name");
+function setProp<T, K extends keyof T>(obj: T, key: K, value: T[K]) {
+  obj[key] = value;
 }
-const sampleProduct: Product = { id: 1, name: "Laptop", price: 25000 };
-console.log(getProductField(sampleProduct, "name")); // Laptop
-// getProductField(sampleProduct, "weight"); // ❌ Argument of type '"weight"' is not assignable to parameter of type 'keyof Product'.
+setProp(u, "id", 2);
+setProp(u, "id", "2");
 ```
 
-У чистому JS звернення до `sampleProduct["weight"]` мовчки поверне `undefined` — `keyof` робить цю перевірку доступною на етапі компіляції.
-
-Пастка з index signature: якщо тип описаний як «словник з рядковими ключами», `keyof` дає не `string`, а `string | number` — бо в JS числові ключі все одно перетворюються на рядки (`obj[1]` те саме, що `obj["1"]`):
-
-```ts
-type Dictionary = { [key: string]: unknown };
-assertType<Equal<keyof Dictionary, string | number>>();
+```text
+n: string
+✗ рядок 10, TS2345: Argument of type 'string' is not assignable to parameter of type 'number'.
 ```
 
-## 6. keyof + generic — чому працює `<T, K extends keyof T>`
+`K extends keyof T` дозволяє передати лише існуючий ключ, а `T[K]` дає точний тип значення **саме цього** ключа. Детально — [generics.md](generics.md).
 
-Комбінація `<T, K extends keyof T>` ([generics.md](generics.md)) працює тому, що `keyof T` — звичайний union-тип, і його можна використати як обмеження для generic-параметра `K`:
-
-```ts
-function pluck<T, K extends keyof T>(obj: T, keys: K[]): T[K][] {
-  return keys.map((key) => obj[key]);
-}
-console.log(pluck(sampleProduct, ["name", "price"])); // [ 'Laptop', 25000 ]
-// pluck(sampleProduct, ["weight"]); // ❌ Type '"weight"' is not assignable to type 'keyof Product'.
-```
-
-## 7. keyof на typeof — найпоширеніша комбінація (покроково)
-
-Чому в `ColorValue` з розділу 4 два оператори в одному рядку — розберемо на іншому прикладі:
+### 5.1. Чому `for...in` дає `string`, а не `keyof T`
 
 ```ts
-const HttpStatusMessages = {
-  200: "OK",
-  404: "Not Found",
-  500: "Internal Server Error",
-} as const;
-
-// крок 1: typeof — тип об'єкта
-// { readonly 200: "OK"; readonly 404: "Not Found"; readonly 500: "Internal Server Error" }
-type StatusMessagesType = typeof HttpStatusMessages;
-
-// крок 2: keyof — union ключів (числові літерали, бо ключі числові!)
-type StatusCode = keyof StatusMessagesType;
-assertType<Equal<StatusCode, 200 | 404 | 500>>();
-
-// крок 3: індексний доступ — тип значень за цими ключами
-type StatusMessage = StatusMessagesType[StatusCode];
-assertType<Equal<StatusMessage, "OK" | "Not Found" | "Internal Server Error">>();
-
-function getStatusMessage(code: StatusCode): StatusMessage {
-  return HttpStatusMessages[code];
-}
-console.log(getStatusMessage(404)); // Not Found
-// getStatusMessage(999); // ❌ Argument of type '999' is not assignable to parameter of type '200 | 404 | 500'.
-
-// той самий результат в один рядок:
-type StatusMessageShort = (typeof HttpStatusMessages)[keyof typeof HttpStatusMessages];
-const shortVersion: StatusMessageShort = "OK";
-console.log(shortVersion); // OK
-```
-
-## 8. keyof на typeof масиву — відмінність від об'єкта
-
-Для масиву `keyof` повертає не лише числові індекси, а й усі методи й службові властивості з `Array.prototype` — часта пастка для тих, хто очікує «лише індекси»:
-
-```ts
-const fruitsArray = ["apple", "banana", "cherry"];
-type FruitsArrayKeys = keyof typeof fruitsArray;
-// великий union: number | "length" | "push" | "pop" | ... — а не просто 0 | 1 | 2
-assertType<Equal<Extract<FruitsArrayKeys, number>, number>>();
-assertType<Equal<Extract<FruitsArrayKeys, "push" | "length">, "push" | "length">>();
-
-// щоб отримати тип елементів масиву (а не ключі), використовують
-// індексний доступ через number, а не keyof:
-type FruitElement = (typeof fruitsArray)[number];
-assertType<Equal<FruitElement, string>>();
-const oneFruit: FruitElement = "orange";
-console.log(oneFruit); // orange
-
-// для tuple (масиву фіксованої довжини — basic-types.md) [number]-доступ
-// дає union реальних типів елементів, що точніше:
-const responseTuple = [200, "OK"] as const;
-type ResponseTupleElement = (typeof responseTuple)[number];
-assertType<Equal<ResponseTupleElement, 200 | "OK">>();
-```
-
-## 9. typeof над класом — тип екземпляра vs тип самого класу
-
-```ts
-class Repository {
-  constructor(public name: string) {}
-  save(item: string): void {
-    console.log(`Saved "${item}" to repository ${this.name}`);
+function keysOf<T extends object>(o: T) {
+  for (const k in o) {
+    const key = k;
   }
+  const ks = Object.keys(o);
 }
-
-const repo = new Repository("users");
-type RepoInstanceType = typeof repo; // Repository — тип екземпляра
-assertType<Equal<RepoInstanceType, Repository>>();
-type RepoClassType = typeof Repository; // тип самого класу: конструктор + статичні члени + prototype
-
-function createRepo(RepoClass: RepoClassType, name: string): RepoInstanceType {
-  return new RepoClass(name); // typeof Repository дозволяє викликати new
-}
-const anotherRepo = createRepo(Repository, "products");
-anotherRepo.save("new product"); // Saved "new product" to repository products
-
-// const notAClass: RepoClassType = repo; // ❌ Property 'prototype' is missing in type 'Repository' but required in type 'typeof Repository'.
 ```
 
-Важлива різниця: `repo: Repository` означає «значення — екземпляр класу», а `RepoClass: typeof Repository` — «значення — сам клас (конструктор), який можна викликати через `new`».
+```text
+key: keyof T extends string ? string & keyof T : never
+ks: string[]
+```
 
-## Шпаргалка
+Усередині generic-функції `for...in` дає `Extract<keyof T, string>` (редактор показує його розгорнуто як умовний тип), а `Object.keys` — завжди `string[]`. Для конкретного об'єкта поза generic `for...in` дає просто `string`. Причина в структурній типізації: об'єкт може мати більше властивостей, ніж описано в `T` ([type-assertions.md](type-assertions.md), §8).
 
-| Оператор | Простір | Що повертає |
+## 6. `typeof` класу
+
+```ts
+class Repo {
+  static create() {
+    return new Repo("x");
+  }
+  constructor(public name: string) {}
+}
+const r = new Repo("users");
+type Instance = typeof r;
+type Klass = typeof Repo;
+function build(C: typeof Repo) {
+  return new C("y");
+}
+const fromCreate = Repo.create();
+const wrong: typeof Repo = r;
+```
+
+```text
+Instance: Repo
+Klass: typeof Repo
+fromCreate: Repo
+✗ рядок 14, TS2739: Type 'Repo' is missing the following properties from type 'typeof Repo': prototype, create
+```
+
+`typeof r` — тип екземпляра (той самий, що просто `Repo` як тип). `typeof Repo` — тип **конструктора** разом зі статичними членами. Детально — [classes.md](classes.md).
+
+## 7. `typeof` модулів і `import type`
+
+`typeof` працює і з імпортованими значеннями, а `typeof import("./mod")` — з цілим модулем без імпорту значень у рантаймі:
+
+```ts
+import type { readFile } from "node:fs/promises";
+type RF = typeof readFile;
+```
+
+Детально про `import type` — [modules-and-declaration-files.md](modules-and-declaration-files.md).
+
+## 8. Кілька способів зрозуміти
+
+| Модель | `typeof` | `keyof` |
 |---|---|---|
-| `typeof x` (у виразі) | значення (JS) | рядок з назвою типу в рантаймі (`"number"` тощо) |
-| `typeof x` (у позиції типу) | типи (TS) | тип значення `x`, виведений компілятором |
-| `keyof T` | типи (TS) | union усіх імен властивостей типу `T` |
-| `typeof Клас` | типи (TS) | тип конструктора (можна `new`), не екземпляра |
-| `(typeof arr)[number]` | типи (TS) | тип елемента масиву/tuple (а не ключів!) |
+| **Міст між світами** | значення → тип | тип → тип (ключі) |
+| **Запит до компілятора** | «який тип ти вивів для `x`?» | «які імена властивостей має `T`?» |
+| **Одне джерело правди** | тип береться з коду, а не пишеться вдруге | union ключів не треба підтримувати вручну |
+| **Як `Object.keys` на рівні типів** | — | `keyof T` ≈ `Object.keys(t)` для типів, але включно з `number` для index signatures |
 
-## Підсумок
+### Ключовий приклад: тип для обробників подій
 
-- `typeof` існує у двох зовсім різних ролях: рантайм-оператор JS (повертає рядок із назвою типу) і TS-оператор у позиції типу (повертає сам тип значення) — розрізняються лише за позицією в коді.
-- TS `typeof` «витягує» тип із вже написаного значення/функції/класу замість ручного опису — тип і значення ніколи не розсинхронізуються.
-- `keyof T` — union усіх імен властивостей об'єктного типу `T`; часто використовується як обмеження generic-параметра (`<T, K extends keyof T>`).
-- Для рядкового index signature `keyof` дає `string | number`, а не `string`.
-- `typeof` + `keyof` разом — найпоширеніший спосіб отримати union значень (а не ключів) з enum-подібного `as const`-об'єкта.
-- Пастка: `keyof` масиву повертає `number` плюс усі методи `Array.prototype` — для типу елемента використовуй `(typeof arr)[number]`.
-- `typeof Клас` дає тип конструктора (з `prototype` і статичними членами), `typeof екземпляр` — тип екземпляра (те саме, що ім'я класу в позиції типу).
+Задача: є об'єкт обробників; потрібен тип назви події і функція `emit(name, payload)` з правильним payload.
+
+**Спосіб 1 — писати типи вручну** (дублювання):
+
+```ts
+type EventName = "login" | "logout";
+const handlers = {
+  login: (user: string) => `hi ${user}`,
+  logout: () => "bye",
+};
+```
+
+**Спосіб 2 — `keyof typeof`** (назви з коду):
+
+```ts
+const handlers = {
+  login: (user: string) => `hi ${user}`,
+  logout: () => "bye",
+};
+type EventName = keyof typeof handlers;
+```
+
+```text
+EventName: "login" | "logout"
+```
+
+**Спосіб 3 — + `Parameters`** (payload з коду):
+
+```ts
+const handlers = {
+  login: (user: string) => `hi ${user}`,
+  logout: () => "bye",
+};
+type Handlers = typeof handlers;
+function emit<K extends keyof Handlers>(name: K, ...args: Parameters<Handlers[K]>): ReturnType<Handlers[K]> {
+  const fn = handlers[name] as (...a: unknown[]) => ReturnType<Handlers[K]>;
+  return fn(...args);
+}
+console.log(emit("login", "Ann"), emit("logout"));
+```
+
+```text
+▶ hi Ann bye
+```
+
+**Спосіб 4 — перевірка неправильного виклику**:
+
+```ts
+const handlers = {
+  login: (user: string) => `hi ${user}`,
+  logout: () => "bye",
+};
+type Handlers = typeof handlers;
+declare function emit<K extends keyof Handlers>(name: K, ...args: Parameters<Handlers[K]>): void;
+emit("login");
+emit("logout", "x");
+emit("signup");
+```
+
+```text
+✗ рядок 7, TS2554: Expected 2 arguments, but got 1.
+✗ рядок 8, TS2554: Expected 1 arguments, but got 2.
+✗ рядок 9, TS2345: Argument of type '"signup"' is not assignable to parameter of type '"login" | "logout"'.
+```
+
+## 9. Типові помилки
+
+| Помилка | Чому так | Як правильно |
+|---|---|---|
+| Використати змінну як тип: `x: config` | значення не є типом | `x: typeof config` |
+| `typeof fn()` | `typeof` не приймає виклики | `ReturnType<typeof fn>` |
+| `typeof arr[0]` як «тип першого елемента» | це `(typeof arr)[0]`, для масиву — просто тип елемента | `(typeof arr)[number]` або кортеж |
+| `keyof` масиву як «індекси» | включає всі методи масиву | `T[number]` для елементів |
+| `keyof` без `as const` чекати значень | `keyof` дає ключі, не значення | `(typeof o)[keyof typeof o]` |
+| Чекати `keyof T` від `Object.keys` | повертає `string[]` | `as (keyof T)[]` усвідомлено |
+| Плутати JS-`typeof` і TS-`typeof` | однакове слово | дивитися на позицію |
+
+## 10. Шпаргалка
+
+- `typeof x` (у типі) — тип значення `x`; лише ідентифікатори та `a.b.c`.
+- `typeof x` (у виразі) — рядок у рантаймі + звуження.
+- `keyof T` — union ключів; `keyof {}` = `never`; `keyof any` = `PropertyKey` = `string | number | symbol`.
+- `keyof { [k: string]: V }` = `string | number`.
+- `keyof (A | B)` — спільні; `keyof (A & B)` — усі.
+- `keyof typeof obj` — ключі об'єкта-значення; `(typeof obj)[keyof typeof obj]` — значення.
+- `(typeof arr)[number]` — тип елементів.
+- `ReturnType<typeof f>`, `Parameters<typeof f>`, `InstanceType<typeof C>`.
+
+---
 
 ## Задачі для закріплення
 
-Двадцять задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в TypeScript Playground чи через tsc.
+### Рівень 1. typeof
 
-### Рівень 1. Основи
-
-**1.** Що поверне `typeof` у JS для різних значень?
+**1.** Який тип має `C`?
 
 ```ts
-[typeof 1, typeof 'a', typeof null, typeof undefined, typeof [], typeof (() => 1)]
-```
-
-**2.** `typeof` у просторі типів для змінної.
-
-```ts
-const cfg = { host: 'x', port: 80 };
+const cfg = { port: 80, host: "x" };
 type C = typeof cfg;
 ```
 
-**3.** `typeof` для функції.
+**2.** Який тип має `C`?
 
 ```ts
-function f(a: number) { return a + 1; }
+const cfg = { port: 80, host: "x" } as const;
+type C = typeof cfg;
+```
+
+**3.** Який тип має `F`?
+
+```ts
+function f(a: number, b?: string) {
+  return a > 0;
+}
 type F = typeof f;
 ```
 
-**4.** `keyof` для об'єкта.
+**4.** Який тип має `H`?
 
 ```ts
-type P = { a: number; b: string };
+const cfg = { db: { host: "x", port: 5432 } };
+type H = typeof cfg.db.port;
+```
+
+**5.** Що скаже компілятор?
+
+```ts
+function f() {
+  return 1;
+}
+type R = typeof f();
+```
+
+**6.** Який тип має `R`?
+
+```ts
+function f() {
+  return { ok: true };
+}
+type R = ReturnType<typeof f>;
+```
+
+**7.** Що виведе програма?
+
+```ts
+const v: unknown = [1];
+console.log(typeof v, typeof null, typeof (() => 1));
+```
+
+**8.** Який тип має `t`?
+
+```ts
+declare const v: unknown;
+const t = typeof v;
+```
+
+**9.** Що скаже компілятор?
+
+```ts
+const cfg = { a: 1 };
+let x: cfg;
+```
+
+**10.** Який тип має `X`?
+
+```ts
+function f(v: string | number) {
+  if (typeof v === "number") {
+    type X = typeof v;
+    const x: X = 1;
+    const r = x;
+  }
+}
+```
+
+### Рівень 2. keyof
+
+**11.** Який тип має `K`?
+
+```ts
+type P = { x: number; y: number; z?: number };
 type K = keyof P;
 ```
 
-**5.** `keyof typeof` об'єкта значень.
+**12.** Який тип має `K`?
 
 ```ts
-const colors = { red: '#f00', blue: '#00f' };
-type K = keyof typeof colors;
+type K = keyof { [k: string]: boolean };
 ```
 
-### Рівень 2. Деталі й поведінка
-
-**6.** `keyof` для масиву.
+**13.** Який тип має `K`?
 
 ```ts
-type K = keyof string[];
+type K = keyof { [k: number]: boolean };
 ```
 
-**7.** `keyof` для індексної сигнатури.
+**14.** Який тип має `K`?
 
 ```ts
-type K = keyof { [k: string]: number };
+type K = keyof {};
 ```
 
-**8.** Тип значення за ключем: `T[K]`.
+**15.** Який тип має `K`?
 
 ```ts
-type P = { a: number; b: string };
-type V = P['b'];
+type K = keyof unknown;
 ```
 
-**9.** Union значень: `T[keyof T]`.
+**16.** Який тип має `K`?
 
 ```ts
-type P = { a: number; b: string };
-type V = P[keyof P];
+type K = keyof any;
 ```
 
-**10.** Mapped type через `keyof`.
+**17.** Який тип має `K`?
 
 ```ts
-type P = { a: number; b: string };
-type R = { [K in keyof P]: boolean };
-```
-
-### Рівень 3. Нюанси та пастки
-
-**11.** Безпечний доступ за ключем.
-
-```ts
-function get<T, K extends keyof T>(o: T, k: K) { return o[k]; }
-get({ a: 1 }, 'a');
-```
-
-**12.** Недійсний ключ.
-
-```ts
-type P = { a: number };
-const k: keyof P = 'z';
-```
-
-**13.** `typeof` для enum-подібного об'єкта `as const`.
-
-```ts
-const D = { Up: 'u', Down: 'd' } as const;
-type V = (typeof D)[keyof typeof D];
-```
-
-**14.** `typeof` для класу (конструктор) та `InstanceType`.
-
-```ts
-class A { x = 1 }
-type C = typeof A;
-type I = A;
-```
-
-**15.** `ReturnType<typeof fn>`.
-
-```ts
-const make = () => ({ id: 1, tags: ['a'] });
-type T = ReturnType<typeof make>;
-```
-
-### Рівень 4. Практика
-
-**16.** `keyof` для union типів (спільні ключі).
-
-```ts
-type A = { a: 1; c: 3 }; type B = { b: 2; c: 4 };
+type A = { a: 1; s: 0 };
+type B = { b: 2; s: 0 };
 type K = keyof (A | B);
 ```
 
-**17.** `keyof` для intersection.
+**18.** Який тип має `K`?
 
 ```ts
-type A = { a: 1 }; type B = { b: 2 };
+type A = { a: 1 };
+type B = { b: 2 };
 type K = keyof (A & B);
 ```
 
-**18.** Тип елемента кортежу за індексом.
+**19.** Чи є `"map"` серед `keyof string[]`?
 
 ```ts
-type T = [string, number, boolean];
-type X = T[1];
+type R = "map" extends keyof string[] ? "yes" : "no";
 ```
 
-**19.** Чим `typeof` у JS відрізняється від `typeof` у типах?
+**20.** Чи є `"1"` серед `keyof [string, number]`?
 
-**20.** Що повертає `keyof T`?
+```ts
+type R = "1" extends keyof [string, number] ? "yes" : "no";
+```
+
+### Рівень 3. keyof typeof
+
+**21.** Який тип має `K`?
+
+```ts
+const m = { a: 1, b: 2 };
+type K = keyof typeof m;
+```
+
+**22.** Який тип має `V`?
+
+```ts
+const m = { a: 1, b: 2 };
+type V = (typeof m)[keyof typeof m];
+```
+
+**23.** Який тип має `V`?
+
+```ts
+const m = { a: 1, b: 2 } as const;
+type V = (typeof m)[keyof typeof m];
+```
+
+**24.** Який тип має `V`?
+
+```ts
+const m = { a: 1, b: "x" } as const;
+type V = typeof m["b"];
+```
+
+**25.** Що скаже компілятор?
+
+```ts
+const roles = { admin: 1, user: 2 };
+function f(r: keyof typeof roles) {}
+f("guest");
+```
+
+**26.** Який тип має `E`?
+
+```ts
+const xs = ["a", "b"] as const;
+type E = (typeof xs)[number];
+```
+
+**27.** Який тип має `E`?
+
+```ts
+const xs = [{ id: 1 }, { id: 2, extra: true }];
+type E = (typeof xs)[number];
+```
+
+**28.** Що виведе програма?
+
+```ts
+const sizes = { s: 10, m: 20 } as const;
+type Size = keyof typeof sizes;
+const all = Object.keys(sizes) as Size[];
+console.log(all.map((k) => sizes[k]));
+```
+
+**29.** Який тип має `r`?
+
+```ts
+const handlers = { a: (n: number) => n, b: (s: string) => s.length };
+type H = typeof handlers;
+type P = Parameters<H["b"]>;
+const r: P = ["x"];
+const rr = r;
+```
+
+**30.** Чому `typeof Colors[K]` працює так само, як `(typeof Colors)[K]`?
+
+### Рівень 4. keyof + generics, класи
+
+**31.** Який тип має `r`?
+
+```ts
+function get<T, K extends keyof T>(o: T, k: K) {
+  return o[k];
+}
+const r = get({ a: [1], b: "x" }, "a");
+```
+
+**32.** Що скаже компілятор?
+
+```ts
+function set<T, K extends keyof T>(o: T, k: K, v: T[K]) {}
+set({ a: 1 }, "a", "1");
+```
+
+**33.** Який тип має `k` в циклі?
+
+```ts
+function f<T extends object>(o: T) {
+  for (const k in o) {
+    const r = k;
+  }
+}
+```
+
+**34.** Який тип має `k` в циклі?
+
+```ts
+const o = { a: 1, b: 2 };
+for (const k in o) {
+  const r = k;
+}
+```
+
+**35.** Який тип має `ks`?
+
+```ts
+function f<T extends object>(o: T) {
+  const ks = Object.keys(o);
+}
+```
+
+**36.** Яким є тип `I`?
+
+```ts
+class Repo {
+  constructor(public name: string) {}
+}
+const r = new Repo("x");
+type I = typeof r;
+```
+
+**37.** Що скаже компілятор?
+
+```ts
+class Repo {
+  constructor(public name: string) {}
+}
+const r = new Repo("x");
+const C: typeof Repo = r;
+```
+
+**38.** Який тип має `S`?
+
+```ts
+class Repo {
+  static version = 2;
+}
+type S = (typeof Repo)["version"];
+```
+
+**39.** Що скаже компілятор?
+
+```ts
+type U = { id: number };
+function f<K extends keyof U>(k: K) {}
+f("id");
+f("name");
+```
+
+**40.** Який тип має `K`?
+
+```ts
+type K = keyof string extends infer X ? "length" extends X ? "has length" : "no" : never;
+```
+
+### Рівень 5. Практика
+
+**41.** Створіть з об’єкта `const theme = { primary: "#000", accent: "#f0f" } as const` типи `ThemeKey` (ключі) і `ThemeColor` (значення).
+
+**42.** Напишіть функцію `typedKeys(o)`, що повертає `(keyof T)[]` для свіжих літералів, з твердженням усередині.
+
+**43.** Опишіть тип `ValueOf<T>` — union типів усіх значень об’єктного типу.
+
+**44.** Напишіть `invoke(name, ...args)` для об’єкта `api = { sum: (a: number, b: number) => a + b, hi: (n: string) => "hi " + n }`, щоб аргументи і результат перевірялись за назвою.
+
+**45.** Опишіть тип `KeysOfType<T, V>` — ключі `T`, значення яких мають тип `V`.
+
+**46.** Чому `keyof { [k: string]: V }` — це `string | number`?
+
+**47.** Що повертає `keyof string[]`?
+
+**48.** Чим `typeof` у виразі відрізняється від `typeof` у типі?
+
+**49.** Чому `typeof` не приймає виклики функцій?
+
+**50.** Яке джерело правди дає патерн `keyof typeof obj` і в чому його користь?
 
 ### Відповіді
 
-1. `['number', 'string', 'object', 'undefined', 'object', 'function']`
-2. `{ host: string; port: number; }`
-3. `(a: number) => number`
-4. `keyof P`
-5. `"red" | "blue"`
-6. `keyof string[]`
-7. `string | number`
-8. `string`
-9. `string | number`
-10. `{ a: boolean; b: boolean; }`
-11. Компілюється без помилок
-12. Помилка: `TS2322: Type '"z"' is not assignable to type '"a"'.`
-13. `"u" | "d"`
-14. `A`
-15. `{ id: number; tags: string[]; }`
-16. `"c"`
-17. `"a" | "b"`
-18. `number`
-19. У виразах повертає рядок із назвою типу під час виконання; у позиції типу бере тип значення на етапі компіляції
-20. Union рядкових/числових/символьних літералів — імен ключів типу `T`
+1. `{ port: number; host: string; }`
+2. `{ readonly port: 80; readonly host: "x"; }`
+3. `(a: number, b?: string) => boolean`
+4. `number`
+5. Рядок 4: `TS1005: ';' expected.`; рядок 4: `TS1109: Expression expected.`
+6. `{ ok: boolean; }`
+7. `object object function`
+8. `"string" | "number" | "bigint" | "boolean" | "symbol" | "undefined" | "object" | "function"`
+9. Помилка `TS2749: 'cfg' refers to a value, but is being used as a type here. Did you mean 'typeof cfg'?`
+10. `number`
+11. `"x" | "y" | "z"`
+12. `string | number`
+13. `number`
+14. `never`
+15. `never`
+16. `string | number | symbol`
+17. `"s"`
+18. `"a" | "b"`
+19. `"yes"`
+20. `"yes"`
+21. `"a" | "b"`
+22. `number`
+23. `1 | 2`
+24. `"x"`
+25. Помилка `TS2345: Argument of type '"guest"' is not assignable to parameter of type '"admin" | "user"'.`
+26. `"a" | "b"`
+27. `{ id: number; extra?: undefined; } | { id: number; extra: boolean; }`
+28. `[ 10, 20 ]`
+29. `[s: string]`
+30. `typeof` у позиції типу зв’язується сильніше за індексацію: `typeof Colors[K]` парситься як indexed access type від `typeof Colors`
+31. `number[]`
+32. Помилка `TS2345: Argument of type 'string' is not assignable to parameter of type 'number'.`
+33. `keyof T extends string ? string & keyof T : never`
+34. `string`
+35. `string[]`
+36. `Repo`
+37. Помилка `TS2741: Property 'prototype' is missing in type 'Repo' but required in type 'typeof Repo'.`
+38. `number`
+39. Помилка `TS2345: Argument of type '"name"' is not assignable to parameter of type '"id"'.`
+40. `"has length"`
+41. Один із розв’язків:
+
+    ```ts
+    const theme = { primary: "#000", accent: "#f0f" } as const;
+    type ThemeKey = keyof typeof theme;
+    type ThemeColor = (typeof theme)[ThemeKey];
+    ```
+42. Один із розв’язків:
+
+    ```ts
+    function typedKeys<T extends object>(o: T): (keyof T)[] {
+      return Object.keys(o) as (keyof T)[];
+    }
+    ```
+43. Один із розв’язків:
+
+    ```ts
+    type ValueOf<T> = T[keyof T];
+    ```
+44. Один із розв’язків:
+
+    ```ts
+    const api = { sum: (a: number, b: number) => a + b, hi: (n: string) => "hi " + n };
+    type Api = typeof api;
+    function invoke<K extends keyof Api>(name: K, ...args: Parameters<Api[K]>): ReturnType<Api[K]> {
+      return (api[name] as (...a: unknown[]) => ReturnType<Api[K]>)(...args);
+    }
+    ```
+45. Один із розв’язків:
+
+    ```ts
+    type KeysOfType<T, V> = { [K in keyof T]: T[K] extends V ? K : never }[keyof T];
+    ```
+46. У JS числовий ключ перетворюється на рядок (`obj[1]` — те саме, що `obj["1"]`), тому рядковий index signature приймає і числа
+47. `number` (індекси) плюс імена всіх методів і властивостей `Array.prototype`: `"length"`, `"push"`, `"map"` тощо
+48. У виразі це JS-оператор, що в рантаймі повертає рядок (`"number"`, `"object"`…) і звужує тип; у позиції типу — оператор TS, що під час компіляції повертає тип значення і зникає після компіляції
+49. TS-`typeof` працює лише з іменами (і доступом через крапку): він бере вже відомий тип змінної, а не обчислює вирази; для результату виклику є `ReturnType<typeof f>`
+50. Тип ключів виводиться з реального об’єкта в коді, тож при додаванні чи видаленні властивості тип змінюється автоматично, без ручного дублювання union

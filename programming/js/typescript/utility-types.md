@@ -1,467 +1,786 @@
-# TypeScript: utility types — вбудовані generic-и для трансформації існуючих типів
+# TypeScript: utility types — вбудовані перетворення типів
 
-## 0. Загальна ідея
+Utility types — generic-типи зі стандартної бібліотеки TS (`lib.es5.d.ts` і новіші), які перетворюють наявні типи: роблять поля необов'язковими, вибирають частину ключів, фільтрують union, витягають тип результату функції. Майже всі вони — короткі визначення на mapped types ([mapped-types.md](mapped-types.md)), conditional types ([conditional-types.md](conditional-types.md)) та `infer` ([infer.md](infer.md)). Знаючи ці визначення, легко передбачити поведінку і пастки.
 
-Utility types — готові, вбудовані в TypeScript generic-типи (механіка generics — [generics.md](generics.md)), які беруть вже існуючий тип і повертають його трансформовану версію — без потреби переписувати структуру вручну. Більшість із них побудовані на mapped types (перебір усіх ключів існуючого типу за шаблоном) і conditional types (тип, що залежить від умови; [infer.md](infer.md)).
+Пов'язані нотатки: [TypeScript — зміст](TypeScript%20—%20зміст.md), [mapped-types.md](mapped-types.md), [conditional-types.md](conditional-types.md), [infer.md](infer.md), [typeof-and-keyof.md](typeof-and-keyof.md), [template-literal-types.md](template-literal-types.md).
 
-Твердження про типи перевіряються помічником `assertType<Equal<A, B>>()` (як він працює — [infer.md](infer.md)). Усі приклади нижче використовують один і той самий `User`:
+Під прикладами коду стоїть блок результатів: `ім'я: тип` — тип, який виводить компілятор; `✗ рядок N, TSxxxx` — помилка компілятора в рядку N блоку; `▶` — те, що програма друкує в консоль.
 
-```ts
-type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
-function assertType<_ extends true>() {}
+---
 
-interface User {
-  id: number;
-  name: string;
-  email: string;
-  age: number;
-}
-```
+## 0. Повна таблиця
 
-## 1. Partial<T> — усі поля стають необов'язковими
+| Утиліта | Визначення (спрощено) | Що робить |
+|---|---|---|
+| `Partial<T>` | `{ [K in keyof T]?: T[K] }` | усі поля необов'язкові |
+| `Required<T>` | `{ [K in keyof T]-?: T[K] }` | усі поля обов'язкові |
+| `Readonly<T>` | `{ readonly [K in keyof T]: T[K] }` | усі поля лише для читання |
+| `Pick<T, K extends keyof T>` | `{ [P in K]: T[P] }` | лишити ключі `K` |
+| `Omit<T, K extends keyof any>` | `Pick<T, Exclude<keyof T, K>>` | прибрати ключі `K` |
+| `Record<K, V>` | `{ [P in K]: V }` | об'єкт з ключами `K` і значеннями `V` |
+| `Exclude<T, U>` | `T extends U ? never : T` | прибрати з union члени, сумісні з `U` |
+| `Extract<T, U>` | `T extends U ? T : never` | лишити в union члени, сумісні з `U` |
+| `NonNullable<T>` | `T & {}` | прибрати `null` і `undefined` |
+| `ReturnType<F>` | `F extends (...a: any) => infer R ? R : any` | тип результату |
+| `Parameters<F>` | `F extends (...a: infer P) => any ? P : never` | кортеж параметрів |
+| `ConstructorParameters<C>` | те саме для `new` | параметри конструктора |
+| `InstanceType<C>` | `C extends abstract new (...a: any) => infer R ? R : any` | тип екземпляра |
+| `ThisParameterType<F>` | `infer` на `this` | тип `this`-параметра |
+| `OmitThisParameter<F>` | функція без `this` | прибрати `this`-параметр |
+| `Awaited<T>` | рекурсивна розпаковка thenable | тип після `await` |
+| `NoInfer<T>` | intrinsic | заборонити виведення з позиції |
+| `Uppercase`, `Lowercase`, `Capitalize`, `Uncapitalize` | intrinsic | регістр рядкових літералів |
 
-`Partial<T>` перетворює кожне поле `T` на `поле?: Тип` — зручно для «часткового оновлення» об'єкта (patch-подібні операції):
-
-```ts
-function updateUser(user: User, updates: Partial<User>): User {
-  return { ...user, ...updates };
-}
-
-const existingUser: User = { id: 1, name: "Oleg", email: "oleg@example.com", age: 30 };
-const updatedUser = updateUser(existingUser, { age: 31 }); // можна передати лише те, що змінюється
-console.log(updatedUser); // { id: 1, name: 'Oleg', email: 'oleg@example.com', age: 31 }
-
-// updateUser(existingUser, { id: "abc" }); // ❌ Type 'string' is not assignable to type 'number'.
-```
-
-Пастка: `Partial` дозволяє не лише пропустити поле, а й явно передати `undefined` — і spread перезапише ним обов'язкове поле:
+## 1. `Partial`, `Required`, `Readonly`
 
 ```ts
-const brokenUser = updateUser(existingUser, { age: undefined }); // компілюється
-console.log(brokenUser.age); // undefined — хоча тип каже, що age: number
+type User = { id: number; name: string; email?: string };
+type P = Partial<User>;
+type R = Required<User>;
+type RO = Readonly<User>;
 ```
-
-TS за замовчуванням не розрізняє «поля немає» і «поле є, але `undefined`». Прапорець `exactOptionalPropertyTypes` (не входить у `--strict`) це виправляє — з ним той самий виклик дає помилку:
 
 ```text
-Argument of type '{ age: undefined; }' is not assignable to parameter of type 'Partial<User>'
-with 'exactOptionalPropertyTypes: true'. ...
-  Types of property 'age' are incompatible.
-    Type 'undefined' is not assignable to type 'number'.
+P: { id?: number | undefined; name?: string | undefined; email?: string | undefined; }
+R: { id: number; name: string; email: string; }
+RO: { readonly id: number; readonly name: string; readonly email?: string | undefined; }
 ```
 
-## 2. Required<T> — усі поля стають обов'язковими (протилежність Partial)
+### 1.1. `Partial` для оновлень
+
+Класичне застосування — функція оновлення, що приймає будь-яку підмножину полів:
 
 ```ts
-interface UserDraft {
-  name?: string;
-  email?: string;
+type User = { id: number; name: string; email?: string };
+function update(user: User, patch: Partial<User>): User {
+  return { ...user, ...patch };
 }
-
-function createUser(draft: Required<UserDraft>): void {
-  // тут гарантовано є обидва поля — Required прибрав "?" з кожного
-  console.log(`Creating user: ${draft.name} <${draft.email}>`);
-}
-createUser({ name: "Maria", email: "maria@example.com" }); // Creating user: Maria <maria@example.com>
-// createUser({ name: "Maria" }); // ❌ Argument of type '{ name: string; }' is not assignable to parameter of type 'Required<UserDraft>'.
-// (далі: Property 'email' is missing in type '{ name: string; }' but required in type 'Required<UserDraft>'.)
+const u = update({ id: 1, name: "Ann" }, { email: "a@b.c" });
+console.log(u);
 ```
-
-## 3. Readonly<T> — усі поля стають readonly (лише compile-time)
-
-```ts
-const frozenUser: Readonly<User> = { id: 1, name: "Iryna", email: "iryna@example.com", age: 25 };
-// frozenUser.age = 26; // ❌ Cannot assign to 'age' because it is a read-only property.
-```
-
-`Readonly<T>` — лише compile-time перевірка, у рантаймі вона нічого не захищає. Більше того, readonly-об'єкт можна передати у функцію з мутабельним параметром — без жодного приведення типів:
-
-```ts
-function unsafeMutate(obj: { age: number }) {
-  obj.age = 999;
-}
-unsafeMutate(frozenUser); // ⚠️ компілюється: readonly не впливає на присвоюваність
-console.log(frozenUser.age); // 999 — Readonly не захистив
-```
-
-> ⚠️ Уточнення відносно оригінального файлу: там для цього «обходу» використовувалось `frozenUser as unknown as { age: number }`, ніби без приведення TS не пропустив би виклик. Насправді приведення не потрібне — TS вважає readonly-тип сумісним з мутабельним (докладніше — [const-assertions.md](const-assertions.md), розділ 8).
-
-Для справжнього рантайм-захисту потрібен `Object.freeze()` (`common/data-structures/Object/Object.md`): `Readonly<T>` — дисципліна коду на етапі компіляції, `Object.freeze()` — реальна незмінність у пам'яті.
-
-## 4. Pick<T, Keys> — залишити лише вибрані поля
-
-```ts
-type UserPreview = Pick<User, "id" | "name">;
-assertType<Equal<UserPreview, { id: number; name: string }>>();
-
-const preview: UserPreview = { id: 1, name: "Oleg" };
-console.log(preview); // { id: 1, name: 'Oleg' }
-// const invalidPreview: UserPreview = { id: 1, name: "Oleg", email: "x" }; // ❌ Object literal may only specify known properties, and 'email' does not exist in type 'UserPreview'.
-```
-
-## 5. Omit<T, Keys> — прибрати вибрані поля (протилежність Pick)
-
-```ts
-type UserWithoutEmail = Omit<User, "email">;
-assertType<Equal<UserWithoutEmail, { id: number; name: string; age: number }>>();
-
-const noEmailUser: UserWithoutEmail = { id: 2, name: "Nastia", age: 22 };
-console.log(noEmailUser); // { id: 2, name: 'Nastia', age: 22 }
-
-// типове застосування Pick/Omit — форма даних для конкретного сценарію
-// (форма реєстрації, публічний профіль) без повторного написання interface:
-type UserRegistrationInput = Omit<User, "id">; // id генерується сервером
-function registerUser(input: UserRegistrationInput): User {
-  return { id: 42, ...input };
-}
-console.log(registerUser({ name: "Taras", email: "taras@example.com", age: 27 }));
-// { id: 42, name: 'Taras', email: 'taras@example.com', age: 27 }
-```
-
-Пастка: на відміну від `Pick`, `Omit` не перевіряє, що ключ існує (його параметр обмежений `keyof any`, а не `keyof T`). Помилка в назві поля мовчки нічого не прибирає:
-
-```ts
-type TypoOmit = Omit<User, "emial">; // друкарська помилка — жодної скарги
-assertType<Equal<TypoOmit, User>>(); // email так і лишився в типі
-```
-
-## 6. Record<Keys, ValueType> — об'єкт із відомими ключами й однаковим типом значень
-
-```ts
-type Role = "admin" | "editor" | "viewer";
-const rolePermissions: Record<Role, string[]> = {
-  admin: ["read", "write", "delete"],
-  editor: ["read", "write"],
-  viewer: ["read"],
-};
-console.log(rolePermissions.editor); // [ 'read', 'write' ]
-// rolePermissions.superadmin = ["read"]; // ❌ Property 'superadmin' does not exist on type 'Record<Role, string[]>'.
-
-// Record<Role, ...> змушує вказати значення для кожного варіанта Role:
-// const incompletePermissions: Record<Role, string[]> = { admin: ["read"], editor: ["read"] }; // ❌ Property 'viewer' is missing in type '{ admin: string[]; editor: string[]; }' but required in type 'Record<Role, string[]>'.
-```
-
-`Record<string, T>` — поширений спосіб типізувати «словник» з довільними рядковими ключами. Але він стверджує, що будь-який ключ існує:
-
-```ts
-const wordCounts: Record<string, number> = { hello: 3, world: 1 };
-console.log(wordCounts["hello"]); // 3
-
-const missing = wordCounts["nope"];
-assertType<Equal<typeof missing, number>>(); // TS каже: number...
-console.log(missing); // undefined — ...а в рантаймі ключа немає
-```
-
-Прапорець `noUncheckedIndexedAccess` (теж не входить у `--strict`) додає `| undefined` до результату такого доступу, змушуючи перевірити значення:
 
 ```text
-const n: number = wordCounts["nope"];
-error: Type 'number | undefined' is not assignable to type 'number'.
+▶ { id: 1, name: 'Ann', email: 'a@b.c' }
 ```
 
-Для словника, в який додають і з якого видаляють ключі, часто зручніше `Map` ([Map.md](../common/data-structures/Map/Map.md)) — його `get()` чесно повертає `T | undefined`.
+Тонкощі:
 
-## 7. Exclude<T, U> / Extract<T, U> — фільтрація всередині union
+- `Partial` неглибокий: вкладені об'єкти лишаються обов'язковими всередині. Для глибокого — `DeepPartial` ([recursive-types.md](recursive-types.md)).
+- Без `exactOptionalPropertyTypes` у `Partial<User>` можна явно передати `{ name: undefined }`, і spread перезапише ім'я на `undefined` ([objects-and-structural-typing.md](objects-and-structural-typing.md), §11).
+
+### 1.2. `Readonly` — лише в типах і лише один рівень
 
 ```ts
-type AllStatuses = "pending" | "active" | "completed" | "cancelled" | "error";
-
-type ActiveStatuses = Exclude<AllStatuses, "cancelled" | "error">;
-assertType<Equal<ActiveStatuses, "pending" | "active" | "completed">>();
-
-type FinalStatuses = Extract<AllStatuses, "completed" | "cancelled" | "error">;
-assertType<Equal<FinalStatuses, "completed" | "cancelled" | "error">>();
-
-const currentStatus: ActiveStatuses = "active"; // ok
-// const badStatus: ActiveStatuses = "error"; // ❌ Type '"error"' is not assignable to type 'ActiveStatuses'.
-console.log(currentStatus); // active
+type Conf = { db: { host: string }; tags: string[] };
+declare const c: Readonly<Conf>;
+c.db = { host: "x" };
+c.db.host = "x";
+c.tags.push("a");
 ```
 
-Мнемоніка: `Exclude` «викидає» перелічені варіанти з union, `Extract` «залишає лише» ті, що перетинаються з другим union — вони дзеркальні. Обидва — distributive conditional types ([infer.md](infer.md), розділ 6).
+```text
+✗ рядок 3, TS2540: Cannot assign to 'db' because it is a read-only property.
+```
 
-## 8. NonNullable<T> — прибрати null та undefined з типу
+Для масивів окремо є `ReadonlyArray<T>` (= `readonly T[]`), а для `Map`/`Set` — `ReadonlyMap`, `ReadonlySet`.
+
+## 2. `Pick` і `Omit`
 
 ```ts
-type MaybeName = string | null | undefined;
-type DefiniteName = NonNullable<MaybeName>;
-assertType<Equal<DefiniteName, string>>();
-
-function printDefiniteName(name: DefiniteName) {
-  console.log(name.toUpperCase()); // безпечно — тут гарантовано string
-}
-printDefiniteName("Olena"); // OLENA
-// printDefiniteName(null); // ❌ Argument of type 'null' is not assignable to parameter of type 'string'.
+type User = { id: number; name: string; email: string; password: string };
+type Public = Omit<User, "password">;
+type Login = Pick<User, "email" | "password">;
+type BadPick = Pick<User, "phone">;
+type LooseOmit = Omit<User, "phone">;
 ```
 
-Корисно, коли тип беремо з іншого місця (через `typeof` чи generic-параметр) і знаємо, що в цьому сценарії `null`/`undefined` вже виключені (наприклад, після narrowing — [narrowing-and-type-guards.md](narrowing-and-type-guards.md)).
+```text
+Public: { id: number; name: string; email: string; }
+Login: { email: string; password: string; }
+LooseOmit: { id: number; name: string; email: string; password: string; }
+✗ рядок 4, TS2344: Type '"phone"' does not satisfy the constraint 'keyof User'.
+```
 
-## 9. ReturnType<T> / Parameters<T> — «витягти» типи з сигнатури функції
+Важлива асиметрія: у `Pick` ключі обмежені `keyof T` (помилка на неіснуючий ключ), а в `Omit` — `keyof any`, тобто **будь-який рядок**. Друкарська помилка в `Omit<User, "pasword">` пройде непомітно, і `password` лишиться в типі. Суворіший варіант:
 
 ```ts
-function createPoint(x: number, y: number) {
-  return { x, y, magnitude: Math.hypot(x, y) };
-}
-
-type Point = ReturnType<typeof createPoint>;
-assertType<Equal<Point, { x: number; y: number; magnitude: number }>>();
-// typeof тут — TS-оператор "візьми тип цього значення", а не рантайм-typeof
-// (різниця — typeof-and-keyof.md)
-
-const samplePoint: Point = { x: 3, y: 4, magnitude: 5 };
-console.log(samplePoint); // { x: 3, y: 4, magnitude: 5 }
-
-type CreatePointArgs = Parameters<typeof createPoint>;
-assertType<Equal<CreatePointArgs, [x: number, y: number]>>(); // tuple з аргументів (з іменами як мітками)
-
-function callWithLoggedArgs(...args: CreatePointArgs) {
-  console.log("calling with args:", args);
-  return createPoint(...args);
-}
-console.log(callWithLoggedArgs(1, 2));
-// calling with args: [ 1, 2 ]
-// { x: 1, y: 2, magnitude: 2.23606797749979 }
+type StrictOmit<T, K extends keyof T> = Omit<T, K>;
+type User = { id: number; password: string };
+type A = StrictOmit<User, "pasword">;
 ```
 
-Найбільша перевага: якщо сигнатура `createPoint` зміниться, `Point` і `CreatePointArgs` оновляться автоматично. Як ці типи побудовані всередині — [infer.md](infer.md).
+```text
+✗ рядок 3, TS2344: Type '"pasword"' does not satisfy the constraint 'keyof User'.
+```
 
-## 10. Awaited<T> — «розгорнути» тип із Promise (TS 4.5+)
+### 2.1. `Omit` і union — розподільність втрачається
+
+`Omit` визначений через `keyof T`, а `keyof (A | B)` — це лише **спільні** ключі. Тому `Omit` на дискримінантному union «склеює» його в один об'єкт:
 
 ```ts
-async function fetchUserById(id: number): Promise<User> {
-  // умовний асинхронний запит
-  return { id, name: "Loaded user", email: "loaded@example.com", age: 0 };
-}
-
-type FetchedUser = Awaited<ReturnType<typeof fetchUserById>>;
-assertType<Equal<FetchedUser, User>>(); // User, а не Promise<User>
-assertType<Equal<Awaited<Promise<Promise<User>>>, User>>(); // розгортає й вкладені
-
-async function useAwaited() {
-  const user: FetchedUser = await fetchUserById(1);
-  console.log(user.name); // Loaded user
-}
-useAwaited();
+type Shape =
+  | { kind: "circle"; r: number; id: string }
+  | { kind: "square"; side: number; id: string };
+type NoId = Omit<Shape, "id">;
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? { [P in keyof T as P extends K ? never : P]: T[P] } : never;
+type NoId2 = DistributiveOmit<Shape, "id">;
 ```
 
-## 11. Комбінування utility types — реальний приклад
+```text
+NoId: { kind: "circle" | "square"; }
+NoId2: { kind: "circle"; r: number; } | { kind: "square"; side: number; }
+```
 
-Utility types часто комбінують: «форма для оновлення» — усі поля, окрім `id`, і всі необов'язкові:
+`NoId` втратив `r` і `side`, бо вони не спільні. Розподільна версія застосовує видалення ключів до кожного члена окремо (тут замість `Omit` усередині — mapped type з `as`, щоб редактор показав розгорнутий результат) ([conditional-types.md](conditional-types.md), §3). Те саме стосується `Pick`.
+
+## 3. `Record`
 
 ```ts
-type UserUpdatePayload = Partial<Omit<User, "id">>;
-
-function patchUser(id: number, payload: UserUpdatePayload): void {
-  console.log(`Updating user ${id}:`, payload);
-}
-patchUser(1, { age: 32 }); // Updating user 1: { age: 32 }
-patchUser(2, { name: "New name", age: 40 }); // Updating user 2: { name: 'New name', age: 40 }
-// patchUser(3, { id: 999 }); // ❌ Object literal may only specify known properties, and 'id' does not exist in type 'Partial<Omit<User, "id">>'.
+type Status = "idle" | "loading" | "done";
+type Labels = Record<Status, string>;
+const labels: Labels = { idle: "—", loading: "…" };
+type Dict = Record<string, number>;
+type ById = Record<number, { name: string }>;
 ```
 
-## Шпаргалка
+```text
+Labels: { idle: string; loading: string; done: string; }
+Dict: { [x: string]: number; }
+ById: { [x: number]: { name: string; }; }
+✗ рядок 3, TS2741: Property 'done' is missing in type '{ idle: string; loading: string; }' but required in type 'Labels'.
+```
 
-| Утиліта | Що робить |
+- З union літералів — **обов'язкові** ключі (зручна перевірка повноти).
+- З `string` — по суті index signature.
+- `Partial<Record<K, V>>` — «можливо, не всі ключі».
+
+## 4. `Exclude`, `Extract`, `NonNullable`
+
+```ts
+type All = "a" | "b" | "c" | 1 | 2;
+type Letters = Extract<All, string>;
+type Numbers = Exclude<All, string>;
+type Ev = { type: "click"; x: number } | { type: "key"; code: string };
+type Click = Extract<Ev, { type: "click" }>;
+type N = NonNullable<string | null | undefined>;
+```
+
+```text
+Letters: "a" | "b" | "c"
+Numbers: 1 | 2
+Click: { type: "click"; x: number; }
+N: string
+```
+
+Усі три розподільні по union. `NonNullable<T>` з TS 4.8 визначений як `T & {}`: `{}` — це «все, крім `null` і `undefined`», тож перетин їх відкидає.
+
+Важливо: `Exclude`/`Extract` працюють з **членами union**, а не з властивостями об'єктів. Для властивостей — `Omit`/`Pick`.
+
+```ts
+type U = { a: 1; b: 2 };
+type Wrong = Exclude<U, "a">;
+type Right = Omit<U, "a">;
+```
+
+```text
+Wrong: { a: 1; b: 2; }
+Right: { b: 2; }
+```
+
+## 5. Типи функцій і класів
+
+```ts
+function create(name: string, age = 0) {
+  return { name, age, createdAt: new Date() };
+}
+type R = ReturnType<typeof create>;
+type P = Parameters<typeof create>;
+type First = Parameters<typeof create>[0];
+class Service {
+  constructor(public url: string, public timeout: number) {}
+}
+type CP = ConstructorParameters<typeof Service>;
+type I = InstanceType<typeof Service>;
+```
+
+```text
+R: { name: string; age: number; createdAt: Date; }
+P: [name: string, age?: number | undefined]
+First: string
+CP: [url: string, timeout: number]
+I: Service
+```
+
+Типові застосування:
+
+- `ReturnType<typeof factory>` — тип об'єкта, який створює фабрика, без окремого опису;
+- `Parameters<typeof fn>` — обгортки, які передають аргументи далі (`debounce`, `memoize`, логування);
+- `InstanceType<typeof C>` — у generic-коді з конструкторами (DI-контейнери, міксини).
+
+```ts
+function debounce<F extends (...args: any[]) => void>(fn: F, ms: number) {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  return (...args: Parameters<F>) => {
+    clearTimeout(t);
+    t = setTimeout(() => fn(...args), ms);
+  };
+}
+const log = debounce((msg: string, level: number) => {}, 100);
+type L = Parameters<typeof log>;
+```
+
+```text
+L: [msg: string, level: number]
+```
+
+`ReturnType<typeof setTimeout>` — ідіома для типу таймера, який у браузері — `number`, а в Node — `Timeout`.
+
+### 5.1. `this`-параметр
+
+```ts
+function greet(this: { name: string }, greeting: string) {
+  return `${greeting}, ${this.name}`;
+}
+type TP = ThisParameterType<typeof greet>;
+type NoThis = OmitThisParameter<typeof greet>;
+const bound: NoThis = greet.bind({ name: "Ann" });
+```
+
+```text
+TP: { name: string; }
+NoThis: (greeting: string) => string
+```
+
+## 6. `Awaited`
+
+```ts
+async function load() {
+  return { items: [1, 2] };
+}
+type R = ReturnType<typeof load>;
+type D = Awaited<ReturnType<typeof load>>;
+type Deep = Awaited<Promise<Promise<string>>>;
+type All = Awaited<ReturnType<typeof Promise.all<[Promise<1>, 2]>>>;
+```
+
+```text
+R: Promise<{ items: number[]; }>
+D: { items: number[]; }
+Deep: string
+All: [1, 2]
+```
+
+`Awaited` рекурсивно розпаковує `Promise` і будь-які thenable. Його використовують типи `Promise.all`, `Promise.race`, і результат `await` описаний саме ним.
+
+## 7. Комбінування
+
+Більшість реальних типів — комбінації утиліт:
+
+```ts
+type User = { id: number; name: string; email: string; createdAt: Date; password: string };
+type CreateUserDto = Omit<User, "id" | "createdAt">;
+type UpdateUserDto = Partial<Omit<User, "id">> & Pick<User, "id">;
+type UserPreview = Readonly<Pick<User, "id" | "name">>;
+type WithOptional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
+type Draft = WithOptional<User, "email" | "password">;
+const d: Draft = { id: 1, name: "A", createdAt: new Date() };
+```
+
+```text
+CreateUserDto: { name: string; email: string; password: string; }
+UserPreview: { readonly id: number; readonly name: string; }
+```
+
+`Omit<T, K> & Partial<Pick<T, K>>` — стандартний патерн «зробити необов'язковими лише деякі поля». Для читабельних підказок результат обгортають у `Prettify` ([mapped-types.md](mapped-types.md), §8).
+
+## 8. Корисні неофіційні утиліти
+
+Їх немає в стандартній бібліотеці, але вони трапляються в кожному великому проєкті:
+
+```ts
+type ValueOf<T> = T[keyof T];
+type Prettify<T> = { [K in keyof T]: T[K] } & {};
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+type DeepPartial<T> = T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T;
+type RequireKeys<T, K extends keyof T> = Prettify<Omit<T, K> & Required<Pick<T, K>>>;
+type U = { a?: number; b?: string; readonly c: boolean };
+type A = ValueOf<U>;
+type B = Mutable<U>;
+type C = RequireKeys<U, "a">;
+```
+
+```text
+A: string | number | boolean | undefined
+B: { a?: number | undefined; b?: string | undefined; c: boolean; }
+C: { b?: string | undefined; readonly c: boolean; a: number; }
+```
+
+## 9. Кілька способів зрозуміти
+
+| Модель | Що вона пояснює |
 |---|---|
-| `Partial<T>` | усі поля → необов'язкові (`?`) |
-| `Required<T>` | усі поля → обов'язкові (прибирає `?`) |
-| `Readonly<T>` | усі поля → readonly (лише compile-time!) |
-| `Pick<T, K>` | залишити лише перелічені поля `K` |
-| `Omit<T, K>` | прибрати перелічені поля `K` (не перевіряє, що вони існують!) |
-| `Record<K, V>` | об'єкт із ключами `K` і значеннями типу `V` |
-| `Exclude<T, U>` | прибрати з union `T` варіанти, що є в `U` |
-| `Extract<T, U>` | залишити з union `T` лише варіанти, що є в `U` |
-| `NonNullable<T>` | прибрати `null` і `undefined` з `T` |
-| `ReturnType<typeof fn>` | тип значення, яке повертає `fn` |
-| `Parameters<typeof fn>` | tuple типів параметрів `fn` |
-| `Awaited<T>` | «розгорнути» `Promise<T>` (рекурсивно) до типу значення |
+| **Функції над типами** | `Partial<User>` — виклик функції `Partial` з аргументом `User` |
+| **Три родини** | об'єкти (mapped: `Partial`, `Pick`…), union (conditional: `Exclude`…), функції (`infer`: `ReturnType`…) |
+| **Знай визначення — знай пастки** | `Omit` через `keyof` → не розподільний і не суворий |
+| **Похідні типи замість дублювання** | DTO, прев'ю, патчі виводяться з однієї моделі |
 
-## Підсумок
+### Ключовий приклад: CRUD-типи з однієї моделі
 
-- Utility types — вбудовані generic-и, що трансформують вже існуючий тип, а не описують структуру з нуля.
-- `Partial`/`Required`/`Readonly` змінюють «модальність» полів. `Partial` за замовчуванням пропускає явне `undefined` (виправляє `exactOptionalPropertyTypes`); `Readonly` — лише compile-time і не заважає передати об'єкт у мутуючу функцію.
-- `Pick`/`Omit` — вибірка/виключення конкретних полів; `Omit` мовчки приймає неіснуючі ключі.
-- `Record<K, V>` — типізований «словник»; для union-ключів змушує заповнити всі; `Record<string, T>` удає, що будь-який ключ існує (виправляє `noUncheckedIndexedAccess`).
-- `Exclude`/`Extract` — дзеркальна фільтрація всередині union.
-- `NonNullable` — прибирає `null`/`undefined` з типу.
-- `ReturnType`/`Parameters`/`Awaited` — «витягують» типи із сигнатури функції, автоматично синхронізуючись з її змінами.
-- Utility types часто комбінують (`Partial<Omit<T, "id">>`) для точного опису форми даних під сценарій без дублювання основного типу.
+Задача: модель `Post`; потрібні типи для створення, оновлення і відповіді API.
+
+```ts
+type Post = { id: string; title: string; body: string; tags: string[]; authorId: string; createdAt: Date };
+```
+
+**Спосіб 1 — описати кожен тип вручну** (дублювання, розходження при змінах).
+
+**Спосіб 2 — `Omit` і `Partial`:**
+
+```ts
+type Post = { id: string; title: string; body: string; tags: string[]; authorId: string; createdAt: Date };
+type CreatePost = Omit<Post, "id" | "createdAt">;
+type UpdatePost = Partial<CreatePost>;
+type UP = UpdatePost;
+```
+
+```text
+UP: { tags?: string[] | undefined; title?: string | undefined; body?: string | undefined; authorId?: string | undefined; }
+```
+
+**Спосіб 3 — `Pick` для «білого списку»** (безпечніше: нове поле в моделі не потрапить у DTO випадково):
+
+```ts
+type Post = { id: string; title: string; body: string; tags: string[]; authorId: string; createdAt: Date };
+type CreatePost = Pick<Post, "title" | "body" | "tags">;
+type CP = CreatePost;
+```
+
+```text
+CP: { tags: string[]; title: string; body: string; }
+```
+
+**Спосіб 4 — серіалізована відповідь API** (дати приходять рядками):
+
+```ts
+type Post = { id: string; title: string; createdAt: Date };
+type Serialized<T> = { [K in keyof T]: T[K] extends Date ? string : T[K] };
+type PostJson = Serialized<Post>;
+```
+
+```text
+PostJson: { id: string; title: string; createdAt: string; }
+```
+
+Вибір між 2 і 3 — питання безпеки: `Omit` («усе, крім») автоматично включає нові поля, `Pick` («лише це») — ні.
+
+## 10. Типові помилки
+
+| Помилка | Чому так | Як правильно |
+|---|---|---|
+| Друкарська помилка в `Omit<T, "pasword">` | `Omit` приймає будь-які ключі | `StrictOmit<T, K extends keyof T>` |
+| `Omit` на дискримінантному union | `keyof` union — лише спільні ключі | `DistributiveOmit` |
+| `Exclude<Obj, "key">` для властивостей | `Exclude` працює з членами union | `Omit` |
+| Чекати глибокої дії від `Partial`/`Readonly` | один рівень | рекурсивні версії |
+| `ReturnType<f>` | потрібен тип, а не значення | `ReturnType<typeof f>` |
+| `ReturnType` асинхронної функції як дані | це `Promise<...>` | `Awaited<ReturnType<...>>` |
+| `ReturnType` перевантаженої функції | бере останню сигнатуру | окремий тип |
+| `Record<string, T>` для відомих ключів | губить точні ключі | `Record<"a" \| "b", T>` або `satisfies` |
+
+## 11. Шпаргалка
+
+- Об'єкти: `Partial`, `Required`, `Readonly`, `Pick`, `Omit`, `Record`.
+- Union: `Exclude`, `Extract`, `NonNullable`.
+- Функції/класи: `ReturnType`, `Parameters`, `ConstructorParameters`, `InstanceType`, `ThisParameterType`, `OmitThisParameter`.
+- Async: `Awaited`.
+- Виведення: `NoInfer`.
+- Рядки: `Uppercase`, `Lowercase`, `Capitalize`, `Uncapitalize`.
+- Пастки: `Omit` не суворий і не розподільний; `Partial`/`Readonly` неглибокі.
+
+---
 
 ## Задачі для закріплення
 
-22 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в TypeScript Playground чи через tsc.
+### Рівень 1. Partial, Required, Readonly, Pick, Omit
 
-### Рівень 1. Основи
-
-**1.** `Partial<User>`.
+**1.** Який тип має `X`?
 
 ```ts
-type User = { id: number; name: string; email?: string };
-type R = Partial<User>;
+type U = { a: number; b?: string };
+type X = Partial<U>;
 ```
 
-**2.** `Required<User>`.
+**2.** Який тип має `X`?
 
 ```ts
-type User = { id: number; name: string; email?: string };
-type R = Required<User>;
+type U = { a: number; b?: string };
+type X = Required<U>;
 ```
 
-**3.** `Readonly<User>`.
+**3.** Що скаже компілятор?
 
 ```ts
-type User = { id: number; name: string; email?: string };
-type R = Readonly<User>;
+type U = { a: { n: number } };
+declare const u: Readonly<U>;
+u.a.n = 1;
+u.a = { n: 2 };
 ```
 
-**4.** `Pick<User, 'id' | 'name'>`.
+**4.** Який тип має `X`?
 
 ```ts
-type User = { id: number; name: string; email?: string };
-type R = Pick<User, 'id' | 'name'>;
+type U = { a: 1; b: 2; c: 3 };
+type X = Pick<U, "a" | "c">;
 ```
 
-**5.** `Omit<User, 'email'>`.
+**5.** Який тип має `X`?
 
 ```ts
-type User = { id: number; name: string; email?: string };
-type R = Omit<User, 'email'>;
+type U = { a: 1; b: 2; c: 3 };
+type X = Omit<U, "a" | "c">;
 ```
 
-**6.** `Record<'a' | 'b', number>`.
+**6.** Що скаже компілятор?
 
 ```ts
-type R = Record<'a' | 'b', number>;
+type U = { a: 1 };
+type X = Pick<U, "z">;
 ```
 
-### Рівень 2. Деталі й поведінка
-
-**7.** `Exclude<'a' | 'b' | 'c', 'a'>`.
+**7.** Що скаже компілятор?
 
 ```ts
-type R = Exclude<'a' | 'b' | 'c', 'a'>;
+type U = { a: 1 };
+type X = Omit<U, "z">;
 ```
 
-**8.** `Extract<string | number | boolean, string | boolean>`.
+**8.** Який тип має `X`?
 
 ```ts
-type R = Extract<string | number | boolean, string | boolean>;
+type U = { readonly a?: 1; b: 2 };
+type X = Pick<U, "a">;
 ```
 
-**9.** `NonNullable<string | null | undefined>`.
+**9.** Що скаже компілятор?
 
 ```ts
-type R = NonNullable<string | null | undefined>;
+type U = { a: number; b: string };
+const p: Partial<U> = { c: 1 };
 ```
 
-**10.** `ReturnType` та `Parameters`.
+**10.** Який тип має `X`?
 
 ```ts
-const f = (a: number, b: string) => a > 0;
-type R = ReturnType<typeof f>;
-type P = Parameters<typeof f>;
+type X = Readonly<string[]>;
 ```
 
-**11.** `Awaited<Promise<string[]>>`.
+### Рівень 2. Record, Exclude, Extract, NonNullable
+
+**11.** Який тип має `X`?
 
 ```ts
-type R = Awaited<Promise<string[]>>;
+type X = Record<"x" | "y", number>;
 ```
 
-**12.** Присвоєння до `Readonly`-поля.
+**12.** Що скаже компілятор?
 
 ```ts
-type User = { id: number; name: string; email?: string };
-const u: Readonly<User> = { id: 1, name: 'a' };
-u.name = 'b';
+const r: Record<"a" | "b", number> = { a: 1 };
 ```
 
-### Рівень 3. Нюанси та пастки
-
-**13.** `Partial` для оновлення.
+**13.** Який тип має `X`?
 
 ```ts
-type User = { id: number; name: string; email?: string };
-function update(u: User, p: Partial<User>): User { return { ...u, ...p }; }
-update({ id: 1, name: 'a' }, { name: 'b' });
+type X = Partial<Record<"a" | "b", number>>;
 ```
 
-**14.** `Pick` неіснуючого ключа.
+**14.** Який тип має `X`?
 
 ```ts
-type User = { id: number; name: string; email?: string };
-type R = Pick<User, 'age'>;
+type X = Exclude<string | number | null, null>;
 ```
 
-**15.** `Omit` та `Pick` разом: створення DTO.
+**15.** Який тип має `X`?
 
 ```ts
-type User = { id: number; name: string; email?: string };
-type Create = Omit<User, 'id'>;
-type CreateName = Pick<Create, 'name'>;
+type X = Extract<"a" | "b" | 1, number>;
 ```
 
-**16.** `Uppercase<'abc'>` та `Capitalize`.
+**16.** Який тип має `X`?
 
 ```ts
-type A = Uppercase<'abc'>;
-type B = Capitalize<'abc'>;
+type X = Exclude<"a" | "b", "c">;
 ```
 
-**17.** `Record` зі словником.
+**17.** Який тип має `X`?
 
 ```ts
-type Dict = Record<string, number>;
-type V = Dict['x'];
+type X = NonNullable<"a" | null | undefined | 0>;
 ```
 
-**18.** `ConstructorParameters` та `InstanceType`.
+**18.** Який тип має `X`?
 
 ```ts
-class A { constructor(public a: number, public b: string) {} }
-type P = ConstructorParameters<typeof A>;
+type U = { a: 1; b: 2 };
+type X = Exclude<U, "a">;
 ```
 
-### Рівень 4. Практика
-
-**19.** Власний `Mutable<T>`.
+**19.** Який тип має `X`?
 
 ```ts
-type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-type R = Mutable<Readonly<{ a: number }>>;
+type S = { k: "a"; v: 1 } | { k: "b"; v: 2 } | { k: "c"; v: 3 };
+type X = Exclude<S, { k: "a" | "b" }>;
 ```
 
-**20.** Власний `DeepPartial<T>`.
+**20.** Який тип має `X`?
 
 ```ts
-type DP<T> = { [K in keyof T]?: T[K] extends object ? DP<T[K]> : T[K] };
-type R = DP<{ a: { b: number } }>;
+type X = Extract<(() => void) | string | ((n: number) => number), Function>;
 ```
 
-**21.** Чим `Omit` відрізняється від `Exclude`?
+### Рівень 3. Функції, класи, Awaited
 
-**22.** Чи змінюють utility-типи значення під час виконання?
+**21.** Який тип має `X`?
+
+```ts
+function f() {
+  return [1, "a"] as const;
+}
+type X = ReturnType<typeof f>;
+```
+
+**22.** Який тип має `X`?
+
+```ts
+type X = Parameters<(a: string, b?: number) => void>[1];
+```
+
+**23.** Що скаже компілятор і який тип матиме `X`?
+
+```ts
+type X = Parameters<string>;
+```
+
+**24.** Що скаже компілятор?
+
+```ts
+type X = ReturnType<string>;
+```
+
+**25.** Який тип має `X`?
+
+```ts
+class A {
+  constructor(a: Date, ...rest: string[]) {}
+}
+type X = ConstructorParameters<typeof A>;
+```
+
+**26.** Який тип має `X`?
+
+```ts
+class A {
+  v = 1;
+}
+type X = InstanceType<typeof A>["v"];
+```
+
+**27.** Який тип має `X`?
+
+```ts
+async function f() {
+  return 5;
+}
+type X = [ReturnType<typeof f>, Awaited<ReturnType<typeof f>>];
+```
+
+**28.** Який тип має `X`?
+
+```ts
+type X = Awaited<Promise<string> | number>;
+```
+
+**29.** Який тип має `X`?
+
+```ts
+function f(this: Window, n: number): void {}
+type X = OmitThisParameter<typeof f>;
+```
+
+**30.** Який тип має `X`?
+
+```ts
+declare function f(x: string): string;
+declare function f(x: number): number;
+type X = Parameters<typeof f>;
+```
+
+### Рівень 4. Комбінації та пастки
+
+**31.** Який тип має `X`?
+
+```ts
+type S = { k: "a"; x: 1; id: 0 } | { k: "b"; y: 2; id: 0 };
+type X = Omit<S, "id">;
+```
+
+**32.** Який тип має `X`?
+
+```ts
+type S = { k: "a"; x: 1; id: 0 } | { k: "b"; y: 2; id: 0 };
+type DO<T, K extends PropertyKey> = T extends unknown ? { [P in keyof T as P extends K ? never : P]: T[P] } : never;
+type X = DO<S, "id">;
+```
+
+**33.** Який тип має `X`?
+
+```ts
+type U = { a: number; b: string; c: boolean };
+type X = Omit<U, "a"> & Partial<Pick<U, "a">>;
+const v: X = { b: "", c: true };
+const w = v.a;
+```
+
+**34.** Який тип має `X`?
+
+```ts
+type U = { id: number; tags: string[] };
+type X = Readonly<Pick<U, "tags">>["tags"];
+```
+
+**35.** Який тип має `X`?
+
+```ts
+type U = { a: 1; b: 2 };
+type X = keyof Omit<U, "a">;
+```
+
+**36.** Який тип має `X`?
+
+```ts
+type U = { a: 1; b: 2 };
+type X = Record<keyof U, boolean>;
+```
+
+**37.** Який тип має `X`?
+
+```ts
+type X = ReturnType<typeof setTimeout> extends number ? "number" : "other";
+```
+
+**38.** Що виведе програма?
+
+```ts
+type U = { id: number; name: string };
+function patch(u: U, p: Partial<U>): U {
+  return { ...u, ...p };
+}
+console.log(patch({ id: 1, name: "A" }, { name: "B" }));
+```
+
+**39.** Який тип має `X`?
+
+```ts
+type Fn = (a: number, b: string) => boolean;
+type X = (...args: Parameters<Fn>) => Promise<ReturnType<Fn>>;
+```
+
+**40.** Чому `Omit<User, "pasword">` (з друкарською помилкою) не дає помилки?
+
+### Рівень 5. Практика
+
+**41.** Напишіть `MyPick<T, K>` без вбудованих утиліт.
+
+**42.** Напишіть `MyOmit<T, K>` без `Omit` і `Pick`.
+
+**43.** Напишіть `MyReadonly2<T, K>` — `readonly` лише для ключів `K` (за замовчуванням — для всіх).
+
+**44.** Напишіть `AsyncReturn<F>` — тип результату асинхронної функції після `await`.
+
+**45.** Опишіть тип `CreateDto<T>`, що прибирає з моделі поля `id`, `createdAt`, `updatedAt` (якщо вони є).
+
+**46.** Напишіть `Mutable<T>` — прибрати `readonly` з усіх полів (неглибоко).
+
+**47.** Як визначений `NonNullable<T>` у сучасних версіях TS і чому це працює?
+
+**48.** Чим `Pick` як «білий список» безпечніший за `Omit` як «чорний список» для DTO?
+
+**49.** Чому `Omit` на дискримінантному union втрачає поля варіантів?
+
+**50.** Чим `Exclude` відрізняється від `Omit`?
 
 ### Відповіді
 
-1. `{ id?: number | undefined; name?: string | undefined; email?: string | undefined; }`
-2. `{ id: number; name: string; email: string; }`
-3. `{ readonly id: number; readonly name: string; readonly email?: string | undefined; }`
-4. `{ id: number; name: string; }`
-5. `{ id: number; name: string; }`
-6. `{ a: number; b: number; }`
-7. `"b" | "c"`
-8. `string | boolean`
-9. `string`
-10. `[a: number, b: string]`
-11. `string[]`
-12. Помилка: `TS2540: Cannot assign to 'name' because it is a read-only property.`
-13. Компілюється без помилок
-14. Помилка: `TS2344: Type '"age"' does not satisfy the constraint 'keyof User'.`
-15. `{ name: string; }`
-16. `"Abc"`
-17. `number`
-18. `[a: number, b: string]`
-19. `{ a: number; }`
-20. `{ a?: DP<{ b: number; }> | undefined; }`
-21. `Omit<T, K>` прибирає ключі з об'єктного типу; `Exclude<U, E>` прибирає члени з union
-22. Ні, вони існують лише на рівні типів і зникають після компіляції
+1. `{ a?: number | undefined; b?: string | undefined; }`
+2. `{ a: number; b: string; }`
+3. Рядок 4: `TS2540: Cannot assign to 'a' because it is a read-only property.`
+4. `{ a: 1; c: 3; }`
+5. `{ b: 2; }`
+6. Помилка `TS2344: Type '"z"' does not satisfy the constraint '"a"'.`
+7. Компілюється без помилок
+8. `{ readonly a?: 1 | undefined; }`
+9. Помилка `TS2353: Object literal may only specify known properties, and 'c' does not exist in type 'Partial<U>'.`
+10. `readonly string[]`
+11. `{ x: number; y: number; }`
+12. Помилка `TS2741: Property 'b' is missing in type '{ a: number; }' but required in type 'Record<"a" | "b", number>'.`
+13. `{ a?: number | undefined; b?: number | undefined; }`
+14. `string | number`
+15. `1`
+16. `"a" | "b"`
+17. `0 | "a"`
+18. `{ a: 1; b: 2; }`
+19. `{ k: "c"; v: 3; }`
+20. `(() => void) | ((n: number) => number)`
+21. `readonly [1, "a"]`
+22. `number | undefined`
+23. Помилка `TS2344: Type 'string' does not satisfy the constraint '(...args: any) => any'.`; X: `never`
+24. Помилка `TS2344: Type 'string' does not satisfy the constraint '(...args: any) => any'.`
+25. `[a: Date, ...rest: string[]]`
+26. `number`
+27. `[Promise<number>, number]`
+28. `string | number`
+29. `(n: number) => void`
+30. `[x: number]`
+31. `{ k: "a" | "b"; }`
+32. `{ k: "a"; x: 1; } | { k: "b"; y: 2; }`
+33. `number | undefined`
+34. `string[]`
+35. `"b"`
+36. `{ a: boolean; b: boolean; }`
+37. `"number"`
+38. `{ id: 1, name: 'B' }`
+39. `(a: number, b: string) => Promise<ReturnType<Fn>>`
+40. Другий параметр `Omit` обмежений `keyof any`, а не `keyof T`, тож приймає будь-який рядок; неіснуючий ключ просто нічого не видаляє
+41. Один із розв’язків:
+
+    ```ts
+    type MyPick<T, K extends keyof T> = { [P in K]: T[P] };
+    ```
+42. Один із розв’язків:
+
+    ```ts
+    type MyOmit<T, K extends keyof T> = { [P in keyof T as P extends K ? never : P]: T[P] };
+    ```
+43. Один із розв’язків:
+
+    ```ts
+    type MyReadonly2<T, K extends keyof T = keyof T> = Omit<T, K> & { readonly [P in K]: T[P] };
+    ```
+44. Один із розв’язків:
+
+    ```ts
+    type AsyncReturn<F extends (...args: any[]) => any> = Awaited<ReturnType<F>>;
+    ```
+45. Один із розв’язків:
+
+    ```ts
+    type CreateDto<T> = Omit<T, "id" | "createdAt" | "updatedAt">;
+    ```
+46. Один із розв’язків:
+
+    ```ts
+    type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+    ```
+47. Як `T & {}`: тип `{}` означає «все, крім `null` і `undefined`», тож перетин з ним відкидає саме ці два типи
+48. Нове поле, додане до моделі, не потрапить у тип через `Pick` автоматично, а через `Omit` — потрапить (зокрема, чутливі поля на кшталт пароля)
+49. Він визначений через `keyof T`, а `keyof` union дає лише спільні ключі; тож у результаті лишаються тільки спільні властивості
+50. `Exclude` фільтрує члени union (`Exclude<"a" | "b", "a">`); `Omit` видаляє властивості з об’єктного типу
