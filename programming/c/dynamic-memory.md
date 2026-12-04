@@ -535,7 +535,7 @@ int main(void) {
 
 ```c
 T *p = malloc(n * sizeof *p);
-if (!p) { /* помилка */ }
+if (!p) return -1;
 T *z = calloc(n, sizeof *z);
 T *tmp = realloc(p, new_n * sizeof *p);
 if (tmp) p = tmp;

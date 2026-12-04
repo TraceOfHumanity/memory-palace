@@ -539,7 +539,7 @@ int main(void) {
 ```text
 ⚠ рядок 15: format specifies type 'int' but the argument has type 'char *' [-Wformat]
 ▶ [log] x=5
-▶ [log] 10372404
+▶ [log] 2704692
 ```
 
 `vprintf`, `vfprintf`, `vsnprintf` — версії `printf`, що приймають `va_list`; через них пишуть власні обгортки.

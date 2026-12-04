@@ -1175,7 +1175,7 @@ nm p.o
    `_api` — глобальна функція (T), `_helper` — використовується, але не визначена (U), `_counter` — глобальні дані, `_secret` — `static`, тому мала літера `t` (локальний символ).
 7. Так Mach-O ABI позначає імена з C: компілятор додає префікс `_` до кожного зовнішнього символу. На Linux (ELF) префікса немає. Це деталь платформи, у коді писати підкреслення не треба.
 8. Тричі — по разу в кожній одиниці трансляції. Кожен `.c` компілюється окремо, і препроцесор щоразу вставляє заголовок заново. Тому в заголовку мають бути лише оголошення: визначення опинилось би в трьох `.o`.
-9. 
+9. Вивід команд:
 
    ```text
    $ clang -c lib.c
@@ -1185,7 +1185,7 @@ nm p.o
    5
    ```
 
-10. 
+10. Вивід команд:
 
    ```text
    Undefined symbols for architecture arm64:
@@ -1197,12 +1197,12 @@ nm p.o
    ```
 
 11. а) препроцесор; б) компіляція (синтаксис); в) компонування — немає визначення; г) компонування — два визначення.
-12. 
+12. Вивід команд:
 
    ```text
    duplicate symbol '_value' in:
-       a.o
        b.o
+       a.o
    ld: 1 duplicate symbols
    clang: error: linker command failed with exit code 1 (use -v to see invocation)
    ↩ код виходу: 1
@@ -1231,21 +1231,21 @@ nm p.o
 
    ```text
    duplicate symbol '_square' in:
-       a.o
        b.o
+       a.o
    ld: 1 duplicate symbols
    clang: error: linker command failed with exit code 1 (use -v to see invocation)
    ↩ код виходу: 1
    ```
    Визначення в заголовку потрапило в обидві одиниці трансляції.
-16. 
+16. Вивід команд:
 
    ```text
    main.c:1:10: fatal error: 'missing.h' file not found
    ↩ код виходу: 1
    ```
 
-17. 
+17. Вивід команд:
 
    ```text
    $ clang -I include main.c -o app
@@ -1274,7 +1274,7 @@ nm p.o
 23. Попередження в рядку 2: `unused variable 'unused' [-Wunused-variable]`; попередження в рядку 1: `unused parameter 'b' [-Wunused-parameter]`
 24. Попередження в рядку 4: `declaration shadows a variable in the global scope [-Wshadow]`
 25. Попередження в рядку 2: `implicit conversion loses floating-point precision: 'double' to 'float' [-Wimplicit-float-conversion]`; попередження в рядку 3: `implicit conversion loses integer precision: 'long' to 'short' [-Wimplicit-int-conversion]`; попередження в рядку 4: `implicit conversion turns floating-point number into integer: 'float' to 'int' [-Wfloat-conversion]`
-26. 
+26. Вивід команд:
 
    ```text
    w.c:2:9: error: unused variable 'x' [-Werror,-Wunused-variable]

@@ -1611,7 +1611,7 @@ int main(void) {
 31. `NES 4`
 32. Попередження в рядку 4: `enumeration value 'WARN' not handled in switch [-Wswitch]`
 33. `7 0 4`. C дозволяє записати в `enum` будь-яке ціле: перелічення не є окремим строгим типом, а `sizeof` такий самий, як у `int`.
-34. 
+34. Вивід команд:
 
    ```text
    user.c:4:17: error: invalid application of 'sizeof' to an incomplete type 'Counter' (aka 'struct Counter')
