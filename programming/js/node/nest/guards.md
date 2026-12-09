@@ -2,7 +2,7 @@
 
 **Guard** — клас, який вирішує одне питання: **чи буде цей запит оброблено цим обробником**. Він отримує контекст виконання (який контролер, який метод, які в них метадані, який запит) і повертає `true` або `false`. На guards будують авторизацію: ролі, права, власність ресурсу, feature-флаги, перевірку API-ключів. Головна відмінність від middleware: guard **знає, що буде виконано далі**, і тому може читати декоратори обробника на кшталт `@Roles("admin")`.
 
-Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [middleware.md](middleware.md), [interceptors.md](interceptors.md), [exception-filters.md](exception-filters.md), [request-lifecycle.md](request-lifecycle.md), [custom-decorators-and-execution-context.md](custom-decorators-and-execution-context.md), [authentication-and-authorization.md](authentication-and-authorization.md).
+Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [middleware.md](middleware.md), [interceptors.md](interceptors.md), [exception-filters.md](exception-filters.md), [request-lifecycle.md](request-lifecycle.md), [custom-decorators-and-execution-context.md](custom-decorators-and-execution-context.md), [authentication.md](authentication.md), [authorization.md](authorization.md).
 
 Під прикладами стоїть блок результатів: `▶` — вивід у консоль, `GET /path` і `→ 200 …` — запит і відповідь (з окремими заголовками, якщо вони важливі), `💥` — виняток, `✗ рядок N, TSxxxx` — помилка компіляції TypeScript.
 
@@ -699,7 +699,7 @@ Authorization: Bearer t-ann
 - `RolesGuard` перевіряє `!!user`: якщо колись хтось зареєструє його раніше за `AuthGuard` або позначить маршрут `@Public()` разом з `@Roles()`, guard відмовить, а не впаде з `TypeError`;
 - обидва guards зареєстровані через `APP_GUARD` в одному масиві — порядок у масиві і є порядком виконання.
 
-Справжня перевірка JWT, Passport і політики доступу — у [authentication-and-authorization.md](authentication-and-authorization.md).
+Справжня перевірка JWT, Passport і політики доступу — у [authentication.md](authentication.md) (JWT, Passport) і [authorization.md](authorization.md) (ролі, політики).
 
 ## 7. Асинхронні guards і `Observable`
 
