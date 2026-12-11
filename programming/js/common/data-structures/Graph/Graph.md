@@ -1,795 +1,1457 @@
-# Graph — граф: вершини та зв'язки між ними
+# Граф
 
-> Граф — найзагальніша структура. Список, дерево — це частинні випадки графа. Соціальна мережа, карта доріг, інтернет, залежності пакетів, маршрутизація, рекомендації — усе це графи. Розуміння графа розширює мислення: ти вчишся бачити **зв'язки**, а не лише послідовності.
+**Граф** — множина **вершин** і **ребер**, що їх з'єднують. Це найзагальніша зі структур зв'язків: список — граф-ланцюжок, дерево — зв'язний граф без циклів, а соціальна мережа, карта доріг, залежності пакетів у `node_modules`, посилання між вебсторінками, граф модулів у бандлері, стани скінченного автомата, переходи між екранами — довільні графи. Структура даних «граф» відповідає на два питання: як **зберігати** вершини й ребра і як **обходити** їх. Алгоритми на графах (найкоротші шляхи, остовні дерева, компоненти сильної зв'язності) мають окремі нотатки в [graphs/](../../../../computer-science/algorithms/graphs/bfs.md); тут — представлення, базові операції, обходи і типові прийоми, на яких ці алгоритми будуються.
 
-## 1. Основні терміни
+Пов'язані нотатки: [bfs.md](../../../../computer-science/algorithms/graphs/bfs.md), [dfs.md](../../../../computer-science/algorithms/graphs/dfs.md), [dijkstra.md](../../../../computer-science/algorithms/graphs/dijkstra.md), [topological-sort.md](../../../../computer-science/algorithms/graphs/topological-sort.md), [union-find.md](../../../../computer-science/algorithms/graphs/union-find.md), [kruskal.md](../../../../computer-science/algorithms/graphs/kruskal.md), [tarjan-scc.md](../../../../computer-science/algorithms/graphs/tarjan-scc.md), [BinaryTree.md](../BinaryTree/BinaryTree.md), [Map.md](../Map/Map.md), [Set.md](../Set/Set.md), [Queue.md](../Queue/Queue.md), [Stack.md](../Stack/Stack.md), [Heap.md](../Heap/Heap.md).
 
-- **Вершина (vertex, node)** — об'єкт (людина, місто, сторінка);
-- **Ребро (edge)** — зв'язок між двома вершинами;
-- **Неорієнтований граф** — ребро працює в обидва боки (дружба): `A — B`;
-- **Орієнтований граф (digraph)** — ребро має напрямок (підписка, посилання): `A → B`;
-- **Зважений граф** — на ребрі є число (відстань, ціна, час);
-- **Степінь вершини** — кількість ребер, що до неї підходять;
-- **Шлях** — послідовність вершин, з'єднаних ребрами; **цикл** — шлях, що повертається в початок;
-- **Зв'язний граф** — із будь-якої вершини можна дійти до будь-якої.
+## 1. Термінологія
 
-```
-неорієнтований:      A ─── B           орієнтований зважений:   A ──4──▶ B
-                     │     │                                    │      ▲
-                     C ─── D                                    1      2
-                                                                ▼      │
-                                                                C ─────┘
-```
+| Термін | Значення |
+|---|---|
+| неорієнтований граф | ребро `{u, v}` працює в обидва боки (дружба) |
+| орієнтований (digraph) | дуга `u → v` має напрямок (підписка, залежність) |
+| зважений | ребро має вагу: відстань, ціну, час |
+| степінь вершини | кількість інцидентних ребер; в орграфі — вхідний і вихідний степені |
+| шлях | послідовність вершин, сусідні з'єднані ребрами; простий — без повторів вершин |
+| цикл | шлях, що повертається в початок |
+| зв'язний | між будь-якими двома вершинами є шлях; компонента зв'язності — максимальна зв'язна частина |
+| сильно зв'язний (орграф) | з кожної вершини є орієнтований шлях у кожну |
+| DAG | орієнтований ациклічний граф — залежності, розклади, версії |
+| дерево | зв'язний граф без циклів, рівно `V − 1` ребер |
+| щільний / розріджений | `E` близько до `V²` / `E` близько до `V` |
+| петля, кратні ребра | ребро `v → v`; кілька ребер між тією самою парою (мультиграф) |
+| двочастковий | вершини діляться на дві частини, ребра лише між частинами |
 
-> **Дерево — це зв'язний граф без циклів.** Список — дерево, в якому у кожної вершини не більше одного нащадка.
+`V` — кількість вершин, `E` — ребер. У простому неорієнтованому графі `E ≤ V(V − 1) / 2`, а сума степенів дорівнює `2E` (кожне ребро рахується двічі) — **лема про рукостискання**.
 
-## 2. Як зберігати граф
+## 2. Представлення
 
-| Представлення | Ідея | Пам'ять | Є ребро A–B? | Сусіди A |
+| Представлення | Пам'ять | Чи є ребро u–v | Сусіди v | Коли |
 |---|---|---|---|---|
-| **Список суміжності** | для кожної вершини — перелік сусідів | O(V + E) | O(степінь) | **O(степінь)** |
-| **Матриця суміжності** | таблиця V×V: `m[a][b] = 1`, якщо ребро є | O(V²) | **O(1)** | O(V) |
-| **Список ребер** | масив пар `(a, b)` | O(E) | O(E) | O(E) |
+| список суміжності `Map<v, Set/Map>` | O(V + E) | O(1) з `Set` | O(deg v) | майже завжди: реальні графи розріджені |
+| матриця суміжності `V × V` | O(V²) | O(1) | O(V) | щільні графи, малі V, Флойд-Воршелл |
+| список ребер `[u, v, w][]` | O(E) | O(E) | O(E) | Крускал, Беллман-Форд, серіалізація |
+| CSR (стиснені рядки: `offsets` + `targets` у typed arrays) | O(V + E) | O(log deg) | O(deg v) | великі статичні графи, продуктивність |
 
-V — вершини, E — ребра. Для **розріджених** графів (ребер багато менше, ніж V²) — список суміжності: це майже завжди вибір за замовчуванням. Матриця — для **щільних** графів і коли треба перевіряти ребро за O(1).
+```js
+const edges = [["a", "b"], ["a", "c"], ["b", "c"], ["c", "d"]];
+const list = new Map();
+for (const [u, v] of edges) {
+  if (!list.has(u)) list.set(u, new Set());
+  if (!list.has(v)) list.set(v, new Set());
+  list.get(u).add(v);
+  list.get(v).add(u);
+}
+const names = [...list.keys()];
+const index = new Map(names.map((n, i) => [n, i]));
+const matrix = names.map(() => new Array(names.length).fill(0));
+for (const [u, v] of edges) matrix[index.get(u)][index.get(v)] = matrix[index.get(v)][index.get(u)] = 1;
+console.log(Object.fromEntries([...list].map(([k, s]) => [k, [...s]])));
+console.log(matrix.map((row) => row.join("")).join(" "), [...list.values()].reduce((s, n) => s + n.size, 0) / 2);
+```
 
-## 3. Твоя реалізація (`algorithms/src/algorithms/TS/graph.ts`)
+```text
+▶ { a: [ 'b', 'c' ], b: [ 'a', 'c' ], c: [ 'a', 'b', 'd' ], d: [ 'c' ] }
+▶ 0110 1010 1101 0010 4
+```
 
-```ts
+Ключами `Map` можуть бути будь-які значення — рядки, числа, об'єкти; для об'єктів важливо, що ключ порівнюється за посиланням ([Map.md](../Map/Map.md)). Якщо вершини — числа `0..V−1`, замість `Map` швидше використовувати масив масивів.
+
+## 3. Клас Graph
+
+```js
 class Graph {
-  adjacencyList: { [key: string]: string[] };
+  #adj = new Map();
+  #edgeCount = 0;
 
-  constructor() {
-    this.adjacencyList = {};
+  constructor({ directed = false } = {}) {
+    this.directed = directed;
   }
 
-  addVertex(vertex: string) {
-    if (!this.adjacencyList[vertex]) {
-      this.adjacencyList[vertex] = [];
-      return true;
-    }
-    return false;
-  }
-
-  addEdge(vertex1: string, vertex2: string) {
-    if (this.adjacencyList[vertex1] && this.adjacencyList[vertex2]) {
-      this.adjacencyList[vertex1].push(vertex2);
-      this.adjacencyList[vertex2].push(vertex1);
-      return true;
-    }
-    return false;
-  }
-
-  removeEdge(vertex1: string, vertex2: string) {
-    if (this.adjacencyList[vertex1] && this.adjacencyList[vertex2]) {
-      this.adjacencyList[vertex1] = this.adjacencyList[vertex1].filter(v => v !== vertex2);
-      this.adjacencyList[vertex2] = this.adjacencyList[vertex2].filter(v => v !== vertex1);
-      return true;
-    }
-    return false;
-  }
-
-  removeVertex(vertex: string) {
-    if (!this.adjacencyList[vertex]) return undefined;
-    while (this.adjacencyList[vertex].length) {
-      let temp = this.adjacencyList[vertex].pop();
-      if (temp) {
-        this.removeEdge(vertex, temp);
-      }
-    }
-    delete this.adjacencyList[vertex];
+  addVertex(v) {
+    if (!this.#adj.has(v)) this.#adj.set(v, new Map());
     return this;
   }
-}
-```
 
-### Що добре
-- правильне й найпоширеніше представлення — **список суміжності** (`{ вершина: [сусіди] }`);
-- неорієнтований граф: `addEdge` додає зв'язок в **обидва боки**;
-- `removeVertex` спершу прибирає всі ребра, а потім саму вершину — не лишає «висячих» посилань.
+  addEdge(u, v, weight = 1) {
+    this.addVertex(u).addVertex(v);
+    if (!this.#adj.get(u).has(v)) this.#edgeCount++;
+    this.#adj.get(u).set(v, weight);
+    if (!this.directed) this.#adj.get(v).set(u, weight);
+    return this;
+  }
 
-### Що виправити (підтверджено запуском)
-
-1. **Дублікати ребер:** `addEdge("A","B")` двічі дає `{"A":["B","B"],"B":["A","A"]}`. Масив не заважає повторам. **Set** розв'язує це «безкоштовно».
-2. **Самопетлі:** `addEdge("A","A")` додає `"A"` двічі в список самої `A` (`["B","B","A","A"]`). Потрібно або заборонити, або свідомо підтримати.
-3. **Об'єкт як словник:** `adjacencyList: {[key: string]: string[]}` — це `Object` з прототипом: вершина з іменем `"constructor"` чи `"__proto__"` поводиться дивно. Правильніше — `Map`.
-4. **`filter` у `removeEdge`** створює нові масиви й проходить по всьому списку (O(степінь)); зі `Set` це `delete` за O(1).
-5. **`removeVertex` через `pop()` + `removeEdge`** робить зайву роботу: у `removeEdge` знову фільтруються обидва списки. З `Set` достатньо пройтись по сусідах і видалити вершину з їхніх множин.
-6. Немає `hasEdge`, `neighbors`, `degree`, обходів.
-7. **Лише неорієнтований та незважений** граф. Для реальних задач потрібні напрямки й ваги (див. нижче).
-
-## 4. Виправлена реалізація (варіант 1: неорієнтований, `Map<string, Set<string>>`)
-
-```ts
-class Graph {
-  private adj = new Map<string, Set<string>>();
-
-  addVertex(v: string): boolean {
-    if (this.adj.has(v)) return false;
-    this.adj.set(v, new Set());
+  removeEdge(u, v) {
+    if (!this.#adj.get(u)?.delete(v)) return false;
+    if (!this.directed) this.#adj.get(v).delete(u);
+    this.#edgeCount--;
     return true;
   }
 
-  // Set не дає дублікатів ребер; самопетлі забороняємо
-  addEdge(a: string, b: string): boolean {
-    if (a === b || !this.adj.has(a) || !this.adj.has(b)) return false;
-    this.adj.get(a)!.add(b);
-    this.adj.get(b)!.add(a);
+  removeVertex(v) {
+    if (!this.#adj.has(v)) return false;
+    for (const u of [...this.#adj.keys()]) if (u !== v && this.#adj.get(u).has(v)) this.removeEdge(u, v);
+    if (this.directed) this.#edgeCount -= this.#adj.get(v).size;
+    else if (this.#adj.get(v).has(v)) this.#edgeCount--;
+    this.#adj.delete(v);
     return true;
   }
 
-  removeEdge(a: string, b: string): boolean {
-    if (!this.adj.has(a) || !this.adj.has(b)) return false;
-    return this.adj.get(a)!.delete(b) && this.adj.get(b)!.delete(a);
+  hasVertex(v) {
+    return this.#adj.has(v);
   }
 
-  removeVertex(v: string): boolean {
-    const neighbors = this.adj.get(v);
-    if (!neighbors) return false;
-    for (const n of neighbors) this.adj.get(n)!.delete(v); // прибрати ребра, що ведуть до v
-    return this.adj.delete(v);
+  hasEdge(u, v) {
+    return this.#adj.get(u)?.has(v) ?? false;
   }
 
-  hasEdge(a: string, b: string): boolean {
-    return this.adj.get(a)?.has(b) ?? false;
-  }
-  neighbors(v: string): string[] {
-    return [...(this.adj.get(v) ?? [])];
-  }
-  get vertices(): string[] {
-    return [...this.adj.keys()];
-  }
-  degree(v: string): number {
-    return this.adj.get(v)?.size ?? 0;
+  weight(u, v) {
+    return this.#adj.get(u)?.get(v);
   }
 
-  // обхід вшир
-  bfs(start: string): string[] {
-    if (!this.adj.has(start)) return [];
-    const seen = new Set([start]);
-    const queue = [start];
-    const out: string[] = [];
-    for (let i = 0; i < queue.length; i++) {
-      const v = queue[i];
-      out.push(v);
-      for (const n of this.adj.get(v)!) {
-        if (!seen.has(n)) {
-          seen.add(n);
-          queue.push(n);
+  neighbors(v) {
+    return [...(this.#adj.get(v)?.keys() ?? [])];
+  }
+
+  degree(v) {
+    return this.#adj.get(v)?.size ?? 0;
+  }
+
+  inDegree(v) {
+    let d = 0;
+    for (const m of this.#adj.values()) if (m.has(v)) d++;
+    return d;
+  }
+
+  get vertices() {
+    return [...this.#adj.keys()];
+  }
+
+  get order() {
+    return this.#adj.size;
+  }
+
+  get size() {
+    return this.#edgeCount;
+  }
+
+  *edges() {
+    const seen = new Set();
+    for (const [u, m] of this.#adj) {
+      for (const [v, w] of m) {
+        if (!this.directed) {
+          if (seen.has(v)) continue;
         }
+        yield [u, v, w];
       }
+      seen.add(u);
     }
-    return out;
   }
 
-  // обхід вглиб (ітеративно, зі стеком)
-  dfs(start: string): string[] {
-    if (!this.adj.has(start)) return [];
-    const seen = new Set<string>();
-    const stack = [start];
-    const out: string[] = [];
-    while (stack.length) {
-      const v = stack.pop()!;
-      if (seen.has(v)) continue;
-      seen.add(v);
-      out.push(v);
-      for (const n of [...this.adj.get(v)!].reverse()) if (!seen.has(n)) stack.push(n);
+  reverse() {
+    const r = new Graph({ directed: true });
+    for (const v of this.#adj.keys()) r.addVertex(v);
+    for (const [u, v, w] of this.edges()) r.addEdge(v, u, w);
+    return r;
+  }
+}
+const graph = (edges, options) => {
+  const g = new Graph(options);
+  for (const [u, v, w] of edges) g.addEdge(u, v, w);
+  return g;
+};
+```
+
+```js
+const g = graph([["a", "b"], ["a", "c"], ["b", "c"], ["c", "d"]]);
+console.log(g.order, g.size, g.neighbors("c"), g.degree("c"), g.hasEdge("d", "c"), [...g.edges()].map(([u, v]) => u + v));
+const d = graph([["a", "b"], ["b", "c"], ["c", "a"], ["c", "d"]], { directed: true });
+console.log(d.neighbors("c"), d.inDegree("a"), d.hasEdge("b", "a"), d.reverse().neighbors("a"), d.size);
+```
+
+```text
+▶ 4 4 [ 'a', 'b', 'd' ] 3 true [ 'ab', 'ac', 'bc', 'cd' ]
+▶ [ 'a', 'd' ] 1 false [ 'c' ] 4
+```
+
+Для неорієнтованого графа ребро зберігається двічі (у списках обох кінців), але рахується як одне. `edges()` для неорієнтованого графа віддає кожне ребро один раз.
+
+## 4. Обходи
+
+**BFS** (у ширину) відвідує вершини хвилями за відстанню від старту і використовує **чергу**. У незваженому графі BFS знаходить **найкоротші шляхи** за кількістю ребер. **DFS** (у глибину) йде якнайглибше, потім повертається, і використовує **стек** (явний або стек викликів). DFS — основа пошуку циклів, топологічного сортування, компонент, мостів і точок зчленування. Обидва — O(V + E). На відміну від дерева, у графі є цикли, тому обов'язкова множина **відвіданих** вершин.
+
+```js
+const bfs = (g, start) => {
+  const dist = new Map([[start, 0]]);
+  const parent = new Map([[start, null]]);
+  const queue = [start];
+  for (let h = 0; h < queue.length; h++) {
+    const u = queue[h];
+    for (const v of g.neighbors(u)) {
+      if (dist.has(v)) continue;
+      dist.set(v, dist.get(u) + 1);
+      parent.set(v, u);
+      queue.push(v);
     }
-    return out;
   }
+  return { order: queue, dist, parent };
+};
+const pathTo = (parent, target) => {
+  if (!parent.has(target)) return null;
+  const path = [];
+  for (let v = target; v !== null; v = parent.get(v)) path.push(v);
+  return path.reverse();
+};
+const dfs = (g, start) => {
+  const order = [];
+  const seen = new Set();
+  const stack = [start];
+  while (stack.length) {
+    const u = stack.pop();
+    if (seen.has(u)) continue;
+    seen.add(u);
+    order.push(u);
+    const ns = g.neighbors(u);
+    for (let i = ns.length - 1; i >= 0; i--) if (!seen.has(ns[i])) stack.push(ns[i]);
+  }
+  return order;
+};
+```
+
+```js
+const g = graph([[1, 2], [1, 3], [2, 4], [3, 4], [4, 5], [6, 7]]);
+const { order, dist, parent } = bfs(g, 1);
+console.log(order, Object.fromEntries(dist), pathTo(parent, 5), pathTo(parent, 6), dfs(g, 1));
+```
+
+```text
+▶ [ 1, 2, 3, 4, 5 ] { '1': 0, '2': 1, '3': 1, '4': 2, '5': 3 } [ 1, 2, 4, 5 ] null [ 1, 2, 4, 3, 5 ]
+```
+
+Ітеративний DFS з `seen` при **знятті** зі стека дає той самий порядок, що й рекурсивний, якщо сусідів класти у зворотному порядку. Позначати вершину при **додаванні** до черги (у BFS) обов'язково: інакше одна вершина потрапить у чергу багато разів.
+
+### Шаблон «відвідати всі компоненти»
+
+```js
+const g = graph([["a", "b"], ["b", "c"], ["d", "e"]]);
+g.addVertex("f");
+const components = [];
+const seen = new Set();
+for (const v of g.vertices) {
+  if (seen.has(v)) continue;
+  const comp = bfs(g, v).order;
+  comp.forEach((x) => seen.add(x));
+  components.push(comp);
 }
+console.log(components);
 ```
 
-
-### Як це працює
-
-```
-addVertex A, B, C, D, E;
-ребра: A—B, A—C, B—D, C—D, D—E
-
-            B
-          /   \
-        A       D — E
-          \   /
-            C
-
-adj: A → {B, C}   B → {A, D}   C → {A, D}   D → {B, C, E}   E → {D}
+```text
+▶ [ [ 'a', 'b', 'c' ], [ 'd', 'e' ], [ 'f' ] ]
 ```
 
-`addEdge(a, b)` додає **два записи** (a→b і b→a) — так неорієнтований граф зберігається в списку суміжності. `removeVertex(v)` проходить по сусідах `v` і видаляє `v` з кожного з їхніх списків — інакше в них лишаться посилання на неіснуючу вершину.
+## 5. Типові задачі на графах
 
-## 5. Обходи графа: BFS та DFS
-
-Обхід = відвідати кожну вершину рівно один раз. На відміну від дерева, у графі є **цикли**, тому потрібна множина **відвіданих** (`seen`): без неї обхід зациклиться.
-
-### BFS — вшир (з черги)
-
-Спершу всі сусіди, потім сусіди сусідів — **хвилями**:
-
-```
-з A:   хвиля 0: A
-       хвиля 1: B, C         (сусіди A)
-       хвиля 2: D            (сусіди B, C, ще не відвідані)
-       хвиля 3: E
-порядок: A, B, C, D, E
-```
-
-Використання: **найкоротший шлях за кількістю ребер** (у незваженому графі), «рівні знайомства», найближчі об'єкти.
-
-### DFS — вглиб (зі стека)
-
-Іде **якомога глибше** по одній гілці, потім повертається:
-
-```
-з A:   A → B → D → C (через D) → ... → E
-порядок: A, B, D, C, E          (перевірено запуском)
-```
-
-Використання: пошук циклів, топологічне сортування, компоненти зв'язності, розв'язування лабіринтів і задач перебору.
-
-| | BFS | DFS |
-|---|---|---|
-| структура | **черга** | **стек** (або рекурсія) |
-| пам'ять | ширина графа | глибина графа |
-| знаходить | найкоротший шлях (за кількістю ребер) | будь-який шлях |
-
-Обидва — O(V + E). Обидва реалізовані в класі вище: у `bfs` — черга з індексом голови (без `shift`), у `dfs` — явний стек.
-
-## 6. Варіант 2: орієнтований зважений граф
-
-```ts
-class WeightedDigraph {
-  private adj = new Map<string, Map<string, number>>();
-  addVertex(v: string): void {
-    if (!this.adj.has(v)) this.adj.set(v, new Map());
-  }
-  addEdge(from: string, to: string, weight: number): void {
-    this.addVertex(from);
-    this.addVertex(to);
-    this.adj.get(from)!.set(to, weight); // стрілка тільки в один бік
-  }
-  weight(from: string, to: string): number | undefined {
-    return this.adj.get(from)?.get(to);
-  }
-  outgoing(v: string): [string, number][] {
-    return [...(this.adj.get(v) ?? [])];
-  }
-  // кількість ребер, що ведуть У вершину (потрібен обхід усіх)
-  inDegree(v: string): number {
-    let c = 0;
-    for (const m of this.adj.values()) if (m.has(v)) c++;
-    return c;
-  }
-}
-```
-
-
-- `Map<string, Map<string, number>>`: для кожної вершини — карта «сусід → вага»;
-- `addEdge(from, to, w)` додає лише **одну** стрілку;
-- **вихідні** ребра (`outgoing`) знаходяться миттєво; **вхідні** (`inDegree`) — лише обходом усіх вершин, O(V).
-
-Зважені орієнтовані графи — основа маршрутизаторів, карт (вага = час у дорозі), залежностей збірки (вершина «зібрати X» → «зібрати Y»).
-
-## 7. Варіант 3: матриця суміжності
-
-```ts
-class MatrixGraph {
-  private m: number[][];
-  constructor(private n: number) {
-    this.m = Array.from({length: n}, () => new Array(n).fill(0));
-  }
-  addEdge(a: number, b: number, directed = false): void {
-    this.m[a][b] = 1;
-    if (!directed) this.m[b][a] = 1;
-  }
-  hasEdge(a: number, b: number): boolean {
-    return this.m[a][b] === 1; // O(1)
-  }
-  neighbors(a: number): number[] {
-    return this.m[a].flatMap((x, i) => (x ? [i] : [])); // O(V)
-  }
-  toMatrix(): number[][] {
-    return this.m.map(r => [...r]);
-  }
-}
-```
-
-
-```
-вершини 0,1,2;  ребра 0—1 (неорієнтоване), 1→2 (орієнтоване):
-
-      0  1  2
-  0 [ 0, 1, 0 ]
-  1 [ 1, 0, 1 ]      m[1][2] = 1, але m[2][1] = 0 — напрямок видно в матриці
-  2 [ 0, 0, 0 ]
-```
-
-Плюс: `hasEdge` за O(1) і зручна математика (множення матриць = кількість шляхів). Мінус: **O(V²) пам'яті** навіть для порожнього графа; 100 000 вершин — 10¹⁰ клітинок. Для зважених графів замість `1` зберігають вагу (а «немає ребра» позначають `Infinity` або `null`).
-
-## 8. Складність (список суміжності)
-
-| Операція | Складність |
+| Задача | Інструмент |
 |---|---|
-| `addVertex` | O(1) |
-| `addEdge`, `removeEdge`, `hasEdge` | O(1) (зі `Set`) |
-| `removeVertex` | O(степінь вершини) |
-| `neighbors` | O(степінь) |
-| `bfs`, `dfs` | O(V + E) |
-| пам'ять | O(V + E) |
+| найкоротший шлях без ваг | BFS |
+| найкоротший шлях з невід'ємними вагами | Дейкстра (BFS з купою) — [dijkstra.md](../../../../computer-science/algorithms/graphs/dijkstra.md) |
+| від'ємні ваги, виявлення від'ємного циклу | Беллман-Форд — [bellman-ford.md](../../../../computer-science/algorithms/graphs/bellman-ford.md) |
+| усі пари | Флойд-Воршелл — [floyd-warshall.md](../../../../computer-science/algorithms/graphs/floyd-warshall.md) |
+| евристичний пошук на карті | A* — [a-star.md](../../../../computer-science/algorithms/graphs/a-star.md) |
+| порядок виконання залежностей, цикл у залежностях | топологічне сортування — [topological-sort.md](../../../../computer-science/algorithms/graphs/topological-sort.md) |
+| компоненти, динамічне об'єднання | BFS/DFS або union-find — [union-find.md](../../../../computer-science/algorithms/graphs/union-find.md) |
+| мінімальне остовне дерево | Крускал, Прим — [kruskal.md](../../../../computer-science/algorithms/graphs/kruskal.md), [prim.md](../../../../computer-science/algorithms/graphs/prim.md) |
+| компоненти сильної зв'язності | Тарʼян, Косараджу — [tarjan-scc.md](../../../../computer-science/algorithms/graphs/tarjan-scc.md) |
+| двочастковість, розфарбування у 2 кольори | BFS/DFS з кольорами |
 
-## 9. Типові помилки
+### Цикли
 
-1. Забути множину `seen` в обході → **нескінченний цикл** на графі з циклами.
-2. У неорієнтованому графі додати ребро в **одну** сторону.
-3. Видалити вершину, але лишити посилання на неї в сусідів.
-4. Використовувати `Object` як словник вершин (проблеми з ключами `constructor`, `__proto__`) — бери `Map`.
-5. Дублікати ребер і самопетлі без свідомого рішення.
-6. Позначати вершину відвіданою **під час витягання** з черги (а не при додаванні) — вершина потрапляє в чергу багато разів.
-7. Рекурсивний DFS на дуже глибоких графах → переповнення стека; використовуй явний стек.
-8. Матриця суміжності для величезного розрідженого графа.
-9. Плутати орієнтовані й неорієнтовані ребра при видаленні.
+- **Неорієнтований граф**: цикл є, якщо DFS/BFS зустрічає вже відвідану вершину, яка не є батьком поточної. Або: компонента з `V` вершин має цикл, якщо в ній понад `V − 1` ребер.
+- **Орієнтований граф**: «відвідана» недостатньо — потрібні три стани: білий (не бачили), сірий (у поточному шляху рекурсії), чорний (оброблено). Ребро в сіру вершину — цикл.
 
-## 10. Алгоритм: працюючи з графом
+```js
+const hasCycleDirected = (g) => {
+  const state = new Map();
+  const visit = (u) => {
+    state.set(u, "gray");
+    for (const v of g.neighbors(u)) {
+      if (state.get(v) === "gray") return true;
+      if (!state.has(v) && visit(v)) return true;
+    }
+    state.set(u, "black");
+    return false;
+  };
+  return g.vertices.some((v) => !state.has(v) && visit(v));
+};
+const dag = graph([["a", "b"], ["a", "c"], ["b", "d"], ["c", "d"]], { directed: true });
+const cyclic = graph([["a", "b"], ["b", "c"], ["c", "a"]], { directed: true });
+console.log(hasCycleDirected(dag), hasCycleDirected(cyclic));
+```
 
-1. Визнач: орієнтований чи ні, зважений чи ні, розріджений чи щільний.
-2. Розріджений → **Map + Set** (список суміжності); щільний або потрібне O(1) для ребра → матриця.
-3. Обхід: потрібен `seen`. Найкоротший шлях за ребрами → **BFS**; глибинний аналіз → **DFS**.
-4. Зважений найкоротший шлях → Дейкстра (з [Heap/PriorityQueue](../Heap/Heap.md)).
-5. Видаляючи вершину — прибери її з усіх сусідів.
+```text
+▶ false true
+```
+
+У DAG «ромб» `a → b → d`, `a → c → d` вершина `d` досягається двічі, але циклу немає — тому проста перевірка «вже відвідана» в орграфі дала б хибний результат.
+
+### Топологічне сортування (Кан)
+
+```js
+const topo = (g) => {
+  const indeg = new Map(g.vertices.map((v) => [v, 0]));
+  for (const [, v] of g.edges()) indeg.set(v, indeg.get(v) + 1);
+  const queue = g.vertices.filter((v) => indeg.get(v) === 0);
+  for (let h = 0; h < queue.length; h++) {
+    for (const v of g.neighbors(queue[h])) {
+      indeg.set(v, indeg.get(v) - 1);
+      if (indeg.get(v) === 0) queue.push(v);
+    }
+  }
+  return queue.length === g.order ? queue : null;
+};
+const deps = graph([["types", "utils"], ["utils", "core"], ["types", "core"], ["core", "app"], ["utils", "app"]], { directed: true });
+console.log(topo(deps), topo(graph([["x", "y"], ["y", "x"]], { directed: true })));
+```
+
+```text
+▶ [ 'types', 'utils', 'core', 'app' ] null
+```
+
+### Неявні графи
+
+Часто граф не зберігають явно: вершини — стани, а сусіди обчислюються функцією. Клітинки сітки (сусіди — 4 напрямки), слова (сусіди — відрізняються однією літерою), позиції в грі, конфігурації головоломки.
+
+```js
+const grid = ["S.#.", "..#.", "#...", "...E"];
+const find = (ch) => {
+  const r = grid.findIndex((row) => row.includes(ch));
+  return [r, grid[r].indexOf(ch)];
+};
+const [sr, sc] = find("S");
+const key = (r, c) => `${r},${c}`;
+const dist = new Map([[key(sr, sc), 0]]);
+const queue = [[sr, sc]];
+for (let h = 0; h < queue.length; h++) {
+  const [r, c] = queue[h];
+  for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nr = r + dr;
+    const nc = c + dc;
+    if (grid[nr]?.[nc] === undefined || grid[nr][nc] === "#" || dist.has(key(nr, nc))) continue;
+    dist.set(key(nr, nc), dist.get(key(r, c)) + 1);
+    queue.push([nr, nc]);
+  }
+}
+console.log(dist.get(key(...find("E"))), dist.size);
+```
+
+```text
+▶ 6 13
+```
+
+## 6. Складність
+
+| Операція | Список суміжності (`Map` + `Map`/`Set`) | Матриця | Список ребер |
+|---|---|---|---|
+| пам'ять | O(V + E) | O(V²) | O(E) |
+| додати вершину | O(1) | O(V²) (перевиділення) | O(1) |
+| додати ребро | O(1) | O(1) | O(1) |
+| видалити ребро | O(1) | O(1) | O(E) |
+| видалити вершину | O(V + E) (або O(deg) із зворотними списками) | O(V²) | O(E) |
+| чи є ребро | O(1) | O(1) | O(E) |
+| перебрати сусідів | O(deg v) | O(V) | O(E) |
+| BFS / DFS | O(V + E) | O(V²) | O(V · E) |
+
+## Кілька способів зрозуміти
+
+**1. Як узагальнення дерева й списку.** Список — кожна вершина має одного наступника; дерево — одного батька й кількох дітей, без циклів; граф знімає всі обмеження. Тому всі прийоми з дерев (рекурсія, обходи) працюють і тут, але потрібна множина відвіданих — бо до вершини можна дійти кількома шляхами.
+
+**2. Як відношення.** Ребро — це факт «u пов'язаний з v»: дружить, залежить, посилається, переходить. Неорієнтований граф — симетричне відношення, орієнтований — довільне, DAG — частковий порядок, топологічне сортування — його лінеаризація.
+
+**3. Як хвилі й лабіринт.** BFS — камінь у воді: хвиля розходиться рівномірно, і вершина відвідується тоді, коли до неї дійшла найкоротша хвиля. DFS — дослідник лабіринту з ниткою Аріадни: іде, доки може, потім повертається до останньої розвилки.
+
+**4. Як матриця.** Матриця суміжності A — лінійна алгебра: елемент `(A^k)[i][j]` — кількість шляхів довжини k з i в j, транспонування — розворот ребер, симетрична матриця — неорієнтований граф. Багато графових алгоритмів (PageRank, спектральна кластеризація) — операції з цією матрицею.
+
+## Типові помилки
+
+| Помилка | Що відбувається | Як правильно |
+|---|---|---|
+| обхід без множини відвіданих | нескінченний цикл або експоненційний час | `Set` відвіданих |
+| у BFS позначати вершину при знятті з черги | вершина потрапляє в чергу багато разів | позначати при додаванні |
+| пошук циклу в орграфі через «вже відвідана» | ромб у DAG вважається циклом | три стани: білий, сірий, чорний |
+| у неорієнтованому графі вважати батька циклом | будь-яке ребро «знаходить цикл» | пропускати батька (але не кратні ребра) |
+| обходити лише з однієї вершини | незв'язні компоненти пропущено | цикл по всіх вершинах |
+| ключі `Map` — масиви `[r, c]` | кожен масив — новий ключ, пошук не працює | рядок `"r,c"` або число `r * cols + c` |
+| `queue.shift()` на великих графах | O(n) на кожне зняття | індекс голови або дек ([Queue.md](../Queue/Queue.md)) |
+| рекурсивний DFS на довгих ланцюжках | `RangeError: Maximum call stack size exceeded` | ітеративний DFS |
+| матриця для розрідженого графа | O(V²) пам'яті й часу | список суміжності |
+| Дейкстра з від'ємними вагами | неправильні відстані | Беллман-Форд |
+
+## Шпаргалка
+
+```js
+adj = new Map(); addEdge(u, v): adj.get(u).add(v); неорієнтований — і adj.get(v).add(u)
+сума степенів = 2E; дерево: E = V − 1; простий граф: E ≤ V(V − 1)/2
+BFS: queue = [s]; seen = {s}; for (h…) for v of adj(u) if !seen → seen.add(v), queue.push(v)
+DFS: stack або рекурсія; seen; три кольори для циклів в орграфі
+компоненти: for v of vertices if !seen → обхід
+шлях: parent у BFS, потім від цілі до старту і reverse
+топосорт (Кан): вхідні степені, черга нулів; не всі вершини → цикл
+сітка: вершина "r,c", сусіди — 4 напрямки, перевірка меж і стін
+```
 
 ## Задачі для закріплення
 
-32 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
+У задачах доступні `Graph` (методи `addVertex`, `addEdge(u, v, w = 1)`, `removeEdge`, `removeVertex`, `hasVertex`, `hasEdge`, `weight`, `neighbors`, `degree`, `inDegree`, `vertices`, `order` — кількість вершин, `size` — кількість ребер, генератор `edges()`, `reverse()`), `graph(edges, { directed })`, `bfs(g, start)` → `{ order, dist, parent }`, `pathTo(parent, target)` і `dfs(g, start)` (порядок обходу).
 
-### Рівень 1. Основи
+### Рівень 1. Будова і представлення
 
-**1.** Чим відрізняються орієнтований і неорієнтований граф? Скільки ребер у повному неорієнтованому графі з `n` вершинами?
-
-**2.** Порівняйте список суміжності та матрицю суміжності за пам'яттю й перевіркою ребра.
-
-**3.** Яка складність BFS і DFS для графа зі списком суміжності?
-
-**4.** Яку структуру використовує BFS, а яку — ітеративний DFS?
-
-**5.** Що таке зв'язна компонента і як її знайти?
-
-**6.** Чому BFS знаходить найкоротший шлях у неваговому графі, а DFS ні?
-
-**7.** Реалізуйте `Graph` (список суміжності на `Map` і `Set`). Які сусіди вершини `a` після ребер `a-b`, `a-c`, `b-d`?
+**1.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
+const g = graph([[1, 2], [2, 3], [3, 1], [3, 4]]);
+const degrees = g.vertices.map((v) => g.degree(v));
+console.log(degrees, degrees.reduce((a, b) => a + b, 0), g.size * 2, g.order);
 ```
 
-**8.** Який порядок BFS і DFS від `a` для графа `a-b, a-c, b-d, c-d, d-e`?
+**2.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
+const g = graph([["a", "b"], ["a", "b"], ["b", "a"]]);
+const d = graph([["a", "b"], ["a", "b"], ["b", "a"]], { directed: true });
+console.log(g.size, d.size, g.neighbors("a"), d.neighbors("b"));
 ```
 
-### Рівень 2. Методи й поведінка
-
-**9.** Скільки ребер у неорієнтованому графі після `addEdge` двічі для однієї пари?
+**3.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
+const g = graph([["x", "y", 5], ["y", "z", 2]]);
+g.addEdge("x", "y", 7);
+console.log(g.weight("x", "y"), g.weight("y", "x"), g.weight("x", "z"), g.size, [...g.edges()]);
 ```
 
-**10.** Що поверне `neighbors` для орієнтованого графа `a→b`: для `a` і для `b`?
+**4.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
+const g = graph([["a", "b"], ["b", "c"], ["c", "a"], ["c", "d"]]);
+console.log(g.removeEdge("a", "b"), g.removeEdge("a", "b"), g.size, g.removeVertex("c"), g.size, g.vertices, g.neighbors("d"));
 ```
 
-**11.** Напишіть `degree(g, v)`.
+**5.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
-const degree = (g, v) => g.adj.get(v).size
+const d = graph([["a", "b"], ["b", "c"], ["c", "a"], ["a", "d"]], { directed: true });
+console.log(d.vertices.map((v) => `${v}:${d.inDegree(v)}/${d.degree(v)}`).join(" "), d.reverse().neighbors("a"), d.reverse().size);
 ```
 
-**12.** Напишіть `hasPath(g, a, b)`.
+**6.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
-const hasPath = (g, a, b) => g.bfs(a).includes(b)
+const g = new Graph();
+g.addEdge("a", "a");
+g.addEdge("a", "b");
+console.log(g.degree("a"), g.size, g.neighbors("a"), [...g.edges()].length);
+g.removeVertex("a");
+console.log(g.size, g.vertices);
 ```
 
-**13.** Напишіть `components(g)` — кількість зв'язних компонент.
+**7.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
-function components(g) {
-  const seen = new Set(); let n = 0
-  for (const v of g.adj.keys()) if (!seen.has(v)) { n++; g.bfs(v).forEach(x => seen.add(x)) }
-  return n
-}
+const V = 6;
+const edges = [[0, 1], [0, 2], [1, 2], [3, 4]];
+const matrix = Array.from({ length: V }, () => new Array(V).fill(0));
+for (const [u, v] of edges) matrix[u][v] = matrix[v][u] = 1;
+const listCells = V + 2 * edges.length;
+console.log(matrix[1].join(""), matrix[5].join(""), V * V, listCells, matrix.flat().filter(Boolean).length);
 ```
 
-**14.** Напишіть `shortestPath(g, from, to)` (BFS, повертає масив вершин або `null`).
+**8.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
-function shortestPath(g, a, b) {
-  const prev = new Map([[a, null]]), q = [a]
-  for (let i = 0; i < q.length; i++) { for (const n of g.adj.get(q[i])) if (!prev.has(n)) { prev.set(n, q[i]); q.push(n) } }
-  if (!prev.has(b)) return null
-  const p = []; for (let v = b; v !== null; v = prev.get(v)) p.push(v)
-  return p.reverse()
-}
+const n = 4;
+const offsets = new Uint32Array([0, 2, 3, 4, 4]);
+const targets = new Uint32Array([1, 2, 2, 3]);
+const neighborsOf = (v) => [...targets.subarray(offsets[v], offsets[v + 1])];
+console.log(Array.from({ length: n }, (_, v) => neighborsOf(v)), offsets.at(-1));
 ```
 
-**15.** Напишіть `hasCycleUndirected(g)` (DFS із батьком).
+**9.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
-function hasCycleUndirected(g) {
-  const seen = new Set()
-  const go = (v, p) => { seen.add(v); for (const n of g.adj.get(v)) { if (!seen.has(n)) { if (go(n, v)) return true } else if (n !== p) return true } return false }
-  for (const v of g.adj.keys()) if (!seen.has(v) && go(v, null)) return true
-  return false
-}
+const a = { name: "a" };
+const b = { name: "b" };
+const g = graph([[a, b]]);
+console.log(g.hasEdge(a, b), g.hasEdge({ name: "a" }, b), g.order);
+const grid = new Graph();
+grid.addEdge([0, 0], [0, 1]);
+console.log(grid.hasVertex([0, 0]), grid.order);
 ```
 
-**16.** Напишіть `hasCycleDirected(g)` (кольори: 0 нова, 1 у стеку, 2 завершена).
+**10.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
-function hasCycleDirected(g) {
-  const st = new Map()
-  const go = v => { st.set(v, 1); for (const n of g.adj.get(v)) { if (st.get(n) === 1) return true; if (!st.get(n) && go(n)) return true } st.set(v, 2); return false }
-  for (const v of g.adj.keys()) if (!st.get(v) && go(v)) return true
-  return false
-}
+const completeEdges = (V) => (V * (V - 1)) / 2;
+const isTreeShape = (g) => g.size === g.order - 1;
+const t = graph([[1, 2], [1, 3], [3, 4]]);
+const c = graph([[1, 2], [2, 3], [3, 1]]);
+const f = graph([[1, 2], [3, 4]]);
+f.addVertex(5);
+console.log(completeEdges(5), completeEdges(1000), isTreeShape(t), isTreeShape(c), isTreeShape(f));
 ```
 
-### Рівень 3. Нюанси та пастки
+### Рівень 2. Обходи
 
-**17.** Напишіть `topoSort(g)` на DFS (орієнтований ациклічний граф).
+**11.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
-function topoSort(g) {
-  const seen = new Set(), out = []
-  const go = v => { seen.add(v); for (const n of g.adj.get(v)) if (!seen.has(n)) go(n); out.push(v) }
-  for (const v of g.adj.keys()) if (!seen.has(v)) go(v)
-  return out.reverse()
-}
+const g = graph([["a", "b"], ["a", "c"], ["b", "d"], ["c", "d"], ["d", "e"]]);
+console.log(bfs(g, "a").order, dfs(g, "a"), bfs(g, "e").order, dfs(g, "e"));
 ```
 
-**18.** Напишіть `isBipartite(g)` — чи двочастковий граф (BFS-розфарбування).
+**12.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
-function isBipartite(g) {
-  const color = new Map()
-  for (const s of g.adj.keys()) {
-    if (color.has(s)) continue
-    color.set(s, 0); const q = [s]
-    for (let i = 0; i < q.length; i++) for (const n of g.adj.get(q[i])) {
-      if (!color.has(n)) { color.set(n, 1 - color.get(q[i])); q.push(n) } else if (color.get(n) === color.get(q[i])) return false
+const g = graph([[1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [1, 6]]);
+const { dist, parent } = bfs(g, 1);
+console.log(Object.fromEntries(dist), pathTo(parent, 4), pathTo(parent, 5));
+```
+
+**13.** Що виведе код?
+
+```js
+const d = graph([["a", "b"], ["b", "c"], ["d", "a"]], { directed: true });
+console.log(bfs(d, "a").order, bfs(d, "d").order, bfs(d, "c").order, bfs(d.reverse(), "c").order);
+```
+
+**14.** Що виведе код?
+
+```js
+const g = graph([[0, 1], [0, 2], [1, 3], [2, 3], [3, 4], [1, 2]]);
+let pushes = 0;
+const seen = new Set();
+const queue = [0];
+for (let h = 0; h < queue.length; h++) {
+  const u = queue[h];
+  if (seen.has(u)) continue;
+  seen.add(u);
+  for (const v of g.neighbors(u)) {
+    if (!seen.has(v)) {
+      queue.push(v);
+      pushes++;
     }
   }
-  return true
 }
+console.log(pushes, queue.length, seen.size);
 ```
 
-**19.** Напишіть `dijkstra(graph, src)` для зваженого графа `{ a: { b: 1, c: 4 }, … }` (без купи, масивом).
+**15.** Що виведе код?
 
 ```js
-function dijkstra(g, src) {
-  const dist = Object.fromEntries(Object.keys(g).map(k => [k, Infinity])); dist[src] = 0
-  const done = new Set()
-  while (done.size < Object.keys(g).length) {
-    let u = null
-    for (const k in dist) if (!done.has(k) && (u === null || dist[k] < dist[u])) u = k
-    if (dist[u] === Infinity) break
-    done.add(u)
-    for (const [v, w] of Object.entries(g[u])) dist[v] = Math.min(dist[v], dist[u] + w)
+const g = graph([[1, 2], [1, 3], [2, 4], [2, 5], [3, 6]]);
+const rec = [];
+const seen = new Set();
+const visit = (u) => {
+  seen.add(u);
+  rec.push(u);
+  for (const v of g.neighbors(u)) if (!seen.has(v)) visit(v);
+};
+visit(1);
+console.log(rec, dfs(g, 1), JSON.stringify(rec) === JSON.stringify(dfs(g, 1)));
+```
+
+**16.** Що виведе код?
+
+```js
+const g = graph([["a", "b"], ["b", "c"], ["d", "e"], ["f", "f"]]);
+g.addVertex("g");
+const seen = new Set();
+const sizes = [];
+for (const v of g.vertices) {
+  if (seen.has(v)) continue;
+  const comp = bfs(g, v).order;
+  comp.forEach((x) => seen.add(x));
+  sizes.push(comp.join(""));
+}
+console.log(sizes);
+```
+
+**17.** Що виведе код?
+
+```js
+const g = graph([[1, 2], [2, 3], [3, 4], [5, 6]]);
+const pre = [];
+const post = [];
+const seen = new Set();
+const visit = (u) => {
+  seen.add(u);
+  pre.push(u);
+  for (const v of g.neighbors(u)) if (!seen.has(v)) visit(v);
+  post.push(u);
+};
+for (const v of g.vertices) if (!seen.has(v)) visit(v);
+console.log(pre.join(""), post.join(""));
+```
+
+**18.** Що виведе код?
+
+```js
+const g = new Graph();
+for (let i = 0; i < 30000; i++) g.addEdge(i, i + 1);
+const visit = (u, seen = new Set()) => {
+  seen.add(u);
+  for (const v of g.neighbors(u)) if (!seen.has(v)) visit(v, seen);
+  return seen.size;
+};
+let result;
+try {
+  result = visit(0);
+} catch (e) {
+  result = e.constructor.name;
+}
+console.log(result, dfs(g, 0).length, bfs(g, 0).dist.get(30000));
+```
+
+### Рівень 3. Цикли, порядок, двочастковість
+
+**19.** Що виведе код?
+
+```js
+const hasCycle = (g) => {
+  const seen = new Set();
+  for (const s of g.vertices) {
+    if (seen.has(s)) continue;
+    const stack = [[s, null]];
+    seen.add(s);
+    while (stack.length) {
+      const [u, p] = stack.pop();
+      for (const v of g.neighbors(u)) {
+        if (v === p) continue;
+        if (seen.has(v)) return true;
+        seen.add(v);
+        stack.push([v, u]);
+      }
+    }
   }
-  return dist
-}
+  return false;
+};
+console.log(hasCycle(graph([[1, 2], [2, 3], [3, 4]])), hasCycle(graph([[1, 2], [2, 3], [3, 1]])), hasCycle(graph([[1, 2], [3, 4], [4, 5], [5, 3]])));
 ```
 
-**20.** Напишіть `cloneGraph`-перевірку: `edgeList(g)` — список унікальних ребер неорієнтованого графа.
+**20.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
-function edgeList(g) {
-  const out = [], seen = new Set()
-  for (const [a, ns] of g.adj) for (const b of ns) { const k = [a, b].sort().join('-'); if (!seen.has(k)) { seen.add(k); out.push([a, b]) } }
-  return out
-}
+const naive = (g) => {
+  const seen = new Set();
+  const visit = (u) => {
+    if (seen.has(u)) return true;
+    seen.add(u);
+    return g.neighbors(u).some(visit);
+  };
+  return g.vertices.some((v) => !seen.has(v) && visit(v));
+};
+const colors = (g) => {
+  const state = new Map();
+  const visit = (u) => {
+    state.set(u, 1);
+    for (const v of g.neighbors(u)) {
+      if (state.get(v) === 1) return true;
+      if (!state.has(v) && visit(v)) return true;
+    }
+    state.set(u, 2);
+    return false;
+  };
+  return g.vertices.some((v) => !state.has(v) && visit(v));
+};
+const diamond = graph([["a", "b"], ["a", "c"], ["b", "d"], ["c", "d"]], { directed: true });
+const loop = graph([["a", "b"], ["b", "a"]], { directed: true });
+console.log(naive(diamond), colors(diamond), naive(loop), colors(loop));
 ```
 
-**21.** Напишіть `toMatrix(g, order)` — матриця суміжності.
+**21.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
-const toMatrix = (g, order) => order.map(a => order.map(b => (g.adj.get(a).has(b) ? 1 : 0)))
+const topo = (g) => {
+  const indeg = new Map(g.vertices.map((v) => [v, 0]));
+  for (const [, v] of g.edges()) indeg.set(v, indeg.get(v) + 1);
+  const queue = g.vertices.filter((v) => indeg.get(v) === 0);
+  for (let h = 0; h < queue.length; h++) {
+    for (const v of g.neighbors(queue[h])) {
+      indeg.set(v, indeg.get(v) - 1);
+      if (indeg.get(v) === 0) queue.push(v);
+    }
+  }
+  return queue.length === g.order ? queue : `cycle among ${g.vertices.filter((v) => indeg.get(v) > 0)}`;
+};
+const course = graph([["math", "physics"], ["math", "cs"], ["cs", "ml"], ["physics", "ml"], ["english", "ml"]], { directed: true });
+const bad = graph([["a", "b"], ["b", "c"], ["c", "b"], ["c", "d"]], { directed: true });
+console.log(topo(course), topo(bad));
 ```
 
-**22.** Напишіть `fromMatrix(m)` — список ребер із матриці.
+**22.** Що виведе код?
 
 ```js
-const fromMatrix = m => m.flatMap((r, i) => r.flatMap((x, j) => (x ? [[i, j]] : [])))
+const order = [];
+const seen = new Set();
+const d = graph([["shirt", "tie"], ["tie", "jacket"], ["pants", "shoes"], ["pants", "belt"], ["belt", "jacket"], ["socks", "shoes"]], { directed: true });
+const visit = (u) => {
+  seen.add(u);
+  for (const v of d.neighbors(u)) if (!seen.has(v)) visit(v);
+  order.push(u);
+};
+for (const v of d.vertices) if (!seen.has(v)) visit(v);
+console.log(order.reverse());
 ```
 
-**23.** Напишіть `canFinish(n, prereqs)` — чи можна пройти всі курси (немає циклу).
+**23.** Що виведе код?
 
 ```js
-function canFinish(n, pre) {
-  const indeg = Array(n).fill(0), adj = Array.from({ length: n }, () => [])
-  for (const [a, b] of pre) { adj[b].push(a); indeg[a]++ }
-  const q = indeg.flatMap((d, i) => (d ? [] : [i])); let c = 0
-  for (let i = 0; i < q.length; i++) { c++; for (const m of adj[q[i]]) if (--indeg[m] === 0) q.push(m) }
-  return c === n
-}
+const bipartite = (g) => {
+  const color = new Map();
+  for (const s of g.vertices) {
+    if (color.has(s)) continue;
+    color.set(s, 0);
+    const queue = [s];
+    for (let h = 0; h < queue.length; h++) {
+      const u = queue[h];
+      for (const v of g.neighbors(u)) {
+        if (!color.has(v)) {
+          color.set(v, 1 - color.get(u));
+          queue.push(v);
+        } else if (color.get(v) === color.get(u)) return null;
+      }
+    }
+  }
+  return [...color].filter(([, c]) => c === 0).map(([v]) => v);
+};
+console.log(bipartite(graph([[1, 2], [2, 3], [3, 4], [4, 1]])), bipartite(graph([[1, 2], [2, 3], [3, 1]])), bipartite(graph([[1, 2], [3, 4]])));
 ```
 
-**24.** Напишіть `findJudge(n, trust)` — суддя: його всі довіряють, він нікому не довіряє.
+**24.** Що виведе код?
 
 ```js
-function findJudge(n, trust) {
-  const score = Array(n + 1).fill(0)
-  for (const [a, b] of trust) { score[a]--; score[b]++ }
-  for (let i = 1; i <= n; i++) if (score[i] === n - 1) return i
-  return -1
+const g = graph([["a", "b"], ["b", "c"], ["c", "a"], ["c", "d"], ["d", "e"]]);
+const cycleEdges = g.size - g.order + 1;
+const bridges = [];
+for (const [u, v] of [...g.edges()]) {
+  g.removeEdge(u, v);
+  if (!bfs(g, u).dist.has(v)) bridges.push(`${u}-${v}`);
+  g.addEdge(u, v);
 }
+console.log(cycleEdges, bridges);
 ```
 
-### Рівень 4. Практика й реалізація
-
-**25.** Напишіть `numProvinces(isConnected)` — кількість груп міст.
+**25.** Що виведе код?
 
 ```js
-function numProvinces(m) {
-  const seen = new Set(); let n = 0
-  const go = i => { seen.add(i); m[i].forEach((c, j) => c && !seen.has(j) && go(j)) }
-  for (let i = 0; i < m.length; i++) if (!seen.has(i)) { n++; go(i) }
-  return n
+const d = graph([[1, 2], [2, 3], [3, 1], [3, 4], [4, 5], [5, 4]], { directed: true });
+const reach = (g, s) => new Set(bfs(g, s).order);
+const r = d.reverse();
+const scc = [];
+const assigned = new Set();
+for (const v of d.vertices) {
+  if (assigned.has(v)) continue;
+  const fwd = reach(d, v);
+  const comp = [...reach(r, v)].filter((x) => fwd.has(x));
+  comp.forEach((x) => assigned.add(x));
+  scc.push(comp.sort());
 }
+console.log(scc);
 ```
 
-**26.** Напишіть `allPaths(g, from, to)` — усі шляхи в орієнтованому ациклічному графі.
+**26.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
-function allPaths(g, a, b, path = [a]) {
-  if (a === b) return [path]
-  return g.neighbors(a).flatMap(n => allPaths(g, n, b, [...path, n]))
-}
+const g = graph([[1, 2], [2, 3], [3, 4], [4, 5], [2, 6]]);
+const ecc = (v) => Math.max(...bfs(g, v).dist.values());
+const eccs = g.vertices.map((v) => [v, ecc(v)]);
+const radius = Math.min(...eccs.map(([, e]) => e));
+console.log(eccs.map(([v, e]) => `${v}:${e}`).join(" "), Math.max(...eccs.map(([, e]) => e)), eccs.filter(([, e]) => e === radius).map(([v]) => v));
 ```
 
-**27.** Напишіть `unionFind` з `find` і `union`. Скільки компонент після `union(1,2), union(3,4), union(2,3)` для 5 вершин?
+**27.** Що виведе код?
 
 ```js
-class DSU {
-  constructor(n) { this.p = Array.from({ length: n }, (_, i) => i); this.c = n }
-  find(x) { return this.p[x] === x ? x : (this.p[x] = this.find(this.p[x])) }
-  union(a, b) { const x = this.find(a), y = this.find(b); if (x !== y) { this.p[x] = y; this.c-- } }
-}
+const g = graph([["a", "b"], ["b", "d"], ["a", "c"], ["c", "d"], ["a", "e"], ["e", "d"], ["d", "f"]]);
+const countPaths = (s, t) => {
+  const { dist } = bfs(g, s);
+  const ways = new Map([[s, 1]]);
+  for (const u of [...dist.keys()].sort((x, y) => dist.get(x) - dist.get(y))) {
+    for (const v of g.neighbors(u)) if (dist.get(v) === dist.get(u) + 1) ways.set(v, (ways.get(v) ?? 0) + ways.get(u));
+  }
+  return ways.get(t);
+};
+console.log(countPaths("a", "d"), countPaths("a", "f"), countPaths("b", "c"));
 ```
 
-**28.** Напишіть `kruskal(n, edges)` — вага мінімального остовного дерева.
+**28.** Що виведе код?
 
 ```js
-function kruskal(n, edges) {
-  const p = Array.from({ length: n }, (_, i) => i)
-  const find = x => (p[x] === x ? x : (p[x] = find(p[x])))
-  let w = 0
-  for (const [a, b, c] of [...edges].sort((x, y) => x[2] - y[2])) { const x = find(a), y = find(b); if (x !== y) { p[x] = y; w += c } }
-  return w
-}
+const A = [[0, 1, 1, 0], [1, 0, 1, 0], [1, 1, 0, 1], [0, 0, 1, 0]];
+const mul = (X, Y) => X.map((row) => Y[0].map((_, j) => row.reduce((s, x, k) => s + x * Y[k][j], 0)));
+const A2 = mul(A, A);
+const A3 = mul(A2, A);
+const triangles = A3.reduce((s, row, i) => s + row[i], 0) / 6;
+console.log(A2[0], A2[3][3], triangles);
 ```
 
-**29.** Напишіть `levelsFrom(g, s)` — відстані (кількість ребер) від `s` до всіх досяжних вершин.
+**29.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
-function levelsFrom(g, s) {
-  const d = new Map([[s, 0]]), q = [s]
-  for (let i = 0; i < q.length; i++) for (const n of g.adj.get(q[i])) if (!d.has(n)) { d.set(n, d.get(q[i]) + 1); q.push(n) }
-  return Object.fromEntries(d)
-}
+const d = graph([["a", "b"], ["b", "c"], ["c", "a"], ["b", "d"]], { directed: true });
+const reachableFrom = (v) => bfs(d, v).order.slice(1).sort().join("");
+const closure = Object.fromEntries(d.vertices.map((v) => [v, reachableFrom(v)]));
+console.log(closure);
 ```
 
-**30.** Напишіть `cloneGraph(g)` — глибока копія. Чи ділять копія й оригінал `Set`?
+### Рівень 4. Ваги й неявні графи
+
+**30.** Що виведе код?
 
 ```js
-class Graph {
-  constructor(directed = false) { this.adj = new Map(); this.directed = directed }
-  addVertex(v) { if (!this.adj.has(v)) this.adj.set(v, new Set()); return this }
-  addEdge(a, b) { this.addVertex(a).addVertex(b); this.adj.get(a).add(b); if (!this.directed) this.adj.get(b).add(a); return this }
-  neighbors(v) { return [...(this.adj.get(v) ?? [])] }
-  bfs(s) { const seen = new Set([s]), q = [s], o = []; for (let i = 0; i < q.length; i++) { o.push(q[i]); for (const n of this.adj.get(q[i])) if (!seen.has(n)) { seen.add(n); q.push(n) } } return o }
-  dfs(s, seen = new Set(), o = []) { seen.add(s); o.push(s); for (const n of this.adj.get(s)) if (!seen.has(n)) this.dfs(n, seen, o); return o }
-}
-const mkG = (edges, directed = false) => edges.reduce((g, [a, b]) => g.addEdge(a, b), new Graph(directed))
-function cloneGraph(g) { const c = new Graph(g.directed); for (const [k, v] of g.adj) c.adj.set(k, new Set(v)); return c }
+const g = graph([["a", "b", 1], ["b", "c", 1], ["a", "c", 5], ["c", "d", 1]]);
+const dijkstra = (g, s) => {
+  const dist = new Map([[s, 0]]);
+  const done = new Set();
+  while (done.size < g.order) {
+    let u = null;
+    for (const [v, d] of dist) if (!done.has(v) && (u === null || d < dist.get(u))) u = v;
+    if (u === null) break;
+    done.add(u);
+    for (const v of g.neighbors(u)) {
+      const nd = dist.get(u) + g.weight(u, v);
+      if (nd < (dist.get(v) ?? Infinity)) dist.set(v, nd);
+    }
+  }
+  return Object.fromEntries(dist);
+};
+console.log(dijkstra(g, "a"), Object.fromEntries(bfs(g, "a").dist));
 ```
 
-**31.** Напишіть `islandPerimeter(grid)` — периметр острова з `1`.
+**31.** Що виведе код?
 
 ```js
-function islandPerimeter(g) {
-  let p = 0
-  for (let i = 0; i < g.length; i++) for (let j = 0; j < g[0].length; j++) if (g[i][j]) { p += 4; if (i && g[i - 1][j]) p -= 2; if (j && g[i][j - 1]) p -= 2 }
-  return p
+const grid = ["..#", ".##", "..."];
+const neighbors = (r, c) =>
+  [[r + 1, c], [r - 1, c], [r, c + 1], [r, c - 1]].filter(([nr, nc]) => grid[nr]?.[nc] === ".");
+const key = (r, c) => r * 3 + c;
+const dist = new Map([[0, 0]]);
+const queue = [[0, 0]];
+for (let h = 0; h < queue.length; h++) {
+  const [r, c] = queue[h];
+  for (const [nr, nc] of neighbors(r, c)) {
+    if (dist.has(key(nr, nc))) continue;
+    dist.set(key(nr, nc), dist.get(key(r, c)) + 1);
+    queue.push([nr, nc]);
+  }
 }
+console.log(dist.get(key(2, 2)), dist.has(key(0, 2)), neighbors(1, 0));
 ```
 
-**32.** Напишіть `courseOrder(n, prereqs)` — порядок проходження курсів (Кан).
+**32.** Що виведе код?
 
 ```js
-function courseOrder(n, pre) {
-  const indeg = Array(n).fill(0), adj = Array.from({ length: n }, () => [])
-  for (const [a, b] of pre) { adj[b].push(a); indeg[a]++ }
-  const q = indeg.flatMap((d, i) => (d ? [] : [i]))
-  for (let i = 0; i < q.length; i++) for (const m of adj[q[i]]) if (--indeg[m] === 0) q.push(m)
-  return q.length === n ? q : []
+const grid = ["11000", "11010", "00100", "00011"];
+const seen = new Set();
+let islands = 0;
+const sizes = [];
+for (let r = 0; r < grid.length; r++) {
+  for (let c = 0; c < grid[0].length; c++) {
+    if (grid[r][c] !== "1" || seen.has(`${r},${c}`)) continue;
+    islands++;
+    let size = 0;
+    const stack = [[r, c]];
+    seen.add(`${r},${c}`);
+    while (stack.length) {
+      const [x, y] = stack.pop();
+      size++;
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (grid[nx]?.[ny] === "1" && !seen.has(`${nx},${ny}`)) {
+          seen.add(`${nx},${ny}`);
+          stack.push([nx, ny]);
+        }
+      }
+    }
+    sizes.push(size);
+  }
 }
+console.log(islands, sizes);
 ```
+
+**33.** Що виведе код?
+
+```js
+const words = ["hit", "hot", "dot", "dog", "cog", "lot", "log"];
+const dict = new Set(words);
+const neighbors = (w) => {
+  const out = [];
+  for (let i = 0; i < w.length; i++) {
+    for (const ch of "abcdefghijklmnopqrstuvwxyz") {
+      const next = w.slice(0, i) + ch + w.slice(i + 1);
+      if (next !== w && dict.has(next)) out.push(next);
+    }
+  }
+  return out;
+};
+const parent = new Map([["hit", null]]);
+const queue = ["hit"];
+for (let h = 0; h < queue.length && !parent.has("cog"); h++) {
+  for (const n of neighbors(queue[h])) {
+    if (!parent.has(n)) {
+      parent.set(n, queue[h]);
+      queue.push(n);
+    }
+  }
+}
+console.log(neighbors("hot"), pathTo(parent, "cog"));
+```
+
+**34.** Що виведе код?
+
+```js
+const target = "0202";
+const dead = new Set(["0201", "0101", "0102", "1212", "2002"]);
+const turn = (s) => {
+  const out = [];
+  for (let i = 0; i < 4; i++) {
+    for (const d of [1, 9]) out.push(s.slice(0, i) + ((Number(s[i]) + d) % 10) + s.slice(i + 1));
+  }
+  return out;
+};
+const dist = new Map([["0000", 0]]);
+const queue = ["0000"];
+for (let h = 0; h < queue.length; h++) {
+  const u = queue[h];
+  if (u === target) break;
+  for (const v of turn(u)) {
+    if (dead.has(v) || dist.has(v)) continue;
+    dist.set(v, dist.get(u) + 1);
+    queue.push(v);
+  }
+}
+console.log(turn("0000").length, dist.get(target), dist.size > 100);
+```
+
+**35.** Що виведе код?
+
+```js
+const flights = graph([["KBP", "WAW", 100], ["WAW", "LHR", 150], ["KBP", "LHR", 400], ["KBP", "VIE", 120], ["VIE", "LHR", 90]], { directed: true });
+const routes = [];
+const walk = (u, path, cost) => {
+  if (u === "LHR") return routes.push(`${path.join(">")}=${cost}`);
+  for (const v of flights.neighbors(u)) if (!path.includes(v)) walk(v, [...path, v], cost + flights.weight(u, v));
+};
+walk("KBP", ["KBP"], 0);
+console.log(routes, routes.map((r) => Number(r.split("=")[1])).sort((a, b) => a - b)[0]);
+```
+
+### Рівень 5. Нюанси
+
+**36.** Що виведе код?
+
+```js
+const g = graph([[1, 2], [1, 3], [1, 4]]);
+const order1 = bfs(g, 1).order;
+const h = graph([[1, 4], [1, 3], [1, 2]]);
+console.log(order1, bfs(h, 1).order, g.neighbors(1), h.neighbors(1));
+```
+
+**37.** Що виведе код?
+
+```js
+const g = graph([[1, 2], [2, 3]]);
+const visited = [];
+for (const v of g.vertices) {
+  visited.push(v);
+  if (v === 1) g.addEdge(3, 4);
+}
+console.log(visited, g.vertices);
+```
+
+**38.** Що виведе код?
+
+```js
+const g = graph([["1", "2"], [1, 2]]);
+console.log(g.order, g.vertices, g.hasEdge("1", 2));
+```
+
+**39.** Що виведе код?
+
+```js
+const queueShift = (n) => {
+  const q = Array.from({ length: n }, (_, i) => i);
+  const t0 = performance.now();
+  while (q.length) q.shift();
+  return performance.now() - t0;
+};
+const queueIndex = (n) => {
+  const q = Array.from({ length: n }, (_, i) => i);
+  const t0 = performance.now();
+  for (let h = 0; h < q.length; h++);
+  return performance.now() - t0;
+};
+const n = 100_000;
+console.log(queueIndex(n) <= queueShift(n));
+```
+
+**40.** Що виведе код?
+
+```js
+const g = graph([["a", "b"], ["b", "c"]]);
+const snapshot = g.neighbors("b");
+snapshot.push("z");
+console.log(g.neighbors("b"), g.hasEdge("b", "z"), g.degree("missing"), g.neighbors("missing"));
+```
+
+### Рівень 6. Питання
+
+**41.** Як вибрати представлення графа — список суміжності, матрицю чи список ребер?
+
+**42.** Чому BFS знаходить найкоротші шляхи в незваженому графі, а DFS — ні?
+
+**43.** Чим відрізняється пошук циклу в неорієнтованому й орієнтованому графі?
+
+**44.** Що таке топологічне сортування і де воно трапляється в JS-екосистемі?
+
+**45.** Чому обхід графа без множини відвіданих вершин небезпечний навіть для DAG?
+
+**46.** Що таке неявний граф і як його обходити?
+
+### Рівень 7. Практика
+
+**47.** Реалізуйте функцію `shortestPath(g, start, end)` на базі Дейкстри з бінарною купою (власна мінімальна купа з парами `[distance, vertex]` і лінивим видаленням застарілих записів), що повертає `{ distance, path }` або `null`. Перевірте на графі доріг і на випадковому графі проти простого O(V²) Дейкстри.
+
+**48.** Реалізуйте `cloneGraph(node)` — глибоке копіювання зв'язного графа вузлів `{ val, neighbors: [] }` (з циклами) через BFS і `Map` «оригінал → копія», та функцію `serialize(node)`, що повертає список суміжності за `val` у порядку BFS. Перевірте, що копія має ту саму структуру й не містить жодного оригінального вузла.
+
+**49.** Напишіть `buildOrder(packages)` для монорепозиторію: вхід — об'єкт `{ name: [dependencies] }`, вихід — «хвилі» пакетів, які можна збирати паралельно (кожна хвиля залежить лише від попередніх), або помилка з одним знайденим циклом у вигляді `a -> b -> a`. Використайте алгоритм Кана для хвиль і DFS з кольорами для пошуку циклу.
+
+**50.** Реалізуйте алгоритм пошуку **мостів** (ребер, видалення яких збільшує кількість компонент) за O(V + E) через DFS з часом входу `tin` і найменшим досяжним часом `low`, ітеративно (без рекурсії). Порівняйте з наївним методом «видалити ребро і перевірити зв'язність» на випадковому графі.
 
 ### Відповіді
 
-1. В орієнтованому ребро має напрям; у неорієнтованому — ні. Повний граф: `n(n−1)/2` ребер.
-2. Список: `O(V+E)` пам'яті, перевірка ребра `O(deg)`; матриця: `O(V²)` пам'яті, перевірка ребра `O(1)`.
-3. `O(V + E)`.
-4. BFS — чергу, DFS — стек (або рекурсію).
-5. Максимальна множина вершин, досяжних одна з одної; знаходять запуском BFS/DFS із ще не відвіданих вершин.
-6. BFS відвідує вершини в порядку зростання відстані (за кількістю ребер); DFS іде вглиб і може знайти довший шлях першим.
-7. Виклик `mkG([['a', 'b'], ['a', 'c'], ['b', 'd']]).neighbors('a')` → `['b', 'c']`
-8. Виклик `(() => { const g = mkG([['a', 'b'], ['a', 'c'], ['b', 'd'], ['c', 'd'], ['d', 'e']]); return [g.bfs('a'), g.dfs('a')]; })()` → `[['a', 'b', 'c', 'd', 'e'], ['a', 'b', 'd', 'c', 'e']]`
-9. Виклик `(() => { const g = mkG([['a', 'b'], ['b', 'a']]); return [...g.adj.values()].reduce((s, x) => s + x.size, 0) / 2; })()` → `1`
-10. Виклик `(() => { const g = mkG([['a', 'b']], true); return [g.neighbors('a'), g.neighbors('b')]; })()` → `[['b'], []]`
-11. Виклик `(() => { const g = mkG([['a', 'b'], ['a', 'c'], ['b', 'c']]); return [degree(g, 'a'), degree(g, 'c')]; })()` → `[2, 2]`
-12. Виклик `(() => { const g = mkG([['a', 'b'], ['c', 'd']]); return [hasPath(g, 'a', 'b'), hasPath(g, 'a', 'd')]; })()` → `[true, false]`
-13. Виклик `components(mkG([['a', 'b'], ['c', 'd'], ['d', 'e']]).addVertex('z'))` → `3`
-14. Виклик `(() => { const g = mkG([['a', 'b'], ['b', 'c'], ['a', 'd'], ['d', 'c'], ['c', 'e']]); return [shortestPath(g, 'a', 'e'), shortestPath(g.addVertex('z'), 'a', 'z')]; })()` → `[['a', 'b', 'c', 'e'], null]`
-15. Виклик `[hasCycleUndirected(mkG([['a', 'b'], ['b', 'c']])), hasCycleUndirected(mkG([['a', 'b'], ['b', 'c'], ['c', 'a']]))]` → `[false, true]`
-16. Виклик `[hasCycleDirected(mkG([['a', 'b'], ['b', 'c']], true)), hasCycleDirected(mkG([['a', 'b'], ['b', 'c'], ['c', 'a']], true))]` → `[false, true]`
-17. Виклик `topoSort(mkG([['a', 'b'], ['a', 'c'], ['b', 'd'], ['c', 'd']], true))` → `['a', 'c', 'b', 'd']`
-18. Виклик `[isBipartite(mkG([['a', 'b'], ['b', 'c'], ['c', 'd']])), isBipartite(mkG([['a', 'b'], ['b', 'c'], ['c', 'a']]))]` → `[true, false]`
-19. Виклик `dijkstra({ a: { b: 1, c: 4 }, b: { c: 2, d: 5 }, c: { d: 1 }, d: {} }, 'a')` → `{ a: 0, b: 1, c: 3, d: 4 }`
-20. Виклик `edgeList(mkG([['a', 'b'], ['b', 'c'], ['c', 'a']]))` → `[['a', 'b'], ['a', 'c'], ['b', 'c']]`
-21. Виклик `toMatrix(mkG([['a', 'b'], ['b', 'c']]), ['a', 'b', 'c'])` → `[[0, 1, 0], [1, 0, 1], [0, 1, 0]]`
-22. Виклик `fromMatrix([[0, 1, 0], [0, 0, 1], [1, 0, 0]])` → `[[0, 1], [1, 2], [2, 0]]`
-23. Виклик `[canFinish(2, [[1, 0]]), canFinish(2, [[1, 0], [0, 1]])]` → `[true, false]`
-24. Виклик `[findJudge(3, [[1, 3], [2, 3]]), findJudge(3, [[1, 3], [2, 3], [3, 1]])]` → `[3, -1]`
-25. Виклик `[numProvinces([[1, 1, 0], [1, 1, 0], [0, 0, 1]]), numProvinces([[1, 0], [0, 1]])]` → `[2, 2]`
-26. Виклик `allPaths(mkG([['a', 'b'], ['a', 'c'], ['b', 'd'], ['c', 'd']], true), 'a', 'd')` → `[['a', 'b', 'd'], ['a', 'c', 'd']]`
-27. Виклик `(() => { const d = new DSU(5); d.union(1, 2); d.union(3, 4); d.union(2, 3); return [d.c, d.find(1) === d.find(4), d.find(0) === d.find(1)]; })()` → `[2, true, false]`
-28. Виклик `kruskal(4, [[0, 1, 10], [0, 2, 6], [0, 3, 5], [1, 3, 15], [2, 3, 4]])` → `19`
-29. Виклик `levelsFrom(mkG([['a', 'b'], ['a', 'c'], ['b', 'd'], ['d', 'e']]), 'a')` → `{ a: 0, b: 1, c: 1, d: 2, e: 3 }`
-30. Виклик `(() => { const g = mkG([['a', 'b']]); const c = cloneGraph(g); c.addEdge('a', 'z'); return [g.neighbors('a'), c.neighbors('a'), g.adj.get('a') === c.adj.get('a')]; })()` → `[['b'], ['b', 'z'], false]`
-31. Виклик `islandPerimeter([[0, 1, 0, 0], [1, 1, 1, 0], [0, 1, 0, 0], [1, 1, 0, 0]])` → `16`
-32. Виклик `[courseOrder(4, [[1, 0], [2, 0], [3, 1], [3, 2]]), courseOrder(2, [[1, 0], [0, 1]])]` → `[[0, 1, 2, 3], []]`
+1. `▶ [ 2, 2, 3, 1 ] 8 8 4`
+
+2. `▶ 1 2 [ 'b' ] [ 'a' ]`
+
+3. `▶ 7 7 undefined 2 [ [ 'x', 'y', 7 ], [ 'y', 'z', 2 ] ]`
+
+4. `▶ true false 3 true 0 [ 'a', 'b', 'd' ] []`
+
+5. `▶ a:1/2 b:1/1 c:1/1 d:1/0 [ 'c' ] 4`
+
+6. Результат:
+
+   ```text
+   ▶ 2 2 [ 'a', 'b' ] 2
+   ▶ 0 [ 'b' ]
+   ```
+
+7. `▶ 101000 000000 36 14 8`
+
+8. `▶ [ [ 1, 2 ], [ 2 ], [ 3 ], [] ] 4`
+
+9. Результат:
+
+   ```text
+   ▶ true false 2
+   ▶ false 2
+   ```
+
+10. `▶ 10 499500 true false false`
+
+11. `▶ [ 'a', 'b', 'c', 'd', 'e' ] [ 'a', 'b', 'd', 'c', 'e' ] [ 'e', 'd', 'b', 'c', 'a' ] [ 'e', 'd', 'b', 'a', 'c' ]`
+
+12. `▶ { '1': 0, '2': 1, '3': 2, '4': 3, '5': 2, '6': 1 } [ 1, 2, 3, 4 ] [ 1, 6, 5 ]`
+
+13. `▶ [ 'a', 'b', 'c' ] [ 'd', 'a', 'b', 'c' ] [ 'c' ] [ 'c', 'b', 'a', 'd' ]`
+
+14. `▶ 6 7 5`
+
+15. `▶ [ 1, 2, 4, 5, 3, 6 ] [ 1, 2, 4, 5, 3, 6 ] true`
+
+16. `▶ [ 'abc', 'de', 'f', 'g' ]`
+
+17. `▶ 123456 432165`
+
+18. `▶ RangeError 30001 30000`
+
+19. `▶ false true true`
+
+20. `▶ true false true true`
+
+21. `▶ [ 'math', 'english', 'physics', 'cs', 'ml' ] cycle among b,c,d`
+
+22. Результат:
+
+   ```text
+   ▶ [
+   ▶   'socks',  'pants',
+   ▶   'belt',   'shoes',
+   ▶   'shirt',  'tie',
+   ▶   'jacket'
+   ▶ ]
+   ```
+
+23. `▶ [ 1, 3 ] null [ 1, 3 ]`
+
+24. `▶ 1 [ 'c-d', 'd-e' ]`
+
+25. `▶ [ [ 1, 2, 3 ], [ 4, 5 ] ]`
+
+26. `▶ 1:4 2:3 3:2 4:3 5:4 6:4 4 [ 3 ]`
+
+27. `▶ 3 3 2`
+
+28. `▶ [ 2, 1, 1, 1 ] 1 1`
+
+29. `▶ { a: 'bcd', b: 'acd', c: 'abd', d: '' }`
+
+30. `▶ { a: 0, b: 1, c: 2, d: 3 } { a: 0, b: 1, c: 1, d: 2 }`
+
+31. `▶ 4 false [ [ 2, 0 ], [ 0, 0 ] ]`
+
+32. `▶ 4 [ 4, 1, 1, 2 ]`
+
+33. `▶ [ 'dot', 'lot', 'hit' ] [ 'hit', 'hot', 'dot', 'dog', 'cog' ]`
+
+34. `▶ 8 6 true`
+
+35. `▶ [ 'KBP>WAW>LHR=250', 'KBP>LHR=400', 'KBP>VIE>LHR=210' ] 210`
+
+36. `▶ [ 1, 2, 3, 4 ] [ 1, 4, 3, 2 ] [ 2, 3, 4 ] [ 4, 3, 2 ]`
+
+37. `▶ [ 1, 2, 3 ] [ 1, 2, 3, 4 ]`
+
+38. `▶ 4 [ '1', '2', 1, 2 ] false`
+
+39. `▶ true`
+
+40. `▶ [ 'a', 'c' ] false 0 []`
+
+41. Список суміжності (у JS — `Map` вершини на `Set` або `Map` сусідів) займає O(V + E) пам'яті, перебирає сусідів вершини за O(степеня) і перевіряє ребро за O(1) у середньому, якщо сусіди — множина. Реальні графи (соцмережі, дороги, залежності) розріджені, тому це представлення за замовчуванням, і на ньому BFS і DFS працюють за O(V + E). Матриця суміжності займає O(V²) пам'яті незалежно від кількості ребер, зате перевірка ребра — один доступ до масиву, а деякі алгоритми (Флойд-Воршелл, піднесення матриці до степеня для підрахунку шляхів, щільні задачі з малим V) природно працюють з нею; для розрідженого графа вона марнує пам'ять, і перебір сусідів коштує O(V). Список ребер — найкомпактніший і найпростіший формат для зберігання й передачі, його використовують алгоритми, що перебирають усі ребра (Крускал після сортування за вагою, Беллман-Форд), але пошук сусідів у ньому — O(E). Для великих статичних графів застосовують CSR — масиви зсувів і цілей у typed arrays, що дає компактність і локальність пам'яті.
+
+42. BFS обробляє вершини в порядку черги: спочатку старт (відстань 0), потім усіх його сусідів (відстань 1), потім їхніх ще не бачених сусідів (відстань 2) і так далі. Черга завжди містить вершини щонайбільше двох сусідніх рівнів, і вершина отримує відстань у момент першого виявлення — від вершини, що сама була на найменшій відстані. Тому жодна вершина не може бути виявлена «пізніше, ніж треба»: якби існував коротший шлях, вершина була б знайдена на попередньому рівні. Масив батьків дає й сам шлях. DFS іде однією гілкою якомога глибше і може дійти до вершини довгим обхідним шляхом раніше, ніж коротким, а позначивши її відвіданою, більше не повернеться до неї коротшим шляхом. Тому DFS корисний для структурних питань (досяжність, цикли, топологічний порядок, компоненти), але не для відстаней. Для зважених графів і BFS не підходить — потрібен Дейкстра (BFS з чергою з пріоритетом) або, при вагах 0 і 1, BFS з деком.
+
+43. У неорієнтованому графі кожне ребро видно з обох кінців, тому при обході ми завжди «бачимо» батька, з якого прийшли, як уже відвідану вершину. Отже, цикл є тоді, коли обхід натрапляє на відвідану вершину, яка не є батьком поточної (окремо треба обробляти кратні ребра й петлі, якщо вони дозволені). Еквівалентно: компонента з k вершинами — дерево тоді й лише тоді, коли в ній рівно k − 1 ребро. Union-find теж знаходить цикл: ребро між вершинами, що вже в одній множині, замикає цикл. В орієнтованому графі вершина може бути досягнута кількома шляхами без циклу (ромб у DAG), тож ознака «вже відвідана» нічого не означає. Потрібні три стани: не відвідана, «у процесі» (на поточному шляху рекурсії DFS) і завершена. Цикл існує тоді, коли DFS знаходить ребро у вершину в стані «у процесі» — тобто ребро назад до предка. Альтернатива — алгоритм Кана: якщо топологічне сортування не включило всі вершини, решта лежить на циклах.
+
+44. Топологічне сортування орієнтованого ациклічного графа — лінійний порядок вершин, у якому кожне ребро u → v веде вперед, тобто u стоїть перед v. Воно існує тоді й лише тоді, коли граф ацикличний, і зазвичай не єдине. Алгоритм Кана рахує вхідні степені, кладе в чергу всі вершини з нульовим степенем, виймає їх по одній, додає в результат і зменшує степені сусідів; якщо врешті не всі вершини в результаті — є цикл. Варіант на DFS додає вершину в список після обробки всіх її нащадків і розвертає список. У JS-світі це порядок встановлення й збирання пакетів з урахуванням залежностей (npm, pnpm, монорепозиторії з Nx чи Turborepo, де задачі запускаються після задач залежностей), порядок обчислення модулів ES (з виявленням циклічних імпортів), порядок ініціалізації провайдерів у DI-контейнерах на кшталт NestJS, перерахунок обчислюваних значень у реактивних системах і таблицях, планування міграцій баз даних і кроків CI.
+
+45. Якщо в графі є цикл, обхід без позначок ходитиме по ньому нескінченно: черга BFS чи стек DFS ніколи не спорожніють, або рекурсія переповнить стек. Але навіть у графі без циклів до однієї вершини може вести багато шляхів, і без множини відвіданих вершина обробляється стільки разів, скільки шляхів до неї веде. Кількість шляхів може зростати експоненційно: ланцюжок з k «ромбів» (кожен — розгалуження на дві гілки, що знову сходяться) має 2^k шляхів від початку до кінця, тож обхід без позначок робить 2^k кроків замість O(V + E). Тому позначка відвіданості — не оптимізація, а умова лінійності. У BFS вершину позначають при додаванні в чергу, а не при знятті, інакше вона може потрапити в чергу кілька разів. Для задач, де справді потрібні всі шляхи (перебір маршрутів), відвіданість відстежують лише на поточному шляху з поверненням назад, свідомо погоджуючись на експоненційний час.
+
+46. Неявний граф не зберігається як список вершин і ребер; замість цього є правило, що для стану повертає сусідні стани. Приклади: клітинки сітки (сусіди — до чотирьох або восьми клітинок, якщо вони в межах і не стіни), слова, що відрізняються однією літерою, положення кодового замка (кожне колесо на ±1), стани головоломки, позиції в грі, конфігурації в задачах планування. Такий граф може бути величезним або нескінченним, тож будувати його повністю наперед непотрібно і часто неможливо. Обходять його тими самими BFS і DFS: замість `g.neighbors(u)` викликають функцію генерації сусідів, а множину відвіданих тримають для станів, які вже бачили. Важливо мати хороший ключ стану для `Set`/`Map`: рядок `"r,c"` або число `r * cols + c` замість масиву, бо масиви порівнюються за посиланням. BFS дає найменшу кількість ходів; для великих просторів станів допомагають двосторонній BFS, A* з евристикою та обмеження глибини.
+
+47. Один з розв'язків:
+
+   ```js
+   class MinHeap {
+     #a = [];
+     get size() {
+       return this.#a.length;
+     }
+     push(item) {
+       const a = this.#a;
+       a.push(item);
+       let i = a.length - 1;
+       while (i > 0) {
+         const p = (i - 1) >> 1;
+         if (a[p][0] <= a[i][0]) break;
+         [a[p], a[i]] = [a[i], a[p]];
+         i = p;
+       }
+     }
+     pop() {
+       const a = this.#a;
+       const top = a[0];
+       const last = a.pop();
+       if (a.length) {
+         a[0] = last;
+         let i = 0;
+         for (;;) {
+           const l = 2 * i + 1;
+           const r = l + 1;
+           let m = i;
+           if (l < a.length && a[l][0] < a[m][0]) m = l;
+           if (r < a.length && a[r][0] < a[m][0]) m = r;
+           if (m === i) break;
+           [a[m], a[i]] = [a[i], a[m]];
+           i = m;
+         }
+       }
+       return top;
+     }
+   }
+
+   function shortestPath(g, start, end) {
+     const dist = new Map([[start, 0]]);
+     const parent = new Map([[start, null]]);
+     const heap = new MinHeap();
+     heap.push([0, start]);
+     while (heap.size) {
+       const [d, u] = heap.pop();
+       if (d > dist.get(u)) continue;
+       if (u === end) return { distance: d, path: pathTo(parent, end) };
+       for (const v of g.neighbors(u)) {
+         const nd = d + g.weight(u, v);
+         if (nd < (dist.get(v) ?? Infinity)) {
+           dist.set(v, nd);
+           parent.set(v, u);
+           heap.push([nd, v]);
+         }
+       }
+     }
+     return null;
+   }
+
+   function simpleDijkstra(g, s) {
+     const dist = new Map(g.vertices.map((v) => [v, Infinity]));
+     dist.set(s, 0);
+     const done = new Set();
+     for (let k = 0; k < g.order; k++) {
+       let u = null;
+       for (const v of g.vertices) if (!done.has(v) && (u === null || dist.get(v) < dist.get(u))) u = v;
+       if (dist.get(u) === Infinity) break;
+       done.add(u);
+       for (const v of g.neighbors(u)) dist.set(v, Math.min(dist.get(v), dist.get(u) + g.weight(u, v)));
+     }
+     return dist;
+   }
+
+   const roads = graph([["Kyiv", "Zhytomyr", 140], ["Zhytomyr", "Rivne", 190], ["Rivne", "Lviv", 210], ["Kyiv", "Vinnytsia", 270], ["Vinnytsia", "Khmelnytskyi", 120], ["Khmelnytskyi", "Ternopil", 110], ["Ternopil", "Lviv", 130], ["Zhytomyr", "Khmelnytskyi", 180]]);
+   let seed = 17;
+   const rand = (m) => (seed = (seed * 16807) % 2147483647) % m;
+   const random = new Graph({ directed: true });
+   for (let i = 0; i < 300; i++) random.addVertex(i);
+   for (let i = 0; i < 2000; i++) random.addEdge(rand(300), rand(300), 1 + rand(50));
+   const ref = simpleDijkstra(random, 0);
+   const agree = random.vertices.every((v) => {
+     const r = shortestPath(random, 0, v);
+     return r ? r.distance === ref.get(v) : ref.get(v) === Infinity;
+   });
+   console.log(shortestPath(roads, "Kyiv", "Lviv"), shortestPath(roads, "Lviv", "Nowhere"), agree);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ { distance: 540, path: [ 'Kyiv', 'Zhytomyr', 'Rivne', 'Lviv' ] } null true
+   ```
+
+48. Один з розв'язків:
+
+   ```js
+   function cloneGraph(node) {
+     if (!node) return null;
+     const copies = new Map([[node, { val: node.val, neighbors: [] }]]);
+     const queue = [node];
+     for (let h = 0; h < queue.length; h++) {
+       const u = queue[h];
+       for (const v of u.neighbors) {
+         if (!copies.has(v)) {
+           copies.set(v, { val: v.val, neighbors: [] });
+           queue.push(v);
+         }
+         copies.get(u).neighbors.push(copies.get(v));
+       }
+     }
+     return copies.get(node);
+   }
+
+   function serialize(node) {
+     const out = {};
+     const seen = new Set([node]);
+     const queue = [node];
+     for (let h = 0; h < queue.length; h++) {
+       const u = queue[h];
+       out[u.val] = u.neighbors.map((n) => n.val);
+       for (const v of u.neighbors) if (!seen.has(v)) {
+         seen.add(v);
+         queue.push(v);
+       }
+     }
+     return out;
+   }
+
+   const collect = (node) => {
+     const seen = new Set([node]);
+     const queue = [node];
+     for (let h = 0; h < queue.length; h++) for (const v of queue[h].neighbors) if (!seen.has(v)) {
+       seen.add(v);
+       queue.push(v);
+     }
+     return seen;
+   };
+
+   const nodes = [1, 2, 3, 4].map((val) => ({ val, neighbors: [] }));
+   const link = (a, b) => {
+     nodes[a - 1].neighbors.push(nodes[b - 1]);
+     nodes[b - 1].neighbors.push(nodes[a - 1]);
+   };
+   link(1, 2);
+   link(2, 3);
+   link(3, 4);
+   link(4, 1);
+   const copy = cloneGraph(nodes[0]);
+   const originals = collect(nodes[0]);
+   const copied = collect(copy);
+   const sc = structuredClone(nodes[0]);
+   console.log(serialize(copy), JSON.stringify(serialize(copy)) === JSON.stringify(serialize(nodes[0])), [...copied].some((n) => originals.has(n)), copied.size, collect(sc).size, cloneGraph(null));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ { '1': [ 2, 4 ], '2': [ 1, 3 ], '3': [ 2, 4 ], '4': [ 3, 1 ] } true false 4 4 null
+   ```
+
+49. Один з розв'язків:
+
+   ```js
+   function buildOrder(packages) {
+     const g = new Graph({ directed: true });
+     for (const [name, deps] of Object.entries(packages)) {
+       g.addVertex(name);
+       for (const d of deps) g.addEdge(d, name);
+     }
+     const indeg = new Map(g.vertices.map((v) => [v, g.inDegree(v)]));
+     const waves = [];
+     let current = g.vertices.filter((v) => indeg.get(v) === 0).sort();
+     let placed = 0;
+     while (current.length) {
+       waves.push(current);
+       placed += current.length;
+       const next = [];
+       for (const u of current) {
+         for (const v of g.neighbors(u)) {
+           indeg.set(v, indeg.get(v) - 1);
+           if (indeg.get(v) === 0) next.push(v);
+         }
+       }
+       current = next.sort();
+     }
+     if (placed === g.order) return waves;
+     const state = new Map();
+     const stack = [];
+     let cycle = null;
+     const visit = (u) => {
+       state.set(u, "gray");
+       stack.push(u);
+       for (const v of g.neighbors(u)) {
+         if (cycle) return;
+         if (state.get(v) === "gray") {
+           cycle = [...stack.slice(stack.indexOf(v)), v];
+           return;
+         }
+         if (!state.has(v)) visit(v);
+       }
+       stack.pop();
+       state.set(u, "black");
+     };
+     for (const v of g.vertices) if (!state.has(v) && !cycle) visit(v);
+     throw new Error(`cycle: ${cycle.join(" -> ")}`);
+   }
+
+   const repo = {
+     app: ["ui", "api-client", "utils"],
+     ui: ["utils", "tokens"],
+     "api-client": ["utils", "types"],
+     utils: ["types"],
+     types: [],
+     tokens: [],
+     docs: ["ui"],
+   };
+   console.log(buildOrder(repo));
+   try {
+     buildOrder({ a: ["b"], b: ["c"], c: ["a"], d: [] });
+   } catch (e) {
+     console.log(e.message);
+   }
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   [ 'tokens', 'types' ],
+   ▶   [ 'utils' ],
+   ▶   [ 'api-client', 'ui' ],
+   ▶   [ 'app', 'docs' ]
+   ▶ ]
+   ▶ cycle: a -> c -> b -> a
+   ```
+
+50. Один з розв'язків:
+
+   ```js
+   function bridges(g) {
+     const tin = new Map();
+     const low = new Map();
+     const result = [];
+     let timer = 0;
+     for (const root of g.vertices) {
+       if (tin.has(root)) continue;
+       tin.set(root, timer);
+       low.set(root, timer++);
+       const stack = [[root, null, g.neighbors(root), 0]];
+       while (stack.length) {
+         const frame = stack.at(-1);
+         const [u, parent, ns] = frame;
+         if (frame[3] < ns.length) {
+           const v = ns[frame[3]++];
+           if (v === parent) continue;
+           if (tin.has(v)) low.set(u, Math.min(low.get(u), tin.get(v)));
+           else {
+             tin.set(v, timer);
+             low.set(v, timer++);
+             stack.push([v, u, g.neighbors(v), 0]);
+           }
+         } else {
+           stack.pop();
+           if (parent !== null) {
+             low.set(parent, Math.min(low.get(parent), low.get(u)));
+             if (low.get(u) > tin.get(parent)) result.push([parent, u].sort((a, b) => a - b).join("-"));
+           }
+         }
+       }
+     }
+     return result.sort();
+   }
+
+   function naiveBridges(g) {
+     const out = [];
+     const components = () => {
+       const seen = new Set();
+       let count = 0;
+       for (const v of g.vertices) {
+         if (seen.has(v)) continue;
+         count++;
+         bfs(g, v).order.forEach((x) => seen.add(x));
+       }
+       return count;
+     };
+     const base = components();
+     for (const [u, v] of [...g.edges()]) {
+       g.removeEdge(u, v);
+       if (components() > base) out.push([u, v].sort((a, b) => a - b).join("-"));
+       g.addEdge(u, v);
+     }
+     return out.sort();
+   }
+
+   const sample = graph([[1, 2], [2, 3], [3, 1], [3, 4], [4, 5], [5, 6], [6, 4], [6, 7]]);
+   let seed = 3;
+   const rand = (m) => (seed = (seed * 16807) % 2147483647) % m;
+   const random = new Graph();
+   for (let i = 0; i < 60; i++) random.addVertex(i);
+   for (let i = 0; i < 75; i++) {
+     const u = rand(60);
+     const v = rand(60);
+     if (u !== v) random.addEdge(u, v);
+   }
+   console.log(bridges(sample), JSON.stringify(bridges(random)) === JSON.stringify(naiveBridges(random)), bridges(random).length > 0);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ '3-4', '6-7' ] true true
+   ```

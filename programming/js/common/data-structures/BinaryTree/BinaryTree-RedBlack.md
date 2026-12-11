@@ -1,393 +1,1392 @@
-# BinaryTree — червоно-чорне дерево (Red-Black Tree)
+# Червоно-чорне дерево
 
-Продовження [BinaryTree.md](BinaryTree.md) і [BinaryTree-AVL.md](BinaryTree-AVL.md). Усі результати нижче отримані реальним запуском реалізації з розділу 8 (Node 24). Кожен тест перевіряв усі п'ять властивостей після кожної операції.
+**Червоно-чорне дерево** — самобалансоване двійкове дерево пошуку, у якому кожен вузол має один додатковий біт — **колір**. П'ять простих правил про кольори гарантують, що найдовший шлях від кореня до листа щонайбільше вдвічі довший за найкоротший, тож висота не перевищує `2 · log₂(n + 1)`. Баланс у червоно-чорному дереві слабший, ніж в AVL ([BinaryTree-AVL.md](BinaryTree-AVL.md)), зате вставка виконує не більше двох обертань, а видалення — не більше трьох; усе інше — перефарбування. Тому саме червоно-чорні дерева стоять за `std::map` і `std::set` у C++, `TreeMap` і `TreeSet` у Java, бакетами `HashMap` у Java 8+ при колізіях, планувальником CFS та картами пам'яті в ядрі Linux. Базові операції BST розібрано в [BinaryTree.md](BinaryTree.md).
 
-## 1. Проблема і ідея
+Пов'язані нотатки: [BinaryTree.md](BinaryTree.md), [BinaryTree-AVL.md](BinaryTree-AVL.md), [B-Tree.md](../B-Tree/B-Tree.md), [HashTable.md](../HashTable/HashTable.md), [SkipList.md](../SkipList/SkipList.md), [Map.md](../Map/Map.md).
 
-Звичайний BST на відсортованих даних вироджується в список: вставка 1…1000 дає висоту **1000**, пошук `O(n)`. Самобалансівні дерева гарантують `O(log n)`. AVL тримає суворий баланс (різниця висот ≤ 1), тому часто обертає. **Червоно-чорне дерево** (Bayer 1972; назву й кольори запропонували Guibas і Sedgewick, 1978) тримає **слабший** баланс: кожен вузол має колір, а набір правил про кольори гарантує, що найдовший шлях не більше ніж у 2 рази довший за найкоротший.
+## 1. П'ять правил
 
-## 2. П'ять властивостей
+1. Кожен вузол червоний або чорний.
+2. Корінь чорний.
+3. Усі листи — `NIL`-вузли (порожні посилання) — чорні.
+4. Червоний вузол не має червоних дітей (два червоні поспіль заборонено).
+5. Для кожного вузла всі шляхи від нього вниз до листів `NIL` містять однакову кількість чорних вузлів — **чорну висоту** `bh`.
 
-1. Кожен вузол **червоний** або **чорний**.
-2. **Корінь чорний.**
-3. Усі «листки» (порожні посилання, **NIL**) **чорні**. NIL — це відсутні діти; у реалізації один спільний вузол-сторож.
-4. **Червоний вузол не має червоних дітей** (немає двох червоних поспіль на шляху).
-5. Усі шляхи від будь-якого вузла до його NIL-листків містять **однакову кількість чорних вузлів** (чорна висота, black-height).
-
-## 3. Чому це дає O(log n)
-
-- Нехай чорна висота кореня `bh`. За властивістю 5 усі шляхи мають `bh` чорних вузлів, а за властивістю 4 червоні вузли не стоять поспіль → найдовший шлях ≤ `2·bh` (чорний, червоний, чорний, червоний…), найкоротший = `bh`. Отже **висота ≤ 2·bh**.
-- Піддерево з чорною висотою `bh` має щонайменше `2^bh − 1` вузлів (дерево з самих чорних, повне). Тому `n ≥ 2^bh − 1` → `bh ≤ log₂(n+1)`.
-- Разом: **висота ≤ 2·log₂(n + 1)**. Для `n = 10⁶` це ≤ 39,9.
-
-Виміряно (вставка 1, 2, 3, … n по порядку — найгірший сценарій для звичайного BST):
-
-| n | висота RB | межа 2·log₂(n+1) | ⌈log₂(n+1)⌉ (ідеал) | чорна висота | обертань на вставку |
-|---|---|---|---|---|---|
-| 7 | 4 | 6,0 | 3 | 2 | 0,43 |
-| 15 | 6 | 8,0 | 4 | 3 | 0,60 |
-| 100 | 11 | 13,3 | 7 | 6 | 0,89 |
-| 1 000 | 17 | 19,9 | 10 | 9 | 0,98 |
-| 100 000 | 31 | 33,2 | 17 | 16 | 1,00 |
-| 1 000 000 | 37 | 39,9 | 20 | 19 | 1,00 |
-
-Для порівняння: звичайний BST на тих самих даних при `n = 1000` має висоту **1000**. Випадкова вставка: 200 дерев по 1000 ключів — найбільша висота **13**; `n = 10⁵` випадкових ключів → висота **20** (log₂ ≈ 16,6), у середньому **0,605** обертань і **0,517** перефарбувань на вставку.
-
-## 4. Обертання
-
-Ті самі, що в AVL (див. [BinaryTree-AVL.md](BinaryTree-AVL.md)): `rotateLeft(x)`, `rotateRight(x)` — `O(1)`, зберігають порядок BST, змінюють лише форму.
-
-```
-     x                  y
-    / \                / \
-   A   y     ──▶     x   C
-      / \             / \
-     B   C           A   B       (rotateLeft(x); rotateRight — дзеркально)
+```text
+                 13B
+              /       \
+            8R         17R
+           /  \       /   \
+         1B    11B  15B    25B
+           \               /  \
+           6R            22R  27R
 ```
 
-## 5. Вставка
+Тут чорна висота кореня — 2 (не рахуючи сам вузол, рахуючи `NIL`): будь-який шлях вниз проходить два чорні вузли й `NIL`.
 
-1. Вставляємо як у звичайному BST, новий вузол **червоний** (щоб не порушити чорну висоту — властивість 5).
-2. Порушитись може лише: корінь став червоним (властивість 2) або **червоний батько** у червоного вузла (властивість 4). Виправляємо знизу вгору («fix-up»).
+## 2. Чому висота O(log n)
 
-Нехай `z` — новий вузол, `p` — батько (червоний), `g` — дід (він чорний, бо батько червоний), `u` — дядько. Якщо батько — ліва дитина діда (дзеркально для правої):
+- Піддерево з чорною висотою `bh` містить щонайменше `2^bh − 1` внутрішніх вузлів (індукція: обидва піддерева мають чорну висоту не менше `bh − 1`).
+- Через правило 4 на будь-якому шляху хоча б половина вузлів чорна, тож `bh ≥ h / 2`.
+- Отже `n ≥ 2^(h/2) − 1`, тобто `h ≤ 2 · log₂(n + 1)`.
 
-| Випадок | Умова | Дія |
-|---|---|---|
-| **1. Дядько червоний** | `u` червоний | перефарбувати `p` і `u` у чорний, `g` у червоний; піднятися: `z = g` (проблема може піти вгору) |
-| **2. Дядько чорний, «трикутник»** | `u` чорний, `z` — права дитина `p` | `rotateLeft(p)` → зводиться до випадку 3 |
-| **3. Дядько чорний, «лінія»** | `u` чорний, `z` — ліва дитина `p` | `p` у чорний, `g` у червоний, `rotateRight(g)` — **кінець** |
+Найдовший шлях — чергування червоних і чорних, найкоротший — лише чорні; відношення не перевищує 2. AVL обмежує висоту суворіше (`1.44 · log₂ n`), але платить за це частішими обертаннями.
 
-Наприкінці корінь завжди фарбуємо в чорний. Випадок 1 може повторюватись до кореня (`O(log n)` перефарбувань), випадки 2–3 виконуються **не більше одного разу** → **не більше 2 обертань на вставку**.
+## 3. Реалізація
 
-### Покроковий приклад (реальний вивід): вставляємо 10, 20, 30, 15, 25, 5, 1
-
-Запис дерева: `ключ+колір(ліве, праве)`, `R` — червоний, `B` — чорний, `·` — NIL.
-
-| Вставка | Дерево після вставки | Що сталося |
-|---|---|---|
-| 10 | `10B` | корінь, фарбуємо в чорний |
-| 20 | `10B(·, 20R)` | червоний під чорним — порушень немає |
-| 30 | `20B(10R, 30R)` | дядько чорний (NIL), «лінія» → `rotateLeft(10)` + перефарбування |
-| 15 | `20B(10B(·,15R), 30B)` | дядько (30) червоний → перефарбування: 10 і 30 чорні, 20 червоний → корінь знову чорний |
-| 25 | `20B(10B(·,15R), 30B(25R,·))` | батько чорний — без змін |
-| 5 | `20B(10B(5R,15R), 30B(25R,·))` | батько чорний — без змін |
-| 1 | `20B(10R(5B(1R,·),15B), 30B(25R,·))` | дядько (15) червоний → перефарбування вгору: 5 і 15 чорні, 10 червоний |
-
-Ще приклад — послідовність 1…7 (реальний вивід): `+3: rotateLeft(1)` → `2B(1R,3R)`; `+4`: дядько червоний → `2B(1B, 3B(·,4R))`; `+5`: `rotateLeft(3)` → `2B(1B, 4B(3R,5R))`; `+6`: перефарбування → `2B(1B, 4R(3B, 5B(·,6R)))`; `+7`: `rotateLeft(5)` → `2B(1B, 4R(3B, 6B(5R,7R)))`. Висота 4 для 7 елементів (ідеал 3).
-
-## 6. Видалення
-
-Складніше за вставку. Спершу — як у BST: якщо вузол має двох дітей, береться наступник (мінімум правого піддерева). Якщо **видалений (або перенесений) вузол був чорним**, порушується чорна висота — на його місці лишається «подвійно чорний» вузол `x`. Якщо видалений був червоним — нічого виправляти не треба.
-
-Нехай `x` — подвійно чорний, `w` — його брат (для `x` — ліва дитина; дзеркально інакше):
-
-| Випадок | Умова | Дія |
-|---|---|---|
-| **1** | брат `w` червоний | `w` у чорний, батько в червоний, `rotateLeft(батько)`; тепер брат чорний → випадки 2–4 |
-| **2** | `w` чорний, **обидва** його діти чорні | `w` у червоний; піднятися: `x = батько` |
-| **3** | `w` чорний, його **ближня** дитина червона, дальня чорна | ближню в чорний, `w` у червоний, `rotateRight(w)` → випадок 4 |
-| **4** | `w` чорний, **дальня** дитина червона | `w` отримує колір батька, батько й дальня дитина стають чорними, `rotateLeft(батько)` — **кінець** |
-
-Наприкінці `x` фарбуємо в чорний. Не більше **3 обертань** на видалення.
-
-Реальні приклади. Дерево `20B(10B(5R,15R), 30B(25R,40R))`:
-- видаляємо 5 (червоний лист) → `20B(10B(·,15R), …)` без виправлень;
-- видаляємо 15 (червоний) → без виправлень;
-- видаляємо 10 (чорний) → **випадок 4**: `rotateLeft(20)`, результат `30B(20B(·,25R), 40B)`.
-
-Дерево `10B(5R(3B(1R),7B), 15B(12R,20R))`: видалили 12 і 15 — без виправлень (червоний / з червоним замінником); видалення 20 → **випадок 1** (`rotateRight`), потім **випадок 2** (перефарбування, піднімання), результат `5B(3B(1R), 10B(7R))`. Чорна висота після кожного кроку збереглась (перевірка `bh = 2`).
-
-Стрес-тест: 2000 випадкових ключів, видалено 1500 по одному з перевіркою усіх властивостей після **кожного** видалення — порушень немає (залишилось 500, висота 11, bh 7); потім 5000 випадкових вставок/видалень — порушень немає.
-
-## 7. Порівняння з AVL
-
-| | AVL | Червоно-чорне |
-|---|---|---|
-| Баланс | суворий (різниця висот ≤ 1) | слабкий (найдовший шлях ≤ 2× найкоротшого) |
-| Висота | ≈ 1,44·log₂ n (у вставці по порядку 1…10⁶ ≈ 20) | ≤ 2·log₂(n+1) (при тих самих даних **37**) |
-| Пошук | трохи швидший (нижче дерево) | трохи повільніший |
-| Вставка / видалення | більше обертань | ≤ 2 / ≤ 3 обертання, переважно перефарбування |
-| Зберігає | висоту/баланс (≥ 2 біти) | 1 біт кольору |
-| Де використовується | коли пошуків багато, змін мало | коли багато змін |
-
-Червоно-чорні дерева використовують: `std::map` / `std::set` у C++ (у поширених реалізаціях), `TreeMap` / `TreeSet` у Java, бакети `HashMap` у Java при великих колізіях (від 8 елементів), ядро Linux (`rbtree`, наприклад у планувальнику процесів та таймерах). У JavaScript вбудованого червоно-чорного дерева немає (`Map`/`Set` — хеш-таблиці), тому для впорядкованого словника його пишуть самі або беруть бібліотеку.
-
-## 8. Реалізація (перевірена) на JavaScript
-
-Один спільний вузол `NIL` (чорний) замість `null` — спрощує код: у NIL завжди можна читати `.color`.
+Класична реалізація з підручника Кормена (CLRS) використовує один спільний **вузол-вартовий** `NIL` замість `null`: у нього є колір (чорний) і поле `parent`, тож у коді не треба перевіряти «а чи є дитина». Вузли зберігають посилання на батька — виправлення після вставки й видалення йдуть знизу вгору.
 
 ```js
-const RED=true, BLACK=false;
-class Node{constructor(k,c,nil){this.key=k;this.color=c;this.left=nil;this.right=nil;this.parent=nil}}
-class RBTree{
-  constructor(){this.NIL=new Node(null,BLACK,null);this.NIL.left=this.NIL.right=this.NIL.parent=this.NIL;this.root=this.NIL;this.log=[];this.rot=0;this.recolor=0}
-  rotateLeft(x){const y=x.right;x.right=y.left;if(y.left!==this.NIL)y.left.parent=x;y.parent=x.parent;
-    if(x.parent===this.NIL)this.root=y;else if(x===x.parent.left)x.parent.left=y;else x.parent.right=y;y.left=x;x.parent=y;this.rot++}
-  rotateRight(x){const y=x.left;x.left=y.right;if(y.right!==this.NIL)y.right.parent=x;y.parent=x.parent;
-    if(x.parent===this.NIL)this.root=y;else if(x===x.parent.right)x.parent.right=y;else x.parent.left=y;y.right=x;x.parent=y;this.rot++}
-  insert(key){
-    const z=new Node(key,RED,this.NIL);let y=this.NIL,x=this.root;
-    while(x!==this.NIL){y=x;x=key<x.key?x.left:x.right}
-    z.parent=y;if(y===this.NIL)this.root=z;else if(key<y.key)y.left=z;else y.right=z;
-    this.fixInsert(z);
+class RBTree {
+  NIL = { key: undefined, color: "B", left: null, right: null, parent: null };
+  root = this.NIL;
+  size = 0;
+  rotations = 0;
+
+  #rotateLeft(x) {
+    const y = x.right;
+    x.right = y.left;
+    if (y.left !== this.NIL) y.left.parent = x;
+    y.parent = x.parent;
+    if (x.parent === this.NIL) this.root = y;
+    else if (x === x.parent.left) x.parent.left = y;
+    else x.parent.right = y;
+    y.left = x;
+    x.parent = y;
+    this.rotations++;
   }
-  fixInsert(z){
-    while(z.parent.color===RED){
-      const p=z.parent,g=p.parent;
-      if(p===g.left){const u=g.right;
-        if(u.color===RED){p.color=BLACK;u.color=BLACK;g.color=RED;this.recolor++;this.log.push(`${z.key}: uncle red → recolor (p=${p.key},u=${u.key},g=${g.key})`);z=g}
-        else{ if(z===p.right){this.log.push(`${z.key}: uncle black, triangle → rotateLeft(${p.key})`);z=p;this.rotateLeft(z)}
-          z.parent.color=BLACK;z.parent.parent.color=RED;this.log.push(`${z.key}: uncle black, line → rotateRight(${z.parent.parent.key}), recolor`);this.rotateRight(z.parent.parent)}
-      } else {const u=g.left;
-        if(u.color===RED){p.color=BLACK;u.color=BLACK;g.color=RED;this.recolor++;this.log.push(`${z.key}: uncle red → recolor (p=${p.key},u=${u.key},g=${g.key})`);z=g}
-        else{ if(z===p.left){this.log.push(`${z.key}: uncle black, triangle → rotateRight(${p.key})`);z=p;this.rotateRight(z)}
-          z.parent.color=BLACK;z.parent.parent.color=RED;this.log.push(`${z.key}: uncle black, line → rotateLeft(${z.parent.parent.key}), recolor`);this.rotateLeft(z.parent.parent)}
-      }
+
+  #rotateRight(x) {
+    const y = x.left;
+    x.left = y.right;
+    if (y.right !== this.NIL) y.right.parent = x;
+    y.parent = x.parent;
+    if (x.parent === this.NIL) this.root = y;
+    else if (x === x.parent.right) x.parent.right = y;
+    else x.parent.left = y;
+    y.right = x;
+    x.parent = y;
+    this.rotations++;
+  }
+
+  find(key) {
+    let n = this.root;
+    while (n !== this.NIL && n.key !== key) n = key < n.key ? n.left : n.right;
+    return n === this.NIL ? null : n;
+  }
+
+  has(key) {
+    return this.find(key) !== null;
+  }
+
+  insert(key) {
+    let parent = this.NIL;
+    let cur = this.root;
+    while (cur !== this.NIL) {
+      parent = cur;
+      if (key === cur.key) return false;
+      cur = key < cur.key ? cur.left : cur.right;
     }
-    this.root.color=BLACK;
-  }
-  transplant(u,v){if(u.parent===this.NIL)this.root=v;else if(u===u.parent.left)u.parent.left=v;else u.parent.right=v;v.parent=u.parent}
-  minimum(x){while(x.left!==this.NIL)x=x.left;return x}
-  find(k){let x=this.root;while(x!==this.NIL&&x.key!==k)x=k<x.key?x.left:x.right;return x}
-  delete(key){
-    const z=this.find(key);if(z===this.NIL)return false;
-    let y=z,yc=y.color,x;
-    if(z.left===this.NIL){x=z.right;this.transplant(z,z.right)}
-    else if(z.right===this.NIL){x=z.left;this.transplant(z,z.left)}
-    else{y=this.minimum(z.right);yc=y.color;x=y.right;
-      if(y.parent===z)x.parent=y;else{this.transplant(y,y.right);y.right=z.right;y.right.parent=y}
-      this.transplant(z,y);y.left=z.left;y.left.parent=y;y.color=z.color}
-    if(yc===BLACK)this.fixDelete(x);
+    const z = { key, color: "R", left: this.NIL, right: this.NIL, parent };
+    if (parent === this.NIL) this.root = z;
+    else if (key < parent.key) parent.left = z;
+    else parent.right = z;
+    this.size++;
+    this.#insertFix(z);
     return true;
   }
-  fixDelete(x){
-    while(x!==this.root&&x.color===BLACK){
-      if(x===x.parent.left){let w=x.parent.right;
-        if(w.color===RED){w.color=BLACK;x.parent.color=RED;this.log.push('case1: sibling red → rotateLeft(parent)');this.rotateLeft(x.parent);w=x.parent.right}
-        if(w.left.color===BLACK&&w.right.color===BLACK){w.color=RED;this.log.push('case2: sibling black, both nephews black → sibling red, go up');x=x.parent}
-        else{ if(w.right.color===BLACK){w.left.color=BLACK;w.color=RED;this.log.push('case3: near nephew red → rotateRight(sibling)');this.rotateRight(w);w=x.parent.right}
-          w.color=x.parent.color;x.parent.color=BLACK;w.right.color=BLACK;this.log.push('case4: far nephew red → rotateLeft(parent), recolor, done');this.rotateLeft(x.parent);x=this.root}
-      } else {let w=x.parent.left;
-        if(w.color===RED){w.color=BLACK;x.parent.color=RED;this.log.push('case1: sibling red → rotateRight(parent)');this.rotateRight(x.parent);w=x.parent.left}
-        if(w.right.color===BLACK&&w.left.color===BLACK){w.color=RED;this.log.push('case2: sibling black, both nephews black → sibling red, go up');x=x.parent}
-        else{ if(w.left.color===BLACK){w.right.color=BLACK;w.color=RED;this.log.push('case3: near nephew red → rotateLeft(sibling)');this.rotateLeft(w);w=x.parent.left}
-          w.color=x.parent.color;x.parent.color=BLACK;w.left.color=BLACK;this.log.push('case4: far nephew red → rotateRight(parent), recolor, done');this.rotateRight(x.parent);x=this.root}
+
+  #insertFix(z) {
+    while (z.parent.color === "R") {
+      const gp = z.parent.parent;
+      if (z.parent === gp.left) {
+        const uncle = gp.right;
+        if (uncle.color === "R") {
+          z.parent.color = "B";
+          uncle.color = "B";
+          gp.color = "R";
+          z = gp;
+        } else {
+          if (z === z.parent.right) {
+            z = z.parent;
+            this.#rotateLeft(z);
+          }
+          z.parent.color = "B";
+          z.parent.parent.color = "R";
+          this.#rotateRight(z.parent.parent);
+        }
+      } else {
+        const uncle = gp.left;
+        if (uncle.color === "R") {
+          z.parent.color = "B";
+          uncle.color = "B";
+          gp.color = "R";
+          z = gp;
+        } else {
+          if (z === z.parent.left) {
+            z = z.parent;
+            this.#rotateRight(z);
+          }
+          z.parent.color = "B";
+          z.parent.parent.color = "R";
+          this.#rotateLeft(z.parent.parent);
+        }
       }
     }
-    x.color=BLACK;
+    this.root.color = "B";
   }
-  height(n=this.root){return n===this.NIL?0:1+Math.max(this.height(n.left),this.height(n.right))}
-  size(n=this.root){return n===this.NIL?0:1+this.size(n.left)+this.size(n.right)}
-  check(){ // returns black height or throws
-    const NIL=this.NIL; if(this.root.color!==BLACK)throw Error('root red');
-    const rec=(n)=>{ if(n===NIL)return 1; if(n.color===RED&&(n.left.color===RED||n.right.color===RED))throw Error('red-red at '+n.key);
-      if(n.left!==NIL&&!(n.left.key<n.key))throw Error('bst');if(n.right!==NIL&&!(n.right.key>n.key))throw Error('bst');
-      const a=rec(n.left),b=rec(n.right);if(a!==b)throw Error('black height at '+n.key);return a+(n.color===BLACK?1:0)};
-    return rec(this.root)-1; // без NIL
-  }
-  show(n=this.root){return n===this.NIL?'·':`${n.key}${n.color===RED?'R':'B'}(${this.show(n.left)},${this.show(n.right)})`}
-}
 
+  #transplant(u, v) {
+    if (u.parent === this.NIL) this.root = v;
+    else if (u === u.parent.left) u.parent.left = v;
+    else u.parent.right = v;
+    v.parent = u.parent;
+  }
+
+  delete(key) {
+    const z = this.find(key);
+    if (!z) return false;
+    let y = z;
+    let yColor = y.color;
+    let x;
+    if (z.left === this.NIL) {
+      x = z.right;
+      this.#transplant(z, z.right);
+    } else if (z.right === this.NIL) {
+      x = z.left;
+      this.#transplant(z, z.left);
+    } else {
+      y = z.right;
+      while (y.left !== this.NIL) y = y.left;
+      yColor = y.color;
+      x = y.right;
+      if (y.parent === z) x.parent = y;
+      else {
+        this.#transplant(y, y.right);
+        y.right = z.right;
+        y.right.parent = y;
+      }
+      this.#transplant(z, y);
+      y.left = z.left;
+      y.left.parent = y;
+      y.color = z.color;
+    }
+    this.size--;
+    if (yColor === "B") this.#deleteFix(x);
+    return true;
+  }
+
+  #deleteFix(x) {
+    while (x !== this.root && x.color === "B") {
+      if (x === x.parent.left) {
+        let w = x.parent.right;
+        if (w.color === "R") {
+          w.color = "B";
+          x.parent.color = "R";
+          this.#rotateLeft(x.parent);
+          w = x.parent.right;
+        }
+        if (w.left.color === "B" && w.right.color === "B") {
+          w.color = "R";
+          x = x.parent;
+        } else {
+          if (w.right.color === "B") {
+            w.left.color = "B";
+            w.color = "R";
+            this.#rotateRight(w);
+            w = x.parent.right;
+          }
+          w.color = x.parent.color;
+          x.parent.color = "B";
+          w.right.color = "B";
+          this.#rotateLeft(x.parent);
+          x = this.root;
+        }
+      } else {
+        let w = x.parent.left;
+        if (w.color === "R") {
+          w.color = "B";
+          x.parent.color = "R";
+          this.#rotateRight(x.parent);
+          w = x.parent.left;
+        }
+        if (w.right.color === "B" && w.left.color === "B") {
+          w.color = "R";
+          x = x.parent;
+        } else {
+          if (w.left.color === "B") {
+            w.right.color = "B";
+            w.color = "R";
+            this.#rotateLeft(w);
+            w = x.parent.left;
+          }
+          w.color = x.parent.color;
+          x.parent.color = "B";
+          w.left.color = "B";
+          this.#rotateRight(x.parent);
+          x = this.root;
+        }
+      }
+    }
+    x.color = "B";
+  }
+
+  *[Symbol.iterator]() {
+    const stack = [];
+    let n = this.root;
+    while (n !== this.NIL || stack.length) {
+      while (n !== this.NIL) {
+        stack.push(n);
+        n = n.left;
+      }
+      n = stack.pop();
+      yield n.key;
+      n = n.right;
+    }
+  }
+
+  get height() {
+    const h = (n) => (n === this.NIL ? 0 : 1 + Math.max(h(n.left), h(n.right)));
+    return h(this.root);
+  }
+
+  validate() {
+    if (this.root.color !== "B") return "red root";
+    const check = (n, lo, hi) => {
+      if (n === this.NIL) return 1;
+      if (!((lo === null || lo < n.key) && (hi === null || n.key < hi))) throw new Error(`order at ${n.key}`);
+      if (n.color === "R" && (n.left.color === "R" || n.right.color === "R")) throw new Error(`red-red at ${n.key}`);
+      if (n.left !== this.NIL && n.left.parent !== n) throw new Error(`parent at ${n.left.key}`);
+      if (n.right !== this.NIL && n.right.parent !== n) throw new Error(`parent at ${n.right.key}`);
+      const l = check(n.left, lo, n.key);
+      const r = check(n.right, n.key, hi);
+      if (l !== r) throw new Error(`black height at ${n.key}`);
+      return l + (n.color === "B" ? 1 : 0);
+    };
+    try {
+      return `ok bh=${check(this.root, null, null) - 1}`;
+    } catch (e) {
+      return e.message;
+    }
+  }
+
+  show() {
+    const out = [];
+    let level = this.root === this.NIL ? [] : [this.root];
+    while (level.length) {
+      out.push(level.map((n) => `${n.key}${n.color}`).join(" "));
+      level = level.flatMap((n) => [n.left, n.right].filter((c) => c !== this.NIL));
+    }
+    return out;
+  }
+}
+const rb = (keys) => {
+  const t = new RBTree();
+  for (const k of keys) t.insert(k);
+  return t;
+};
 ```
 
-Використання:
+`show()` повертає рядки за рівнями (`13B` — ключ 13, чорний), `validate()` — `ok bh=…` або опис першого порушення.
+
+```js
+const t = rb([13, 8, 17, 1, 11, 15, 25, 6, 22, 27]);
+console.log(t.show(), t.validate(), t.height, t.rotations);
+```
+
+```text
+▶ [ '13B', '8R 17R', '1B 11B 15B 25B', '6R 22R 27R' ] ok bh=2 4 0
+```
+
+## 4. Вставка
+
+Новий вузол вставляється як у звичайний BST і фарбується в **червоний** — так чорна висота не змінюється (правило 5 не порушується), а порушитися може лише правило 4 (червоний батько) або 2 (новий вузол — корінь). Виправлення залежить від кольору **дядька** — брата батька:
+
+| Випадок | Умова | Дія |
+|---|---|---|
+| 1 | дядько червоний | перефарбувати батька й дядька в чорний, діда — в червоний; продовжити з діда |
+| 2 | дядько чорний, вузол — «внутрішній» онук (трикутник) | поворот навколо батька, перетворює на випадок 3 |
+| 3 | дядько чорний, вузол — «зовнішній» онук (лінія) | батько → чорний, дід → червоний, поворот навколо діда; кінець |
+
+Випадок 1 може підніматися до кореня (O(log n) перефарбувань), але обертань загалом щонайбільше два: випадки 2 і 3 завершують виправлення. Наприкінці корінь завжди перефарбовується в чорний.
+
 ```js
 const t = new RBTree();
-for (const k of [10, 20, 30, 15, 25, 5, 1]) t.insert(k);
-t.show();     // "20B(10R(5B(1R(·,·),·),15B(·,·)),30B(25R(·,·),·))"
-t.find(25);   // вузол або t.NIL
-t.delete(10);
-t.height();   // висота
-t.check();    // перевіряє властивості 2, 4, 5 і порядок BST; повертає чорну висоту
+const trace = [];
+for (const k of [10, 20, 30, 15, 25, 5, 1]) {
+  t.insert(k);
+  trace.push(`${k}: ${t.show().join(" | ")} (rot ${t.rotations})`);
+}
+console.log(trace.join("\n"));
 ```
 
-## 9. Складність
+```text
+▶ 10: 10B (rot 0)
+▶ 20: 10B | 20R (rot 0)
+▶ 30: 20B | 10R 30R (rot 1)
+▶ 15: 20B | 10B 30B | 15R (rot 1)
+▶ 25: 20B | 10B 30B | 15R 25R (rot 1)
+▶ 5: 20B | 10B 30B | 5R 15R 25R (rot 1)
+▶ 1: 20B | 10R 30B | 5B 15B 25R | 1R (rot 1)
+```
 
-| Операція | Час |
-|---|---|
-| пошук `find` | `O(log n)` |
-| вставка | `O(log n)` (≤ 2 обертання) |
-| видалення | `O(log n)` (≤ 3 обертання) |
-| мінімум / максимум / наступник | `O(log n)` |
-| обхід in-order | `O(n)` |
-| пам'ять | `O(n)` (+ 1 біт кольору на вузол) |
+- `10` — корінь, перефарбовується в чорний.
+- `20` — червоний син чорного: нічого робити.
+- `30` — батько 20 червоний, дядько (`NIL`) чорний, лінія праворуч → лівий поворот навколо 10.
+- `15` — дядько 30 червоний → перефарбування, 20 стає червоним, але це корінь → знову чорний.
+- `25` і `5` — їхні батьки (30 і 10) чорні: нічого робити.
+- `1` — батько 5 червоний, дядько 15 теж червоний → перефарбування: 5 і 15 стають чорними, 10 — червоним; батько 10 (корінь 20) чорний, тож виправлення завершено без обертань.
 
-Виміряно (200 000 випадкових ключів, ця машина): вставка в `RBTree` ≈ 77 мс, пошук ≈ 42 мс, вставка в `Map` ≈ 11 мс — хеш-таблиця швидша, але **не впорядкована**: червоно-чорне дерево дає ще й порядок, діапазони й «найближчий ключ».
+Трикутник (два обертання) видно на вставці `30, 10, 20`: 20 — правий син лівого сина, тож спершу лівий поворот навколо 10, потім правий навколо 30.
 
-## 10. Зв'язок з 2-3-4 деревом
+## 5. Видалення
 
-Червоно-чорне дерево — це 2-3-4 дерево (B-дерево порядку 4), записане як бінарне: чорний вузол + його червоні діти зливаються в один вузол 2-3-4. Чорний вузол без червоних дітей = 2-вузол; з одним червоним = 3-вузол; з двома = 4-вузол. Обертання й перефарбування — це розщеплення й злиття вузлів 2-3-4 дерева. Звідси й рівність чорних висот: у B-дереві всі листки на одній глибині.
+Видалення складніше. Спершу звичайне видалення BST: вузол з двома дітьми замінюється наступником. Якщо фізично прибраний вузол (`y`) був **червоним**, жодне правило не порушується. Якщо **чорним** — на шляху через його місце бракує одного чорного вузла; вузол `x`, що зайняв місце, вважається «подвійно чорним», і виправлення розглядає його **брата** `w`:
 
-## 11. Типові помилки
+| Випадок | Умова | Дія |
+|---|---|---|
+| 1 | брат червоний | перефарбувати і повернути навколо батька — зводиться до випадків 2–4 |
+| 2 | брат чорний, обидва його сини чорні | брат → червоний, «подвійна чорнота» піднімається до батька |
+| 3 | брат чорний, ближній син червоний, дальній чорний | поворот навколо брата — зводиться до випадку 4 |
+| 4 | брат чорний, дальній син червоний | перефарбувати, поворот навколо батька; кінець |
 
-1. Фарбувати новий вузол у **чорний** — зламає чорну висоту; новий вузол завжди червоний.
-2. Забути пофарбувати **корінь** у чорний після fix-up.
-3. Не оновити **батьків** (`parent`) при обертанні й `transplant`.
-4. Використовувати `null` замість NIL-сторожа й забути, що NIL чорний — зламає перевірки кольору дядька/брата.
-5. Забути, що перенесений наступник при видаленні **успадковує колір** видаленого вузла.
-6. Плутати випадки 3 і 4 при видаленні (ближня/дальня дитина брата).
-7. Очікувати ідеального балансу: висота може бути до 2× більшою за ідеал (37 проти 20 для 10⁶).
-8. Тестувати лише на випадкових даних — перевір і відсортовані (`1…n`).
+Обертань щонайбільше три (1, 3, 4); випадок 2 може підніматися до кореня, але лише перефарбовує.
 
-## 12. Алгоритм (коротко)
+```js
+const t = rb([10, 5, 15, 1, 7, 12, 20, 6]);
+const steps = [t.show().join(" | ")];
+for (const k of [1, 10, 15]) {
+  t.delete(k);
+  steps.push(`-${k}: ${t.show().join(" | ")} ${t.validate()}`);
+}
+console.log(steps.join("\n"));
+```
 
-1. Вставка: як у BST, новий вузол **червоний**.
-2. Дядько червоний → перефарбувати `p`, `u`, `g`, піднятися до діда.
-3. Дядько чорний, «трикутник» → обертання навколо батька, далі як «лінія».
-4. Дядько чорний, «лінія» → перефарбувати й обернути діда; кінець.
-5. Корінь завжди чорний.
-6. Видалення: якщо видалений чорний — виправити «подвійно чорний» випадками 1–4 з брата.
-7. Висота ≤ 2·log₂(n+1) — тому всі операції `O(log n)`.
+```text
+▶ 10B | 5R 15B | 1B 7B 12R 20R | 6R
+▶ -1: 10B | 6R 15B | 5B 7B 12R 20R ok bh=2
+▶ -10: 12B | 6R 15B | 5B 7B 20R ok bh=2
+▶ -15: 12B | 6R 20B | 5B 7B ok bh=2
+```
+
+## 6. Зв'язок з 2-3-4 і 2-3 деревами
+
+Червоно-чорне дерево — це **двійкове кодування 2-3-4 дерева** (B-дерева порядку 4, [B-Tree.md](../B-Tree/B-Tree.md)). Чорний вузол разом з його червоними дітьми — один вузол 2-3-4 дерева з 1, 2 або 3 ключами. Тоді:
+
+- правило 4 означає, що «великий» вузол має не більше трьох ключів;
+- правило 5 означає, що всі листи 2-3-4 дерева на однаковій глибині — а 2-3-4 дерево завжди ідеально збалансоване за висотою;
+- випадок 1 вставки (перефарбування) — розщеплення переповненого вузла з підняттям середнього ключа вгору;
+- обертання — перестановка ключів усередині одного «великого» вузла.
+
+**Ліворуч-орієнтоване червоно-чорне дерево** (LLRB, Седжвік, 2008) додає правило «червоні посилання лише ліворуч». Тоді воно відповідає 2-3 дереву і вставка вміщується в кілька рядків:
+
+```js
+const isRed = (n) => n !== null && n.red;
+const rotL = (h) => {
+  const x = h.right;
+  h.right = x.left;
+  x.left = h;
+  x.red = h.red;
+  h.red = true;
+  return x;
+};
+const rotR = (h) => {
+  const x = h.left;
+  h.left = x.right;
+  x.right = h;
+  x.red = h.red;
+  h.red = true;
+  return x;
+};
+const flip = (h) => {
+  h.red = !h.red;
+  h.left.red = !h.left.red;
+  h.right.red = !h.right.red;
+};
+const llrbInsert = (root, key) => {
+  const ins = (h) => {
+    if (!h) return { key, red: true, left: null, right: null };
+    if (key < h.key) h.left = ins(h.left);
+    else if (key > h.key) h.right = ins(h.right);
+    if (isRed(h.right) && !isRed(h.left)) h = rotL(h);
+    if (isRed(h.left) && isRed(h.left.left)) h = rotR(h);
+    if (isRed(h.left) && isRed(h.right)) flip(h);
+    return h;
+  };
+  const r = ins(root);
+  r.red = false;
+  return r;
+};
+const llrbShow = (root) => {
+  const out = [];
+  let level = root ? [root] : [];
+  while (level.length) {
+    out.push(level.map((n) => `${n.key}${n.red ? "R" : "B"}`).join(" "));
+    level = level.flatMap((n) => [n.left, n.right].filter(Boolean));
+  }
+  return out;
+};
+```
+
+```js
+let root = null;
+for (let k = 1; k <= 7; k++) root = llrbInsert(root, k);
+console.log(llrbShow(root), rb([1, 2, 3, 4, 5, 6, 7]).show());
+```
+
+```text
+▶ [ '4B', '2B 6B', '1B 3B 5B 7B' ] [ '2B', '1B 4R', '3B 6B', '5R 7R' ]
+```
+
+Три рядки балансування: «червоне праворуч → поворот ліворуч», «два червоні поспіль ліворуч → поворот праворуч», «обидва сини червоні → перефарбувати» (розщеплення 4-вузла).
+
+## 7. Порівняння
+
+| | Червоно-чорне | AVL | B-дерево | Skip list |
+|---|---|---|---|---|
+| висота | ≤ 2 log₂(n+1) | ≤ 1.44 log₂ n | log_t n | O(log n) очікувано |
+| обертань на вставку | ≤ 2 | ≤ 2 | — (розщеплення) | — |
+| обертань на видалення | ≤ 3 | до O(log n) | — (злиття) | — |
+| додаткова пам'ять | 1 біт | висота | — | у середньому 1 посилання |
+| де | `std::map`, `TreeMap`, Linux | словники для читання | диски, бази даних | Redis, LevelDB, конкурентні структури |
+
+Обидва збалансовані дерева мають O(log n) на пошук, вставку й видалення; червоно-чорне — менше роботи на зміну, AVL — коротший пошук. У JavaScript немає вбудованого впорядкованого словника: `Map` і `Set` — хеш-таблиці з порядком вставки ([Map.md](../Map/Map.md)), тож для впорядкованих даних беруть бібліотеку або пишуть дерево самі.
+
+## Кілька способів зрозуміти
+
+**1. Як правило про шляхи.** Чорні вузли задають «справжню» висоту — вона однакова на всіх шляхах. Червоні вузли — «вставки», що дозволяють шляху бути довшим, але не більше ніж удвічі, бо два червоні поспіль заборонені. Дерево балансується не за висотою, а за чорною висотою.
+
+**2. Як закодоване 2-3-4 дерево.** Чорний вузол з червоними дітьми — один вузол з кількома ключами. 2-3-4 дерево завжди ідеально збалансоване; червоно-чорне — лише спосіб зберігати його в двійкових вузлах. Перефарбування — розщеплення, обертання — переупорядкування всередині вузла.
+
+**3. Як ліниве балансування.** AVL відновлює майже ідеальний баланс після кожної зміни, червоно-чорне — лише стільки, скільки треба для гарантії ×2. Менше роботи на вставку й видалення — трохи довший пошук.
+
+**4. Як скінченний автомат випадків.** Виправлення після вставки — три випадки за кольором дядька і формою (лінія чи трикутник), після видалення — чотири за кольором брата і його синів. Кожен випадок або завершує роботу обертанням, або перефарбовує й піднімає проблему на рівень вище.
+
+## Типові помилки
+
+| Помилка | Що відбувається | Як правильно |
+|---|---|---|
+| фарбувати новий вузол у чорний | порушується чорна висота на всьому шляху | новий вузол червоний |
+| забути перефарбувати корінь у чорний | червоний корінь після випадку 1 | `root.color = "B"` наприкінці |
+| `null` замість `NIL`-вартового з кольором | `TypeError` при читанні `.color` у випадках видалення | спільний чорний `NIL` або перевірки `isRed(n)` |
+| не оновлювати `parent` в обертаннях | виправлення йде не тим шляхом | оновлювати `parent` трьох вузлів і посилання діда |
+| плутати лінію й трикутник | одинарне обертання ламає порядок або колір | трикутник спершу перетворити на лінію |
+| виправляти після видалення червоного вузла | зайві обертання, можливі помилки | виправлення лише якщо прибраний вузол чорний |
+| перевіряти лише відсутність червоних пар | дерево з різною чорною висотою вважається коректним | перевіряти всі п'ять правил |
+| очікувати `Map` у JS упорядкованим за ключами | порядок вставки, а не ключів | дерево або сортування ключів |
+
+## Шпаргалка
+
+```js
+правила: корінь чорний; NIL чорні; немає червоних пар; однакова чорна висота на всіх шляхах
+h ≤ 2 log₂(n + 1); піддерево з bh має ≥ 2^bh − 1 вузлів
+вставка: BST-вставка червоного вузла; поки батько червоний:
+  дядько червоний → батько, дядько = B, дід = R, z = дід
+  дядько чорний → (трикутник: поворот навколо батька) → батько = B, дід = R, поворот навколо діда
+  root.color = B
+видалення: BST-видалення; якщо прибраний вузол чорний → fix(x) за братом w:
+  w червоний → поворот; w і його сини чорні → w = R, вгору; ближній червоний → поворот w; дальній червоний → поворот батька, кінець
+LLRB: red right → rotL; red left-left → rotR; обидва червоні → flip
+```
 
 ## Задачі для закріплення
 
-20 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
+У задачах доступні `RBTree` (методи `insert`, `delete`, `has`, `find`, ітератор, `size`, `height`, `rotations`, `validate()`, `show()`), `rb(keys)` — дерево з ключів, LLRB-функції `llrbInsert(root, key)`, `llrbShow(root)`, `isRed`, а також `N(key, color, left, right)` для ручної побудови вузлів (`null` — `NIL`) і `rbCheck(node)` для перевірки правил на такому дереві.
 
-### Рівень 1. Основи
+### Рівень 1. Правила і чорна висота
 
-**1.** Назвіть п'ять властивостей червоно-чорного дерева.
-
-**2.** Чому з цих властивостей випливає висота `O(log n)`?
-
-**3.** Які дві дії застосовують при порушенні правил після вставки?
-
-**4.** Чому нові вузли при вставці фарбують у червоний?
-
-**5.** Коли червоно-чорне дерево краще за AVL?
-
-### Рівень 2. Методи й поведінка
-
-**6.** Яка структура відповідає червоно-чорному дереву в 2-3-4 дереві?
-
-**7.** Яка максимальна висота червоно-чорного дерева з 1023 вузлів (оцінка `2·log₂(n+1)`)?
+**1.** Що виведе код?
 
 ```js
-2 * Math.log2(1023 + 1)
+const valid = N(10, "B", N(5, "R", N(1, "B"), N(7, "B")), N(20, "B"));
+const redRoot = N(10, "R", N(5, "B"), N(20, "B"));
+const redRed = N(10, "B", N(5, "R", N(1, "R")), N(20, "R"));
+const unequal = N(10, "B", N(5, "B", N(1, "B")), N(20, "B"));
+console.log([valid, redRoot, redRed, unequal].map(rbCheck));
 ```
 
-**8.** Якщо чорна висота кореня 3, яка мінімальна й максимальна кількість вузлів на шляху до листка?
+**2.** Що виведе код?
 
 ```js
-[3, 2 * 3]
+console.log(rbCheck(null), rbCheck(N(1, "B")), rbCheck(N(2, "B", N(1, "R"), N(3, "R"))), rbCheck(N(2, "B", N(1, "B"), N(3, "B"))), rbCheck(N(2, "B", N(1, "B"))));
 ```
 
-**9.** Яка мінімальна кількість вузлів у червоно-чорному дереві з чорною висотою `bh` (без листків-null)?
+**3.** Що виведе код?
 
 ```js
-[1, 2, 3, 4].map(bh => 2 ** bh - 1)
+const minNodes = Array.from({ length: 6 }, (_, bh) => 2 ** bh - 1);
+const maxHeight = [1, 10, 100, 1000, 1_000_000].map((n) => Math.floor(2 * Math.log2(n + 1)));
+console.log(minNodes, maxHeight);
 ```
 
-**10.** Скільки обертань на вставку в червоно-чорне дерево гарантовано не більше?
+**4.** Що виведе код?
 
 ```js
-2
+const t = rb([1, 2, 3, 4, 5, 6, 7]);
+console.log(t.show(), t.validate(), t.height);
 ```
 
-### Рівень 3. Нюанси та пастки
-
-**11.** Скільки обертань на видалення гарантовано не більше?
+**5.** Що виведе код?
 
 ```js
-3
+const t = rb(Array.from({ length: 15 }, (_, i) => i + 1));
+const colors = { R: 0, B: 0 };
+const walk = (n) => {
+  if (n === t.NIL) return;
+  colors[n.color]++;
+  walk(n.left);
+  walk(n.right);
+};
+walk(t.root);
+console.log(colors, t.validate(), t.height);
 ```
 
-**12.** Який колір має корінь після перефарбування, що піднялося вгору?
+**6.** Що виведе код?
 
 ```js
-'чорний — корінь завжди перефарбовують у чорний'
+const rows = [10, 100, 1000, 10000].map((n) => {
+  const t = rb(Array.from({ length: n }, (_, i) => i));
+  return [n, t.height, t.validate(), t.height <= 2 * Math.log2(n + 1)];
+});
+console.log(rows);
 ```
 
-**13.** Напишіть перевірку `validRB(root)` для властивостей 2, 4, 5. Дерево: чорний корінь 10, червоні 5 і 15.
+**7.** Що виведе код?
 
 ```js
-const R = 'R', Bk = 'B'
-const n = (v, c, l = null, r = null) => ({ v, c, l, r })
-function validRB(root) {
-  if (!root) return true
-  if (root.c !== Bk) return false
-  let ok = true
-  const bh = x => {
-    if (!x) return 1
-    if (x.c === R && ((x.l && x.l.c === R) || (x.r && x.r.c === R))) ok = false
-    const l = bh(x.l), r = bh(x.r)
-    if (l !== r) ok = false
-    return l + (x.c === Bk ? 1 : 0)
-  }
-  bh(root)
-  return ok
+const longest = (n, NIL) => (n === NIL ? 0 : 1 + Math.max(longest(n.left, NIL), longest(n.right, NIL)));
+const shortest = (n, NIL) => (n === NIL ? 0 : 1 + Math.min(shortest(n.left, NIL), shortest(n.right, NIL)));
+const t = rb(Array.from({ length: 100 }, (_, i) => i));
+console.log(longest(t.root, t.NIL), shortest(t.root, t.NIL), longest(t.root, t.NIL) <= 2 * shortest(t.root, t.NIL));
+```
+
+**8.** Що виведе код?
+
+```js
+const t = rb([20, 10, 30]);
+t.root.left.color = "B";
+const a = t.validate();
+t.root.left.color = "R";
+t.root.color = "R";
+const b = t.validate();
+t.root.color = "B";
+t.root.left.key = 25;
+console.log(a, b, t.validate());
+```
+
+### Рівень 2. Вставка
+
+**9.** Що виведе код?
+
+```js
+const t = rb([10, 20, 30]);
+console.log(t.show(), t.rotations);
+```
+
+**10.** Що виведе код?
+
+```js
+const t = rb([10, 5, 15]);
+const before = t.rotations;
+t.insert(1);
+console.log(t.show(), t.rotations - before, t.validate());
+```
+
+**11.** Що виведе код?
+
+```js
+const t = rb([30, 10, 20]);
+console.log(t.show(), t.rotations);
+```
+
+**12.** Що виведе код?
+
+```js
+const t = rb([10, 30, 20]);
+console.log(t.show(), t.rotations);
+```
+
+**13.** Що виведе код?
+
+```js
+const t = rb([10, 20]);
+console.log(t.show(), t.insert(20), t.insert(15), t.show(), t.size);
+```
+
+**14.** Що виведе код?
+
+```js
+const t = rb([8, 4, 12, 2, 6, 10, 14]);
+const before = t.show();
+t.insert(1);
+console.log(before, t.show(), t.rotations);
+```
+
+**15.** Що виведе код?
+
+```js
+const t = rb(["m", "c", "x", "a", "e"]);
+console.log(t.show(), [...t].join(""), t.validate());
+```
+
+**16.** Що виведе код?
+
+```js
+const t = new RBTree();
+let maxRot = 0;
+let seed = 3;
+for (let i = 0; i < 3000; i++) {
+  const before = t.rotations;
+  t.insert((seed = (seed * 16807) % 2147483647) % 100000);
+  maxRot = Math.max(maxRot, t.rotations - before);
 }
+console.log(maxRot, t.validate().startsWith("ok"), t.size > 2900);
 ```
 
-**14.** Напишіть `blackHeight(root)`.
+**17.** Що виведе код?
 
 ```js
-const n = (v, c, l = null, r = null) => ({ v, c, l, r })
-const blackHeight = x => (!x ? 0 : blackHeight(x.l) + (x.c === 'B' ? 1 : 0))
+const sorted = rb(Array.from({ length: 1000 }, (_, i) => i));
+let seed = 11;
+const random = rb(Array.from({ length: 1000 }, () => (seed = (seed * 16807) % 2147483647)));
+console.log(sorted.height, sorted.rotations, random.height <= 20, random.rotations < sorted.rotations);
 ```
 
-**15.** Напишіть `countRed(root)` — кількість червоних вузлів.
+**18.** Що виведе код?
 
 ```js
-const n = (v, c, l = null, r = null) => ({ v, c, l, r })
-const countRed = x => (!x ? 0 : (x.c === 'R' ? 1 : 0) + countRed(x.l) + countRed(x.r))
+const t = rb([41, 38, 31, 12, 19, 8]);
+console.log(t.show(), t.validate());
 ```
 
-### Рівень 4. Практика й реалізація
-
-**16.** Напишіть `recolorUncle(parent, uncle, grand)` для випадку «дядько червоний»: перефарбувати батька та дядька в чорний, діда — у червоний. Який результат?
+**19.** Що виведе код?
 
 ```js
-const n = (c) => ({ c })
-function recolor(parent, uncle, grand) { parent.c = 'B'; uncle.c = 'B'; grand.c = 'R' }
+const t = rb([5, 3, 8, 1, 4, 7, 9]);
+const newNode = (() => {
+  t.insert(6);
+  return t.find(6);
+})();
+console.log(newNode.color, newNode.parent.key, newNode.parent.color, t.show());
 ```
 
-**17.** Скільки вузлів у найкоротшому і найдовшому шляху від кореня до листка у дереві, чорна висота якого 4?
+**20.** Що виведе код?
 
 ```js
-const minLen = bh => bh
-const maxLen = bh => 2 * bh
+const t = new RBTree();
+const roots = [];
+for (const k of [1, 2, 3, 4, 5, 6, 7, 8]) {
+  t.insert(k);
+  roots.push(t.root.key);
+}
+console.log(roots.join(" "), t.show());
 ```
 
-**18.** Напишіть `isRedParentOk(x)` — чи червоний вузол не має червоних дітей.
+### Рівень 3. Видалення
+
+**21.** Що виведе код?
 
 ```js
-const n = (v, c, l = null, r = null) => ({ v, c, l, r })
-const isRedParentOk = x => !x || ((x.c !== 'R' || ((!x.l || x.l.c !== 'R') && (!x.r || x.r.c !== 'R'))) && isRedParentOk(x.l) && isRedParentOk(x.r))
+const t = rb([10, 5, 15, 1]);
+const before = t.rotations;
+t.delete(1);
+console.log(t.show(), t.rotations - before, t.validate());
 ```
 
-**19.** Оцініть висоту: напишіть `maxHeightRB(n)` за формулою `floor(2·log₂(n+1))`.
+**22.** Що виведе код?
 
 ```js
-const maxHeightRB = n => Math.floor(2 * Math.log2(n + 1))
+const t = rb([10, 5, 15, 1, 7]);
+t.delete(15);
+console.log(t.show(), t.validate());
 ```
 
-**20.** Порівняйте оцінки висоти AVL (`1.44·log₂(n+2)`) і RB (`2·log₂(n+1)`) для `n = 1000000`.
+**23.** Що виведе код?
 
 ```js
-const avlH = n => 1.44 * Math.log2(n + 2)
-const rbH = n => 2 * Math.log2(n + 1)
+const t = rb([20, 10, 30, 5, 15, 25, 35]);
+t.delete(20);
+console.log(t.root.key, t.show(), t.validate());
 ```
+
+**24.** Що виведе код?
+
+```js
+const t = rb([1, 2, 3]);
+console.log(t.delete(4), t.delete(2), t.show(), t.delete(1), t.delete(3), t.root === t.NIL, t.size, t.show());
+```
+
+**25.** Що виведе код?
+
+```js
+const t = rb(Array.from({ length: 31 }, (_, i) => i));
+const results = [];
+for (let k = 0; k < 31; k++) {
+  t.delete(k);
+  if (!t.validate().startsWith("ok")) results.push(k);
+}
+console.log(results, t.size, t.root === t.NIL);
+```
+
+**26.** Що виведе код?
+
+```js
+const t = new RBTree();
+let seed = 21;
+const rand = () => (seed = (seed * 16807) % 2147483647) % 5000;
+for (let i = 0; i < 3000; i++) t.insert(rand());
+let maxRot = 0;
+for (let i = 0; i < 3000; i++) {
+  const before = t.rotations;
+  t.delete(rand());
+  maxRot = Math.max(maxRot, t.rotations - before);
+}
+console.log(maxRot, maxRot <= 3, t.validate().startsWith("ok"));
+```
+
+**27.** Що виведе код?
+
+```js
+const t = rb([10, 5, 20, 15, 25]);
+const before = t.show();
+t.delete(5);
+console.log(before, t.show(), t.validate());
+```
+
+**28.** Що виведе код?
+
+```js
+const t = rb([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+for (const k of [4, 8, 2]) t.delete(k);
+console.log([...t], t.show(), t.validate());
+```
+
+**29.** Що виведе код?
+
+```js
+const t = rb([3, 1, 5]);
+t.delete(1);
+t.insert(1);
+t.delete(3);
+console.log(t.show(), t.validate(), t.NIL.parent?.key);
+```
+
+### Рівень 4. LLRB і 2-3-4
+
+**30.** Що виведе код?
+
+```js
+let root = null;
+for (const k of [1, 2, 3]) root = llrbInsert(root, k);
+const a = llrbShow(root);
+root = null;
+for (const k of [3, 2, 1]) root = llrbInsert(root, k);
+console.log(a, llrbShow(root));
+```
+
+**31.** Що виведе код?
+
+```js
+let root = null;
+for (let k = 1; k <= 100; k++) root = llrbInsert(root, k);
+let rightRed = 0;
+let redRed = 0;
+const walk = (n) => {
+  if (!n) return;
+  if (isRed(n.right)) rightRed++;
+  if (isRed(n) && isRed(n.left)) redRed++;
+  walk(n.left);
+  walk(n.right);
+};
+walk(root);
+const height = (n) => (n ? 1 + Math.max(height(n.left), height(n.right)) : 0);
+console.log(rightRed, redRed, height(root), root.key);
+```
+
+**32.** Що виведе код?
+
+```js
+let root = null;
+for (const k of ["S", "E", "A", "R", "C", "H"]) root = llrbInsert(root, k);
+console.log(llrbShow(root));
+```
+
+**33.** Що виведе код?
+
+```js
+const t = rb([10, 5, 15, 3, 7, 12, 20, 1]);
+const groups = [];
+const walk = (n) => {
+  if (n === t.NIL) return;
+  if (n.color === "B") {
+    const keys = [n.left, n, n.right].filter((x) => x === n || x.color === "R").map((x) => x.key);
+    groups.push(keys.join(","));
+  }
+  walk(n.left);
+  walk(n.right);
+};
+walk(t.root);
+console.log(t.show(), groups);
+```
+
+**34.** Що виведе код?
+
+```js
+const h = { key: 2, red: false, left: { key: 1, red: true, left: null, right: null }, right: { key: 3, red: true, left: null, right: null } };
+flip(h);
+console.log(h.red, h.left.red, h.right.red);
+const r = rotL({ key: 1, red: false, left: null, right: { key: 2, red: true, left: null, right: null } });
+console.log(r.key, r.red, r.left.key, r.left.red);
+```
+
+### Рівень 5. Нюанси
+
+**35.** Що виведе код?
+
+```js
+const t = rb([2, 1, 3]);
+const leaf = t.find(1);
+console.log(leaf.left === t.NIL, leaf.left === t.find(3).right, t.NIL.color, t.find(42));
+```
+
+**36.** Що виведе код?
+
+```js
+const t = rb([5, 1, 9, 3, 7]);
+const m = new Map([[5], [1], [9], [3], [7]]);
+console.log([...t], [...m.keys()]);
+```
+
+**37.** Що виведе код?
+
+```js
+const t = rb([4, 2, 6]);
+let threw = "";
+try {
+  const n = { key: 1, color: "R", left: null, right: null };
+  console.log(n.left.color);
+} catch (e) {
+  threw = e.constructor.name;
+}
+console.log(threw, t.find(2).left.color, t.find(2).left.key);
+```
+
+**38.** Що виведе код?
+
+```js
+const words = rb(["b", "B", "a", "A", "10", "9"]);
+console.log([...words]);
+```
+
+**39.** Що виведе код?
+
+```js
+const t = rb([1, 2, 3, 4, 5]);
+const n = t.find(3);
+n.key = 100;
+console.log([...t], t.has(100), t.validate());
+```
+
+### Рівень 6. Питання
+
+**40.** Чому з п'яти правил випливає висота не більше 2 log₂(n + 1)?
+
+**41.** Чому новий вузол фарбують у червоний і що робить кожен випадок виправлення після вставки?
+
+**42.** Чому видалення складніше за вставку?
+
+**43.** Як червоно-чорне дерево пов'язане з 2-3-4 деревом?
+
+**44.** Чому в бібліотеках частіше обирають червоно-чорне дерево, ніж AVL?
+
+**45.** Що таке NIL-вартовий і навіщо він потрібен?
+
+### Рівень 7. Практика
+
+**46.** Реалізуйте `LLRBMap` — словник на ліворуч-орієнтованому червоно-чорному дереві з методами `set`, `get`, `has`, `size`, `min`, `max`, `floorKey`, ітератором пар і `validate()` (немає червоних правих посилань, немає двох червоних поспіль, однакова чорна висота). Перевірте проти `Map` + сортування на 5 000 вставок і порівняйте висоту з `2 log₂(n + 1)`.
+
+**47.** Перевірте `RBTree` стрес-тестом: 20 000 випадкових вставок і видалень у діапазоні 0..2000 з перевіркою `validate()` кожні 1 000 кроків і порівнянням з `Set` (вміст і розмір). Виведіть, чи все збіглося, і найбільшу кількість обертань за одну вставку й одне видалення.
+
+**48.** Напишіть `to234(tree)` — перетворення `RBTree` на 2-3-4 дерево (вузли `{ keys, children }`, де чорний вузол поглинає своїх червоних дітей). Перевірте, що всі листи 2-3-4 дерева на однаковій глибині, що кількість рівнів дорівнює чорній висоті (з коренем), і порахуйте вузли за кількістю ключів.
+
+**49.** Доповніть червоно-чорне дерево розміром піддерева: напишіть функцію `withSizes(tree)`, яка один раз обчислює `size` у всіх вузлах, і функції `select(tree, k)` та `rank(tree, key)` за O(h). Перевірте на 1 000 випадкових ключах проти відсортованого масиву.
+
+**50.** Порівняйте червоно-чорне дерево з AVL на тих самих 20 000 випадкових ключах: висоти, середня глибина вузла і кількість обертань при вставці всіх ключів. AVL-вставку (з лічильником обертань) напишіть самі.
 
 ### Відповіді
 
-1. 1) Кожен вузол червоний або чорний; 2) корінь чорний; 3) листки (null) чорні; 4) червоний вузол має лише чорних нащадків; 5) усі шляхи від вузла до листків мають однакову кількість чорних вузлів.
-2. Чорна висота однакова для всіх шляхів, а червоні вузли не можуть іти підряд, тому найдовший шлях не більший за подвійний найкоротший: висота ≤ 2·log₂(n+1).
-3. Перефарбування (recolor) і обертання (left/right rotation) залежно від кольору «дядька» нового вузла.
-4. Червоний вузол не змінює чорну висоту шляхів, тож порушення можна виправити локально (лише властивість 4).
-5. Коли часті вставки й видалення: воно робить менше обертань (на вставку ≤ 2, на видалення ≤ 3); AVL краще, коли переважає пошук.
-6. Чорний вузол із червоними дітьми утворює 3- або 4-вузол 2-3-4 дерева; червоне з'єднання означає «той самий вузол».
-7. `20`
-8. `[3, 6]`
-9. `[1, 3, 7, 15]`
-10. `2`
-11. `3`
-12. `'чорний — корінь завжди перефарбовують у чорний'`
-13. Виклик `[validRB(n(10, Bk, n(5, R), n(15, R))), validRB(n(10, Bk, n(5, R, n(1, R)), null)), validRB(n(10, R))]` → `[true, false, false]`
-14. Виклик `blackHeight(n(10, 'B', n(5, 'B', n(2, 'R')), n(15, 'R')))` → `2`
-15. Виклик `countRed(n(10, 'B', n(5, 'R'), n(15, 'R', n(12, 'B'))))` → `2`
-16. Виклик `(() => { const p = n('R'), u = n('R'), g = n('B'); recolor(p, u, g); return [p.c, u.c, g.c]; })()` → `['B', 'B', 'R']`
-17. Виклик `[minLen(4), maxLen(4)]` → `[4, 8]`
-18. Виклик `[isRedParentOk(n(1, 'B', n(2, 'R'), n(3, 'R'))), isRedParentOk(n(1, 'R', n(2, 'R')))]` → `[true, false]`
-19. Виклик `[1, 7, 15, 1000, 1000000].map(maxHeightRB)` → `[2, 6, 8, 19, 39]`
-20. Виклик `[Math.round(avlH(1e6)), Math.round(rbH(1e6))]` → `[29, 40]`
+1. `▶ [ 'ok bh=2', 'red root', 'red-red at 5', 'black height at 5' ]`
+
+2. `▶ ok bh=0 ok bh=1 ok bh=1 ok bh=2 black height at 2`
+
+3. `▶ [ 0, 1, 3, 7, 15, 31 ] [ 2, 6, 13, 19, 39 ]`
+
+4. `▶ [ '2B', '1B 4R', '3B 6B', '5R 7R' ] ok bh=2 4`
+
+5. `▶ { R: 4, B: 11 } ok bh=3 6`
+
+6. Результат:
+
+   ```text
+   ▶ [
+   ▶   [ 10, 5, 'ok bh=3', true ],
+   ▶   [ 100, 11, 'ok bh=6', true ],
+   ▶   [ 1000, 17, 'ok bh=9', true ],
+   ▶   [ 10000, 24, 'ok bh=12', true ]
+   ▶ ]
+   ```
+
+7. `▶ 11 6 true`
+
+8. `▶ black height at 20 red root order at 25`
+
+9. `▶ [ '20B', '10R 30R' ] 1`
+
+10. `▶ [ '10B', '5B 15B', '1R' ] 0 ok bh=2`
+
+11. `▶ [ '20B', '10R 30R' ] 2`
+
+12. `▶ [ '20B', '10R 30R' ] 2`
+
+13. `▶ [ '10B', '20R' ] false true [ '15B', '10R 20R' ] 3`
+
+14. `▶ [ '8B', '4B 12B', '2R 6R 10R 14R' ] [ '8B', '4R 12B', '2B 6B 10R 14R', '1R' ] 0`
+
+15. `▶ [ 'mB', 'cB xB', 'aR eR' ] acemx ok bh=2`
+
+16. `▶ 2 true true`
+
+17. `▶ 17 983 true true`
+
+18. `▶ [ '38B', '19R 41B', '12B 31B', '8R' ] ok bh=2`
+
+19. `▶ R 7 B [ '5B', '3B 8R', '1R 4R 7B 9B', '6R' ]`
+
+20. `▶ 1 1 2 2 2 2 2 4 [ '4B', '2R 6R', '1B 3B 5B 7B', '8R' ]`
+
+21. `▶ [ '10B', '5B 15B' ] 0 ok bh=2`
+
+22. `▶ [ '5B', '1B 10B', '7R' ] ok bh=2`
+
+23. `▶ 25 [ '25B', '10B 30B', '5R 15R 35R' ] ok bh=2`
+
+24. `▶ false true [ '3B', '1R' ] true true true 0 []`
+
+25. `▶ [] 0 true`
+
+26. `▶ 3 true true`
+
+27. `▶ [ '10B', '5B 20B', '15R 25R' ] [ '20B', '10B 25B', '15R' ] ok bh=2`
+
+28. Результат:
+
+   ```text
+   ▶ [
+   ▶   1, 3,  5, 6,
+   ▶   7, 9, 10
+   ▶ ] [ '5B', '3B 9R', '1R 6B 10B', '7R' ] ok bh=2
+   ```
+
+29. `▶ [ '5B', '1R' ] ok bh=1 5`
+
+30. `▶ [ '2B', '1B 3B' ] [ '2B', '1B 3B' ]`
+
+31. `▶ 0 0 7 64`
+
+32. `▶ [ 'RB', 'ER SB', 'CB HB', 'AR' ]`
+
+33. `▶ [ '10B', '5R 15B', '3B 7B 12R 20R', '1R' ] [ '5,10', '1,3', '7', '12,15,20' ]`
+
+34. Результат:
+
+   ```text
+   ▶ true false false
+   ▶ 2 false 1 true
+   ```
+
+35. `▶ true true B null`
+
+36. `▶ [ 1, 3, 5, 7, 9 ] [ 5, 1, 9, 3, 7 ]`
+
+37. `▶ TypeError B undefined`
+
+38. `▶ [ '10', '9', 'A', 'B', 'a', 'b' ]`
+
+39. `▶ [ 1, 2, 100, 4, 5 ] false order at 100`
+
+40. Спершу індукцією показують, що піддерево з чорною висотою bh містить щонайменше 2^bh − 1 внутрішніх вузлів: лист NIL має bh = 0 і 0 вузлів; у вузла з чорною висотою bh кожне піддерево має чорну висоту щонайменше bh − 1 (якщо дитина чорна — рівно bh − 1, якщо червона — bh), тож вузлів не менше 2 · (2^(bh−1) − 1) + 1 = 2^bh − 1. Далі за правилом 4 червоні вузли не стоять поспіль, тому на будь-якому шляху від кореня до листа щонайменше половина вузлів чорні, тобто чорна висота кореня bh ≥ h / 2. Поєднуючи, n ≥ 2^(h/2) − 1, звідки h ≤ 2 · log₂(n + 1). Інтуїтивно: найкоротший шлях складається лише з чорних вузлів, найдовший чергує чорні й червоні, тож вони відрізняються не більше ніж удвічі.
+
+41. Червоний вузол не змінює кількість чорних вузлів на жодному шляху, тому правило однакової чорної висоти лишається виконаним, і порушитися може лише правило «немає двох червоних поспіль» (якщо батько червоний) або «корінь чорний» (якщо дерево було порожнє). Чорний новий вузол зламав би чорну висоту на всьому шляху, і виправити це значно складніше. Якщо батько червоний, дивляться на дядька. Дядько червоний — батька й дядька фарбують у чорний, діда в червоний: чорна висота не змінюється, а проблема (можливо, червоний дід під червоним прадідом) піднімається на два рівні вгору. Дядько чорний і вузол утворює «трикутник» з батьком і дідом — обертання навколо батька перетворює його на «лінію». Дядько чорний і «лінія» — батька фарбують у чорний, діда в червоний і обертають навколо діда: батько стає коренем піддерева, червоних пар більше немає, виправлення завершено. Наприкінці корінь фарбують у чорний. Тому обертань щонайбільше два, а перефарбувань O(log n).
+
+42. Якщо з дерева фізично прибирається червоний вузол, правила не порушуються. Але якщо прибраний вузол був чорним, на всіх шляхах, що проходили через нього, бракує одного чорного вузла — порушено правило однакової чорної висоти, і це глобальна властивість, яку не виправити простим перефарбуванням одного вузла. Вузол, що зайняв місце прибраного, умовно вважають «подвійно чорним» і намагаються позбутися зайвої чорноти: якщо він червоний — просто фарбують у чорний; інакше розглядають брата. Брат червоний — обертанням роблять брата чорним. Брат і обидва його сини чорні — брата фарбують у червоний, зменшуючи чорну висоту і на його боці, а «подвійну чорноту» піднімають до батька. Дальній син брата червоний — обертанням навколо батька «позичають» чорний вузол з боку брата і завершують; якщо червоний лише ближній, спершу обертають навколо брата. Випадків більше, вони взаємодіють між собою, і потрібен брат з синами, тому NIL-вартовий з кольором і батьківськими посиланнями сильно спрощує код.
+
+43. Якщо кожен чорний вузол об'єднати з його червоними дітьми, отримаємо вузол 2-3-4 дерева з одним, двома або трьома ключами і відповідно двома, трьома або чотирма дітьми. Правило «немає двох червоних поспіль» гарантує, що таких об'єднаних ключів не більше трьох, а правило однакової чорної висоти — що всі листи 2-3-4 дерева лежать на одній глибині, тобто воно ідеально збалансоване. Операції теж відповідають одна одній: вставка червоного вузла — додавання ключа до вузла 2-3-4 дерева; випадок «дядько червоний» з перефарбуванням — розщеплення переповненого 4-вузла і підняття середнього ключа до батька; обертання — зміна того, який ключ усередині 3-вузла вважається «чорним». Ліворуч-орієнтоване червоно-чорне дерево додатково вимагає, щоб червоні посилання були лише лівими; тоді 3-вузол кодується однозначно, і дерево відповідає 2-3 дереву. Це пояснює, звідки беруться правила: червоно-чорне дерево — спосіб зберігати B-дерево порядку 4 у двійкових вузлах.
+
+44. Обидва дають O(log n) на пошук, вставку й видалення, але з різними константами. Червоно-чорне дерево при вставці виконує не більше двох обертань, а при видаленні — не більше трьох; решта роботи — перефарбування, і амортизовано кількість змін структури на операцію O(1). AVL при вставці теж обмежується одним одинарним чи подвійним обертанням, але при видаленні може обертати на кожному рівні, тобто O(log n) разів, і після кожної зміни оновлює висоти на шляху вгору. Для бібліотечного контейнера загального призначення, де невідомо, чи переважатимуть читання чи записи, передбачувано дешеві зміни важливіші, ніж трохи коротший пошук AVL (до 1.44 log n проти 2 log n). Крім того, колір займає один біт, який можна сховати, наприклад, у молодшому біті вказівника, а в персистентних і конкурентних варіантах обмежена кількість структурних змін теж корисна. Тому `std::map`, `TreeMap`, ядро Linux використовують червоно-чорні дерева, а AVL — там, де читань значно більше.
+
+45. NIL-вартовий — один спільний для всього дерева об'єкт, що замінює всі порожні посилання: діти листів, батько кореня. Він має колір (завжди чорний) і поле parent. Завдяки цьому код виправлення може читати `uncle.color`, `w.left.color`, `x.parent` без перевірок на `null` — інакше кожен випадок обростає умовами, і легко отримати `TypeError` при зверненні до властивості `null`. Особливо це важливо при видаленні: вузол x, що зайняв місце прибраного, може бути NIL, і алгоритму потрібно знати його батька — тому `transplant` записує `v.parent = u.parent` навіть для NIL. Цей запис тимчасовий, і NIL.parent може вказувати на будь-який вузол, тож покладатися на нього поза виправленням не можна. Альтернатива — `null` плюс допоміжні функції `isRed(n)` і явна передача батька, як у LLRB; обидва підходи робочі, вартовий просто робить класичний код коротшим.
+
+46. Один з розв'язків:
+
+   ```js
+   class LLRBMap {
+     #root = null;
+     #size = 0;
+
+     static #red(n) {
+       return n !== null && n.red;
+     }
+
+     static #rotL(h) {
+       const x = h.right;
+       h.right = x.left;
+       x.left = h;
+       x.red = h.red;
+       h.red = true;
+       return x;
+     }
+
+     static #rotR(h) {
+       const x = h.left;
+       h.left = x.right;
+       x.right = h;
+       x.red = h.red;
+       h.red = true;
+       return x;
+     }
+
+     set(key, value) {
+       const ins = (h) => {
+         if (!h) {
+           this.#size++;
+           return { key, value, red: true, left: null, right: null };
+         }
+         if (key < h.key) h.left = ins(h.left);
+         else if (key > h.key) h.right = ins(h.right);
+         else h.value = value;
+         if (LLRBMap.#red(h.right) && !LLRBMap.#red(h.left)) h = LLRBMap.#rotL(h);
+         if (LLRBMap.#red(h.left) && LLRBMap.#red(h.left.left)) h = LLRBMap.#rotR(h);
+         if (LLRBMap.#red(h.left) && LLRBMap.#red(h.right)) {
+           h.red = !h.red;
+           h.left.red = !h.left.red;
+           h.right.red = !h.right.red;
+         }
+         return h;
+       };
+       this.#root = ins(this.#root);
+       this.#root.red = false;
+       return this;
+     }
+
+     #node(key) {
+       let n = this.#root;
+       while (n && n.key !== key) n = key < n.key ? n.left : n.right;
+       return n;
+     }
+
+     get(key) {
+       return this.#node(key)?.value;
+     }
+
+     has(key) {
+       return this.#node(key) !== null;
+     }
+
+     get size() {
+       return this.#size;
+     }
+
+     min() {
+       let n = this.#root;
+       while (n?.left) n = n.left;
+       return n?.key;
+     }
+
+     max() {
+       let n = this.#root;
+       while (n?.right) n = n.right;
+       return n?.key;
+     }
+
+     floorKey(key) {
+       let n = this.#root;
+       let best;
+       while (n) {
+         if (n.key === key) return key;
+         if (n.key < key) {
+           best = n.key;
+           n = n.right;
+         } else n = n.left;
+       }
+       return best;
+     }
+
+     *[Symbol.iterator]() {
+       const stack = [];
+       let n = this.#root;
+       while (n || stack.length) {
+         while (n) {
+           stack.push(n);
+           n = n.left;
+         }
+         n = stack.pop();
+         yield [n.key, n.value];
+         n = n.right;
+       }
+     }
+
+     get height() {
+       const h = (n) => (n ? 1 + Math.max(h(n.left), h(n.right)) : 0);
+       return h(this.#root);
+     }
+
+     validate() {
+       const walk = (n) => {
+         if (!n) return 0;
+         if (LLRBMap.#red(n.right)) throw new Error(`red right at ${n.key}`);
+         if (n.red && LLRBMap.#red(n.left)) throw new Error(`red-red at ${n.key}`);
+         const l = walk(n.left);
+         const r = walk(n.right);
+         if (l !== r) throw new Error(`black height at ${n.key}`);
+         return l + (n.red ? 0 : 1);
+       };
+       walk(this.#root);
+       return true;
+     }
+   }
+
+   let seed = 99;
+   const m = new LLRBMap();
+   const ref = new Map();
+   for (let i = 0; i < 5000; i++) {
+     const k = (seed = (seed * 16807) % 2147483647) % 20000;
+     m.set(k, i);
+     ref.set(k, i);
+   }
+   const sorted = [...ref.entries()].sort((a, b) => a[0] - b[0]);
+   const same = JSON.stringify([...m]) === JSON.stringify(sorted);
+   const seq = new LLRBMap();
+   for (let i = 0; i < 5000; i++) seq.set(i, i);
+   console.log(same, m.validate(), seq.validate(), m.size === ref.size, m.min() === sorted[0][0], m.floorKey(10000) === sorted.filter(([k]) => k <= 10000).at(-1)[0], m.height <= 2 * Math.log2(m.size + 1), seq.height);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true true true true true true true 13
+   ```
+
+47. Один з розв'язків:
+
+   ```js
+   let seed = 777;
+   const rand = (m) => (seed = (seed * 16807) % 2147483647) % m;
+   const t = new RBTree();
+   const ref = new Set();
+   let ok = true;
+   let maxIns = 0;
+   let maxDel = 0;
+   for (let step = 1; step <= 20000; step++) {
+     const k = rand(2000);
+     const before = t.rotations;
+     if (rand(2) === 0) {
+       ok &&= t.insert(k) === !ref.has(k);
+       ref.add(k);
+       maxIns = Math.max(maxIns, t.rotations - before);
+     } else {
+       ok &&= t.delete(k) === ref.delete(k);
+       maxDel = Math.max(maxDel, t.rotations - before);
+     }
+     if (step % 1000 === 0) ok &&= t.validate().startsWith("ok") && t.size === ref.size;
+   }
+   const sorted = [...ref].sort((a, b) => a - b);
+   console.log(ok, JSON.stringify([...t]) === JSON.stringify(sorted), maxIns, maxDel);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true true 2 3
+   ```
+
+48. Один з розв'язків:
+
+   ```js
+   function to234(tree) {
+     const NIL = tree.NIL;
+     const convert = (n) => {
+       if (n === NIL) return null;
+       const parts = [];
+       for (const c of [n.left, n, n.right]) {
+         if (c === n) parts.push({ key: n.key });
+         else if (c !== NIL && c.color === "R") parts.push({ red: c });
+         else parts.push({ child: c });
+       }
+       const keys = [];
+       const children = [];
+       for (const p of parts) {
+         if (p.key !== undefined) keys.push(p.key);
+         else if (p.child !== undefined) children.push(convert(p.child));
+         else {
+           children.push(convert(p.red.left));
+           keys.push(p.red.key);
+           children.push(convert(p.red.right));
+         }
+       }
+       return { keys, children: children.every((c) => c === null) ? [] : children };
+     };
+     return convert(tree.root);
+   }
+
+   let seed = 4;
+   const t = rb(Array.from({ length: 200 }, () => (seed = (seed * 16807) % 2147483647) % 1000));
+   const root = to234(t);
+   const leafDepths = new Set();
+   const byKeys = { 1: 0, 2: 0, 3: 0 };
+   const allKeys = [];
+   const walk = (n, d) => {
+     byKeys[n.keys.length]++;
+     if (!n.children.length) {
+       leafDepths.add(d);
+       allKeys.push(...n.keys);
+       return;
+     }
+     n.children.forEach((c, i) => {
+       walk(c, d + 1);
+       if (i < n.keys.length) allKeys.push(n.keys[i]);
+     });
+   };
+   walk(root, 0);
+   const bh = Number(t.validate().split("=")[1]);
+   console.log([...leafDepths].map((d) => d + 1), bh, byKeys, allKeys.length === t.size, JSON.stringify(allKeys) === JSON.stringify([...t]));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 5 ] 5 { '1': 38, '2': 36, '3': 23 } true true
+   ```
+
+49. Один з розв'язків:
+
+   ```js
+   function withSizes(tree) {
+     const NIL = tree.NIL;
+     NIL.size = 0;
+     const go = (n) => {
+       if (n === NIL) return 0;
+       n.size = 1 + go(n.left) + go(n.right);
+       return n.size;
+     };
+     go(tree.root);
+     return tree;
+   }
+
+   function select(tree, k) {
+     let n = tree.root;
+     while (n !== tree.NIL) {
+       const ls = n.left.size;
+       if (k < ls) n = n.left;
+       else if (k === ls) return n.key;
+       else {
+         k -= ls + 1;
+         n = n.right;
+       }
+     }
+     return undefined;
+   }
+
+   function rank(tree, key) {
+     let r = 0;
+     let n = tree.root;
+     while (n !== tree.NIL) {
+       if (key <= n.key) n = n.left;
+       else {
+         r += n.left.size + 1;
+         n = n.right;
+       }
+     }
+     return r;
+   }
+
+   let seed = 123;
+   const t = withSizes(rb(Array.from({ length: 1000 }, () => (seed = (seed * 16807) % 2147483647) % 10000)));
+   const sorted = [...t];
+   const selectOk = sorted.every((k, i) => select(t, i) === k);
+   const rankOk = [0, 5000, 9999, 10000].every((q) => rank(t, q) === sorted.filter((k) => k < q).length);
+   console.log(selectOk, rankOk, t.root.size === t.size, select(t, t.size));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true true true undefined
+   ```
+
+50. Один з розв'язків:
+
+   ```js
+   const H = (n) => (n ? n.h : 0);
+   let avlRot = 0;
+   const upd = (n) => ((n.h = 1 + Math.max(H(n.left), H(n.right))), n);
+   const rR = (y) => {
+     const x = y.left;
+     y.left = x.right;
+     x.right = y;
+     upd(y);
+     avlRot++;
+     return upd(x);
+   };
+   const rL = (x) => {
+     const y = x.right;
+     x.right = y.left;
+     y.left = x;
+     upd(x);
+     avlRot++;
+     return upd(y);
+   };
+   const avlInsert = (n, k) => {
+     if (!n) return { key: k, left: null, right: null, h: 1 };
+     if (k < n.key) n.left = avlInsert(n.left, k);
+     else if (k > n.key) n.right = avlInsert(n.right, k);
+     else return n;
+     upd(n);
+     const b = H(n.left) - H(n.right);
+     if (b > 1) {
+       if (H(n.left.left) < H(n.left.right)) n.left = rL(n.left);
+       return rR(n);
+     }
+     if (b < -1) {
+       if (H(n.right.right) < H(n.right.left)) n.right = rR(n.right);
+       return rL(n);
+     }
+     return n;
+   };
+
+   let seed = 5;
+   const keys = Array.from({ length: 20000 }, () => (seed = (seed * 16807) % 2147483647));
+   let avl = null;
+   for (const k of keys) avl = avlInsert(avl, k);
+   const t = rb(keys);
+
+   const avgDepth = (root, isEmpty) => {
+     let total = 0;
+     let count = 0;
+     let level = [root];
+     for (let d = 0; level.length; d++) {
+       total += d * level.length;
+       count += level.length;
+       level = level.flatMap((n) => [n.left, n.right].filter((c) => !isEmpty(c)));
+     }
+     return total / count;
+   };
+   const avlDepth = avgDepth(avl, (c) => c === null);
+   const rbDepth = avgDepth(t.root, (c) => c === t.NIL);
+   console.log(avl.h, t.height, avlDepth.toFixed(2), rbDepth.toFixed(2), avlRot, t.rotations, avlDepth <= rbDepth);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 17 17 12.59 12.68 14028 11720 true
+   ```

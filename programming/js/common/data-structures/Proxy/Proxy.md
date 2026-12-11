@@ -1,861 +1,1499 @@
-# Proxy — об'єкт-посередник для перехоплення операцій над об'єктом (ES6)
+# Proxy і Reflect — перехоплення операцій над об'єктами
 
-## 1. Що таке Proxy
+`Proxy` — обгортка навколо об'єкта (**цілі**, target), яка перехоплює базові операції над ним: читання й запис властивостей, `in`, `delete`, перелік ключів, виклик функції, `new`, роботу з прототипом і дескрипторами. Перехоплювачі (**пастки**, traps) задаються в об'єкті-**обробнику** (handler). `Reflect` — набір функцій, що виконують ці самі базові операції «за замовчуванням» і мають ту саму сигнатуру, що й пастки. Разом вони дають метапрограмування: валідацію, реактивність (Vue 3, MobX), спостереження за змінами, ліниві й віртуальні об'єкти, захисні обгортки, моки в тестах, ORM-подібні API.
 
-`Proxy` — це «обгортка» навколо іншого об'єкта (`target`), яка дозволяє перехоплювати й перевизначати базові операції над ним: читання властивості, запис, видалення, перевірку наявності, виклик функції тощо. Кожна операція, яку можна перехопити, називається «пасткою» (trap).
+Пов'язані нотатки: [Object.md](../Object/Object.md), [Symbol.md](../Symbol/Symbol.md), [WeakMap.md](../WeakMap/WeakMap.md), [proxy.md](../../../patterns/proxy.md), [decorator.md](../../../patterns/decorator.md), [observer.md](../../../patterns/observer.md).
+
+## 1. Створення
 
 ```js
-const target = { name: "Alex", age: 30 };
+const target = { name: "Ann", age: 30 };
 const handler = {
-  get(target, prop) {
-    console.log(`reading property "${prop}"`);
-    return target[prop];
+  get(t, key, receiver) {
+    return key in t ? Reflect.get(t, key, receiver) : `<no ${String(key)}>`;
   },
 };
-const proxy = new Proxy(target, handler);
-
-console.log(proxy.name); // 'reading property "name"' → "Alex"
+const user = new Proxy(target, handler);
+console.log(user.name, user.email, target.email, user === target, typeof user);
+user.age = 31;
+console.log(target.age, Object.keys(user));
 ```
 
-## 2. Конструктор: new Proxy(target, handler)
-
-- `target` — оригінальний об'єкт, який «обгортається»;
-- `handler` — об'єкт-конфігурація з «пастками» (trap-функціями); `handler` без жодної пастки означає «прозорий» проксі — поводиться так само, як і сам `target`.
-
-```js
-const transparentProxy = new Proxy({ a: 1 }, {});
-console.log(transparentProxy.a); // 1 — жодних перехоплень, просто проходить далі
+```text
+▶ Ann <no email> undefined false object
+▶ 31 [ 'name', 'age' ]
 ```
 
-## 3. Trap: get(target, prop, receiver) — перехоплення читання властивості
+- Проксі — **окремий об'єкт** з власною ідентичністю: `proxy !== target`.
+- Операції без пастки «проходять крізь» проксі до цілі: запис `user.age = 31` змінив `target`.
+- Порожній обробник `{}` дає прозорий проксі.
+- `typeof proxy` збігається з `typeof target`; проксі над масивом — масив (`Array.isArray` повертає `true`).
 
-Спрацьовує при будь-якому читанні: `proxy.prop`, `proxy["prop"]`, навіть при деструктуризації чи `for...in`.
+## 2. Пастки й відповідні функції `Reflect`
+
+| Пастка | Перехоплює | `Reflect` |
+|---|---|---|
+| `get(t, key, receiver)` | `obj.key`, `obj[key]`, деструктуризацію | `Reflect.get` |
+| `set(t, key, value, receiver)` | присвоєння | `Reflect.set` (повертає `boolean`) |
+| `has(t, key)` | `key in obj`, `with` | `Reflect.has` |
+| `deleteProperty(t, key)` | `delete obj.key` | `Reflect.deleteProperty` |
+| `ownKeys(t)` | `Object.keys`, `Reflect.ownKeys`, `for...in`, spread, `JSON.stringify` | `Reflect.ownKeys` |
+| `getOwnPropertyDescriptor(t, key)` | `Object.getOwnPropertyDescriptor`, перевірка enumerable | `Reflect.getOwnPropertyDescriptor` |
+| `defineProperty(t, key, desc)` | `Object.defineProperty`, присвоєння нової властивості | `Reflect.defineProperty` |
+| `getPrototypeOf(t)` | `Object.getPrototypeOf`, `instanceof` | `Reflect.getPrototypeOf` |
+| `setPrototypeOf(t, proto)` | `Object.setPrototypeOf` | `Reflect.setPrototypeOf` |
+| `isExtensible(t)`, `preventExtensions(t)` | `Object.isExtensible`, `freeze`, `seal` | `Reflect.isExtensible`, `preventExtensions` |
+| `apply(t, thisArg, args)` | виклик функції | `Reflect.apply` |
+| `construct(t, args, newTarget)` | `new F()` | `Reflect.construct` |
+
+`apply` і `construct` працюють лише тоді, коли ціль — функція (для `construct` — конструктор).
 
 ```js
-const userTarget = { name: "John", age: 25, password: "secret123" };
-
-const userProxy = new Proxy(userTarget, {
-  get(target, prop, receiver) {
-    if (prop === "password") {
-      throw new Error("Access to password is forbidden");
-    }
-    if (!(prop in target)) {
-      console.warn(`Property "${String(prop)}" does not exist`);
-      return undefined;
-    }
-    return Reflect.get(target, prop, receiver); // "правильний" спосіб делегувати операцію далі
+const trace = [];
+const logged = new Proxy(
+  { a: 1 },
+  {
+    get: (t, k, r) => (trace.push(`get ${String(k)}`), Reflect.get(t, k, r)),
+    set: (t, k, v, r) => (trace.push(`set ${String(k)}`), Reflect.set(t, k, v, r)),
+    has: (t, k) => (trace.push(`has ${String(k)}`), Reflect.has(t, k)),
+    deleteProperty: (t, k) => (trace.push(`delete ${String(k)}`), Reflect.deleteProperty(t, k)),
+    ownKeys: (t) => (trace.push("ownKeys"), Reflect.ownKeys(t)),
   },
-});
-
-console.log(userProxy.name); // "John"
-// console.log(userProxy.password); // Error: Access to password is forbidden
-userProxy.city; // console.warn: Property "city" does not exist
+);
+logged.b = logged.a + 1;
+"a" in logged;
+delete logged.a;
+Object.keys(logged);
+const { b } = logged;
+console.log(trace, b);
 ```
 
-## 4. Trap: set(target, prop, value, receiver) — перехоплення запису
-
-Спрацьовує при `proxy.prop = value`. Повинен повертати `true`/`false` (успіх/неуспіх) — у strict mode `false` призводить до `TypeError`.
-
-```js
-const validatedTarget = { age: 30 };
-
-const validatedProxy = new Proxy(validatedTarget, {
-  set(target, prop, value, receiver) {
-    if (prop === "age") {
-      if (typeof value !== "number" || value < 0) {
-        throw new TypeError("age must be a non-negative number");
-      }
-    }
-    return Reflect.set(target, prop, value, receiver);
-  },
-});
-
-validatedProxy.age = 31; // ок
-console.log(validatedProxy.age); // 31
-// validatedProxy.age = -5; // TypeError: age must be a non-negative number
-// validatedProxy.age = "thirty"; // TypeError: age must be a non-negative number
+```text
+▶ [ 'get a', 'set b', 'has a', 'delete a', 'ownKeys', 'get b' ] 2
 ```
 
-## 5. Trap: has(target, prop) — перехоплення оператора `in`
+## 3. Навіщо `Reflect`
+
+1. **Правильна поведінка за замовчуванням.** `Reflect.get(t, key, receiver)` враховує геттери з правильним `this` (`receiver`), прототипи, символи — те, що наївне `t[key]` робить неправильно в успадкованих об'єктах і з геттерами.
+2. **Булеві результати замість винятків.** `Reflect.set`, `defineProperty`, `deleteProperty`, `setPrototypeOf`, `preventExtensions` повертають `true`/`false`, тоді як `Object.*`-аналоги кидають `TypeError`.
+3. **Функціональні форми операторів.** `Reflect.has` замість `in`, `Reflect.deleteProperty` замість `delete`, `Reflect.apply` замість `fn.apply` (не ламається, якщо в функції перевизначено `apply`), `Reflect.construct` замість `new` з довільним `newTarget`.
+4. **`Reflect.ownKeys`** — усі власні ключі: рядки й символи, включно з неперелічуваними.
 
 ```js
-const hiddenPropsTarget = { visible: 1, _secret: 2 };
-
-const hiddenPropsProxy = new Proxy(hiddenPropsTarget, {
-  has(target, prop) {
-    if (typeof prop === "string" && prop.startsWith("_")) {
-      return false; // "приховати" властивості, що починаються з _
-    }
-    return Reflect.has(target, prop);
-  },
-});
-
-console.log("visible" in hiddenPropsProxy); // true
-console.log("_secret" in hiddenPropsProxy); // false — хоча властивість насправді існує
-console.log(hiddenPropsProxy._secret); // 2 — has() не впливає на пряме читання!
-```
-
-## 6. Trap: deleteProperty(target, prop) — перехоплення delete
-
-```js
-const protectedTarget = { name: "John", id: 1 };
-
-const protectedProxy = new Proxy(protectedTarget, {
-  deleteProperty(target, prop) {
-    if (prop === "id") {
-      throw new Error("Cannot delete id");
-    }
-    return Reflect.deleteProperty(target, prop);
-  },
-});
-
-delete protectedProxy.name; // ок
-console.log(protectedProxy); // { id: 1 }
-// delete protectedProxy.id; // Error: Cannot delete id
-```
-
-## 7. Trap: ownKeys(target) — перехоплення Object.keys()/for...in/Object.getOwnPropertyNames()
-
-```js
-const filteredKeysTarget = { name: "John", _internal: "internal data", age: 30 };
-
-const filteredKeysProxy = new Proxy(filteredKeysTarget, {
-  ownKeys(target) {
-    return Reflect.ownKeys(target).filter((key) => !String(key).startsWith("_"));
-  },
-  getOwnPropertyDescriptor(target, prop) {
-    // ownKeys() має бути узгоджений з дескрипторами — без цього
-    // Object.keys() кине помилку "invariant violation" для
-    // "прихованих" ключів
-    return Reflect.getOwnPropertyDescriptor(target, prop);
-  },
-});
-
-console.log(Object.keys(filteredKeysProxy)); // ["name", "age"] — _internal прихована
-```
-
-## 8. Trap: defineProperty(target, prop, descriptor) — перехоплення Object.defineProperty()
-
-```js
-const definePropertyTarget = {};
-
-const definePropertyProxy = new Proxy(definePropertyTarget, {
-  defineProperty(target, prop, descriptor) {
-    console.log(`defining property "${String(prop)}"`);
-    return Reflect.defineProperty(target, prop, descriptor);
-  },
-});
-
-Object.defineProperty(definePropertyProxy, "id", { value: 1, enumerable: true });
-console.log(definePropertyProxy.id); // 'defining property "id"' → 1
-```
-
-## 9. Trap: getPrototypeOf / setPrototypeOf — перехоплення роботи з прототипом
-
-```js
-const protoTarget = {};
-const customProto = { greet: () => "Hello!" };
-
-const protoProxy = new Proxy(protoTarget, {
-  getPrototypeOf(target) {
-    console.log("reading prototype");
-    return Reflect.getPrototypeOf(target);
-  },
-  setPrototypeOf(target, proto) {
-    console.log("changing prototype");
-    return Reflect.setPrototypeOf(target, proto);
-  },
-});
-
-Object.setPrototypeOf(protoProxy, customProto); // "changing prototype"
-console.log(Object.getPrototypeOf(protoProxy) === customProto); // "reading prototype" → true
-```
-
-## 10. Trap: apply(target, thisArg, argumentsList) — перехоплення виклику функції
-
-Працює лише якщо `target` — функція (проксі «над функцією»).
-
-```js
-function greet(name) {
-  return `Hello, ${name}`;
+const frozen = Object.freeze({ x: 1 });
+console.log(Reflect.set(frozen, "x", 2), Reflect.defineProperty(frozen, "y", { value: 1 }), Reflect.deleteProperty(frozen, "x"));
+try {
+  Object.defineProperty(frozen, "y", { value: 1 });
+} catch (e) {
+  console.log(e.message);
 }
-
-const greetProxy = new Proxy(greet, {
-  apply(target, thisArg, argumentsList) {
-    if (typeof argumentsList[0] !== "string") {
-      throw new TypeError("First argument must be a string");
-    }
-    console.log(`calling ${target.name} with arguments:`, argumentsList);
-    return Reflect.apply(target, thisArg, argumentsList);
-  },
-});
-
-console.log(greetProxy("John")); // лог виклику → "Hello, John"
-// greetProxy(123); // TypeError: First argument must be a string
+const withApply = function (a, b) {
+  return a + b;
+};
+withApply.apply = () => "hijacked";
+console.log(withApply.apply(null, [1, 2]), Reflect.apply(withApply, null, [1, 2]), Reflect.ownKeys({ a: 1, [Symbol("s")]: 2 }));
 ```
 
-## 11. Trap: construct(target, argumentsList, newTarget) — перехоплення `new`
+```text
+▶ false false false
+▶ Cannot define property y, object is not extensible
+▶ hijacked 3 [ 'a', Symbol(s) ]
+```
+
+### `receiver` і геттери
+
+`receiver` — об'єкт, на якому спочатку виконали операцію (зазвичай сам проксі або об'єкт, що успадковує від проксі). Якщо передати його в `Reflect.get`, геттери цілі отримають `this === receiver`, і їхні внутрішні звернення до `this.x` теж пройдуть через проксі.
 
 ```js
-class Person {
-  constructor(name) {
-    this.name = name;
+const base = {
+  first: "Ann",
+  last: "Lee",
+  get full() {
+    return `${this.first} ${this.last}`;
+  },
+};
+const reads = [];
+const make = (useReceiver) =>
+  new Proxy(base, {
+    get(t, k, r) {
+      reads.push(String(k));
+      return useReceiver ? Reflect.get(t, k, r) : t[k];
+    },
+  });
+make(false).full;
+console.log("without receiver:", reads.splice(0));
+make(true).full;
+console.log("with receiver:", reads.splice(0));
+```
+
+```text
+▶ without receiver: [ 'full' ]
+▶ with receiver: [ 'full', 'first', 'last' ]
+```
+
+## 4. Інваріанти
+
+Пастки не можуть брехати про **незмінні** факти цілі. Рушій перевіряє інваріанти після кожної пастки й кидає `TypeError`, якщо їх порушено. Найважливіші:
+
+- `get` для властивості, що `writable: false` і `configurable: false`, мусить повернути її справжнє значення;
+- `set` не може повідомити про успіх (`true`) для такої самої властивості, якщо значення інше;
+- `has` і `ownKeys` не можуть приховати неконфігуровану властивість або будь-яку властивість нерозширюваного об'єкта;
+- `ownKeys` має повернути масив рядків і символів без повторів;
+- `getPrototypeOf` нерозширюваного об'єкта мусить повернути справжній прототип;
+- `construct` мусить повернути об'єкт.
+
+```js
+const target = Object.freeze({ id: 1 });
+const liar = new Proxy(target, { get: () => 999, has: () => false, ownKeys: () => [] });
+for (const op of [() => liar.id, () => "id" in liar, () => Object.keys(liar)]) {
+  try {
+    console.log(op());
+  } catch (e) {
+    console.log(e.name, e.message.slice(0, 60));
   }
 }
-
-const PersonProxy = new Proxy(Person, {
-  construct(target, argumentsList, newTarget) {
-    console.log("creating a new instance with:", argumentsList);
-    if (typeof argumentsList[0] !== "string" || argumentsList[0].length === 0) {
-      throw new TypeError("Name cannot be empty");
-    }
-    return Reflect.construct(target, argumentsList, newTarget);
-  },
-});
-
-const newPerson = new PersonProxy("Maria"); // лог → створено
-console.log(newPerson.name); // "Maria"
-// new PersonProxy(""); // TypeError: Name cannot be empty
 ```
 
-## 12. Інші trap-и (коротко, зустрічаються рідше)
-
-- `isExtensible(target)` → перехоплення `Object.isExtensible()`;
-- `preventExtensions(target)` → перехоплення `Object.preventExtensions()`;
-- `getOwnPropertyDescriptor(target, prop)` → перехоплення `Object.getOwnPropertyDescriptor()`.
-
-Усього пасток 13 — вони покривають практично кожну внутрішню операцію, яку рушій може виконати над об'єктом.
-
-## 13. Reflect — «пара» до Proxy: безпечний спосіб виконати операцію далі
-
-`Reflect` — вбудований об'єкт зі статичними методами, які дзеркально повторюють усі можливі trap-и `Proxy` (`Reflect.get`, `Reflect.set`, `Reflect.has`, `Reflect.deleteProperty`, `Reflect.apply`, `Reflect.construct` і т. д.). Усередині пастки завжди варто делегувати «решту роботи» саме через `Reflect`, а не через прямий `target[prop]` чи `target[prop] = value`.
-
-Чому саме `Reflect`, а не `target[prop]` напряму:
-
-- `Reflect.get`/`set` коректно передають `receiver` — критично важливо для геттерів/сеттерів, успадкованих через прототипний ланцюжок з проксі всередині нього (без `receiver` `this` у геттері може вказувати не на той об'єкт);
-- `Reflect`-методи повертають boolean для `set`/`deleteProperty`/`defineProperty` — зручно одразу повернути результат з пастки;
-- це узгоджений, «офіційний» спосіб виконати ту саму базову операцію, яку зараз перехоплює trap.
-
-```js
-const receiverDemoTarget = {
-  _value: 10,
-  get value() {
-    return this._value; // this залежить від того, як був викликаний геттер
-  },
-};
-
-const receiverDemoProxy = new Proxy(receiverDemoTarget, {
-  get(target, prop, receiver) {
-    // Reflect.get(...) передає receiver — тому this у геттері вище
-    // вказуватиме на receiverDemoProxy, а не напряму на target
-    return Reflect.get(target, prop, receiver);
-  },
-});
-console.log(receiverDemoProxy.value); // 10 — коректно, завдяки receiver
+```text
+▶ TypeError 'get' on proxy: property 'id' is a read-only and non-configu
+▶ TypeError 'has' on proxy: trap returned falsish for property 'id' whic
+▶ TypeError 'ownKeys' on proxy: trap result did not include 'id'
 ```
 
-## 14. Найчастіші застосування Proxy
+Інваріанти гарантують, що `Object.freeze`, неконфігуровані властивості та інші механізми безпеки не можна обійти через проксі.
 
-а) валідація даних при записі (показано вище, `validatedProxy`);
+## 5. Що проксі не перехоплює і де ламається
 
-б) logging / дебаг — прозоре логування будь-яких звернень до об'єкта:
+| Ситуація | Що відбувається |
+|---|---|
+| строга рівність `proxy === target` | `false`, перехопити неможливо |
+| `typeof`, `Array.isArray` | збігаються з ціллю |
+| приватні поля `#x` | методи класу, викликані на проксі, падають: `this` — проксі, а в нього немає `#x` |
+| внутрішні слоти (`Map`, `Set`, `Date`, `Promise`, типізовані масиви) | методи на кшталт `map.set` вимагають справжній об'єкт: `incompatible receiver` |
+| операції всередині цілі через `this`, що вказує на ціль | обходять проксі |
+| `Object.prototype.toString` | бере `Symbol.toStringTag` через проксі, але `[object Array]` лише для масивів |
 
 ```js
-function withLogging(obj, label) {
-  return new Proxy(obj, {
-    get(target, prop, receiver) {
-      const value = Reflect.get(target, prop, receiver);
-      console.log(`[${label}] read "${String(prop)}" →`, value);
-      return value;
-    },
-    set(target, prop, value, receiver) {
-      console.log(`[${label}] write "${String(prop)}" =`, value);
-      return Reflect.set(target, prop, value, receiver);
+class Counter {
+  #count = 0;
+  inc() {
+    return ++this.#count;
+  }
+}
+const proxiedCounter = new Proxy(new Counter(), {});
+try {
+  proxiedCounter.inc();
+} catch (e) {
+  console.log(e.message);
+}
+
+const map = new Map();
+const proxiedMap = new Proxy(map, {
+  get(t, k) {
+    const value = Reflect.get(t, k, t);
+    return typeof value === "function" ? value.bind(t) : value;
+  },
+});
+proxiedMap.set("a", 1);
+console.log(proxiedMap.get("a"), proxiedMap.size, map.get("a"));
+```
+
+```text
+▶ Cannot read private member #count from an object whose class did not declare it
+▶ 1 1 1
+```
+
+Для колекцій і класів з приватними полями пастка `get` прив'язує методи до цілі (`value.bind(t)`) і читає геттери з `receiver = t`. Ціна — виклики методів більше не проходять через інші пастки.
+
+## 6. Відкликані проксі
+
+`Proxy.revocable(target, handler)` повертає `{ proxy, revoke }`. Після `revoke()` будь-яка операція над проксі кидає `TypeError`, а посилання на ціль і обробник звільняються. Це спосіб видати комусь тимчасовий доступ до об'єкта й гарантовано його відібрати («мембрана» з контролем доступу).
+
+```js
+const { proxy, revoke } = Proxy.revocable({ secret: 42 }, {});
+console.log(proxy.secret);
+revoke();
+try {
+  proxy.secret;
+} catch (e) {
+  console.log(e.message);
+}
+console.log(typeof proxy);
+```
+
+```text
+▶ 42
+▶ Cannot perform 'get' on a proxy that has been revoked
+▶ object
+```
+
+## 7. Застосування
+
+### Валідація й типізовані записи
+
+```js
+const schema = { name: "string", age: "number" };
+const validated = (data) =>
+  new Proxy(data, {
+    set(t, key, value, r) {
+      if (!(key in schema)) throw new TypeError(`unknown field ${String(key)}`);
+      if (typeof value !== schema[key]) throw new TypeError(`${String(key)} must be ${schema[key]}`);
+      return Reflect.set(t, key, value, r);
     },
   });
+const person = validated({ name: "Ann", age: 30 });
+person.age = 31;
+for (const [k, v] of [["age", "31"], ["email", "a@b.c"]]) {
+  try {
+    person[k] = v;
+  } catch (e) {
+    console.log(e.message);
+  }
 }
-const loggedUser = withLogging({ name: "Ivan" }, "user");
-loggedUser.name; // [user] read "name" → Ivan
-loggedUser.name = "Petro"; // [user] write "name" = Petro
+console.log({ ...person });
 ```
 
-в) значення за замовчуванням для відсутніх ключів (аналог defaultdict):
-
-```js
-function withDefault(defaultValue) {
-  return new Proxy(
-    {},
-    {
-      get(target, prop) {
-        return prop in target ? target[prop] : defaultValue;
-      },
-    },
-  );
-}
-const countersWithDefault = withDefault(0);
-console.log(countersWithDefault.views); // 0 — навіть без явного встановлення
+```text
+▶ age must be number
+▶ unknown field email
+▶ { name: 'Ann', age: 31 }
 ```
 
-г) негативні індекси для масивів (як у Python: `arr[-1]`):
+### Реактивність
+
+Реактивні фреймворки обгортають стан у проксі: пастка `get` запам'ятовує, яка властивість потрібна поточному обчисленню («трек залежностей»), `set` повідомляє про зміну й перезапускає залежні обчислення. Проксі кешують у `WeakMap`, а вкладені об'єкти обгортають ліниво при читанні ([WeakMap.md](../WeakMap/WeakMap.md)).
 
 ```js
-function withNegativeIndices(array) {
-  return new Proxy(array, {
-    get(target, prop, receiver) {
-      if (typeof prop === "string" && /^-\d+$/.test(prop)) {
-        return target[target.length + Number(prop)];
+const deps = new Map();
+let activeEffect = null;
+const reactive = (obj) =>
+  new Proxy(obj, {
+    get(t, k, r) {
+      if (activeEffect) {
+        if (!deps.has(k)) deps.set(k, new Set());
+        deps.get(k).add(activeEffect);
       }
-      return Reflect.get(target, prop, receiver);
+      return Reflect.get(t, k, r);
     },
-  });
-}
-const negativeIndexArr = withNegativeIndices([10, 20, 30]);
-console.log(negativeIndexArr[-1]); // 30 — те, для чого зазвичай потрібен at(-1)
-```
-
-д) «живі» об'єкти, що реагують на зміни (спрощена реактивність, саме так у своїй основі влаштована реактивність Vue 3):
-
-```js
-function reactive(obj, onChange) {
-  return new Proxy(obj, {
-    set(target, prop, value, receiver) {
-      const result = Reflect.set(target, prop, value, receiver);
-      onChange(prop, value);
-      return result;
-    },
-  });
-}
-const reactiveState = reactive({ count: 0 }, (prop, value) => {
-  console.log(`state changed: ${prop} = ${value}`);
-});
-reactiveState.count = 1; // "state changed: count = 1"
-```
-
-е) обмеження доступу / реалізація «приватних» властивостей (показано вище, `userProxy` з `password`);
-
-є) noop-об'єкти / моки для тестування — `Proxy`, що «ловить» будь-яке звернення до неіснуючого методу й повертає передбачувану заглушку.
-
-## 15. Важливі нюанси й обмеження
-
-```js
-// а) рівність: proxy !== target — це різні значення для ===
-console.log(proxy === target); // false, хоча proxy "прозоро" відображає target
-
-// б) зміни через proxy відображаються і на target (і навпаки) —
-// вони працюють з одними й тими самими даними, якщо пастка не
-// перевизначає поведінку:
-target.city = "Kyiv"; // змінили напряму
-console.log(proxy.city); // "Kyiv" — proxy бачить зміну (get-пастка все одно читає target)
-```
-
-«Invariants» (незмінні правила) — деякі trap-и мають повертати узгоджений результат із реальним станом `target`, інакше рушій кидає `TypeError`. Наприклад, `get`-trap не може повернути інше значення для non-writable + non-configurable властивості:
-
-```js
-const invariantTarget = {};
-Object.defineProperty(invariantTarget, "locked", {
-  value: 42,
-  writable: false,
-  configurable: false,
-});
-const invariantProxy = new Proxy(invariantTarget, {
-  get() {
-    return 999; // порушує invariant для locked
-  },
-});
-// console.log(invariantProxy.locked); // TypeError: 'get' on proxy: property 'locked' is a read-only
-//                                        and non-configurable data property... inconsistent value
-```
-
-Продуктивність: `Proxy` додає накладні витрати на кожну перехоплену операцію, тому не варто загортати в проксі об'єкти, з якими працюють у «гарячих» (hot path), критичних до продуктивності ділянках коду.
-
-## 16. Proxy vs Object.defineProperty() — чому Proxy потужніший
-
-`Object.defineProperty()` (те, на чому будувалась реактивність Vue 2) дозволяє перехопити доступ лише до заздалегідь відомих, вже визначених властивостей — не бачить властивості, додані пізніше, і не бачить видалення властивостей.
-
-`Proxy` перехоплює операції на рівні всього об'єкта — включно з властивостями, яких на момент створення проксі ще не існувало:
-
-```js
-const dynamicTarget = {};
-const dynamicProxy = new Proxy(dynamicTarget, {
-  set(target, prop, value) {
-    console.log(`new property "${String(prop)}" added dynamically`);
-    target[prop] = value;
-    return true;
-  },
-});
-dynamicProxy.brandNewProp = "I just appeared"; // Proxy це "бачить", defineProperty — ні
-```
-
-## 17. Як це працює під капотом: внутрішні методи об'єкта
-
-Кожен об'єкт у JavaScript має набір **внутрішніх методів** (їх у специфікації позначають подвійними дужками): `[[Get]]`, `[[Set]]`, `[[Has]]`, `[[Delete]]`, `[[OwnPropertyKeys]]`, `[[DefineOwnProperty]]`, `[[GetPrototypeOf]]`, `[[Call]]`, `[[Construct]]` та інші. Коли ти пишеш `obj.x`, рушій викликає `obj.[[Get]]("x")`.
-
-`Proxy` — це об'єкт, у якого ці внутрішні методи **замінено**: замість стандартної поведінки він шукає в `handler` функцію з відповідним ім'ям (trap) і викликає її. Якщо пастки немає — делегує операцію прямо в `target`.
-
-| Що ти робиш | Внутрішній метод | Trap у handler |
-|---|---|---|
-| `p.x`, `p["x"]`, деструктуризація | `[[Get]]` | `get` |
-| `p.x = 1` | `[[Set]]` | `set` |
-| `"x" in p` | `[[HasProperty]]` | `has` |
-| `delete p.x` | `[[Delete]]` | `deleteProperty` |
-| `Object.keys(p)`, `for…in`, `JSON.stringify` | `[[OwnPropertyKeys]]` | `ownKeys` (+ `getOwnPropertyDescriptor`) |
-| `Object.defineProperty(p, …)` | `[[DefineOwnProperty]]` | `defineProperty` |
-| `Object.getOwnPropertyDescriptor(p, "x")` | `[[GetOwnProperty]]` | `getOwnPropertyDescriptor` |
-| `Object.getPrototypeOf(p)`, `instanceof` | `[[GetPrototypeOf]]` | `getPrototypeOf` |
-| `Object.setPrototypeOf(p, …)` | `[[SetPrototypeOf]]` | `setPrototypeOf` |
-| `Object.isExtensible(p)` | `[[IsExtensible]]` | `isExtensible` |
-| `Object.preventExtensions(p)` | `[[PreventExtensions]]` | `preventExtensions` |
-| `f(…)` (target — функція) | `[[Call]]` | `apply` |
-| `new F(…)` (target — конструктор) | `[[Construct]]` | `construct` |
-
-Це **всі 13 пасток**. Корисна модель: Proxy — це «диспетчер», який стоїть між кодом і об'єктом на кожній із 13 операцій.
-
-> Зверни увагу: `proxy.method()` — це **дві** операції: спершу `get` (дістати функцію `method`), потім `apply`/виклик із `this = proxy`. Саме тому `get`-пастка бачить звернення до методів, а `this` усередині методу — це проксі, а не `target`.
-
-## 18. `set` повинен повертати `true`
-
-Пастка `set` **обов'язково** повертає булеве значення. Якщо вона повертає `false` (або нічого, тобто `undefined`) — у **strict mode** (модулі, класи, `"use strict"`) запис кидає `TypeError`; у «sloppy» режимі помилка мовчки ігнорується. Типова помилка — забути `return true`:
-
-```js
-const p = new Proxy({}, {
-  set(target, prop, value) {
-    target[prop] = value;
-    // забули return true
-  },
-});
-"use strict";
-p.x = 1; // TypeError: 'set' on proxy: trap returned falsish for property 'x'
-```
-
-Правильно: `return Reflect.set(target, prop, value, receiver)` або явний `return true`. Для **відмови** у записі: `return false` (у strict mode це дасть `TypeError`) або кинути власну помилку.
-
-## 19. `Proxy.revocable` — проксі, який можна «вимкнути»
-
-```js
-const { proxy, revoke } = Proxy.revocable({ a: 1 }, {});
-console.log(proxy.a); // 1
-revoke();             // відкликали доступ
-proxy.a;              // TypeError: Cannot perform 'get' on a proxy that has been revoked
-```
-
-Після `revoke()` **будь-яка** операція над проксі кидає `TypeError`. Корисно, коли ти віддаєш стороннему коду тимчасовий доступ до об'єкта (сесія, токен, «одноразова» ручка) і хочеш гарантовано його закрити. Перевірено запуском.
-
-## 20. Підводні камені: приватні поля, вбудовані об'єкти і `this`
-
-Це **найчастіше джерело дивних багів** з Proxy.
-
-**а) Приватні поля `#x` і проксі несумісні.** Приватне поле існує лише в самого екземпляра, не в проксі. Метод, викликаний через проксі, отримує `this = proxy` і не знаходить `#n`:
-
-```js
-class Counter { #n = 0; inc() { return ++this.#n; } }
-const c = new Proxy(new Counter(), {});
-c.inc(); // TypeError: Cannot read private member #n from an object whose class did not declare it
-```
-
-Лікування — у `get` повертати метод, прив'язаний до `target`:
-
-```js
-const c2 = new Proxy(new Counter(), {
-  get(target, prop) {
-    const value = Reflect.get(target, prop, target); // receiver = target
-    return typeof value === "function" ? value.bind(target) : value;
-  },
-});
-c2.inc(); // 1
-```
-
-**б) Вбудовані об'єкти з внутрішніми слотами — `Map`, `Set`, `Date`, `Promise`, типізовані масиви.** Їхні методи вимагають, щоб `this` був справжнім екземпляром, а не проксі:
-
-```js
-const m = new Proxy(new Map(), {});
-m.set("a", 1); // TypeError: Method Map.prototype.set called on incompatible receiver
-```
-
-Те саме лікування: `bind(target)` у `get`.
-
-**в) Масиви.** Проксі над масивом працює, але `push` — це кілька операцій. Перевірено: `proxy.push(10)` викликає `set` двічі: `"0" = 10` і `"length" = 1`. Обробляй обидва випадки (і не вважай, що `set` викликається «один раз на користувацьку дію»).
-
-**г) Символи.** Рушій читає символьні властивості (`Symbol.iterator`, `Symbol.toPrimitive`, `util.inspect.custom` тощо). Якщо твоя `get`-пастка для будь-якого ключа повертає рядок/проксі, цикли, шаблонні рядки й `console.log(proxy)` можуть поводитися дивно. Для символів зазвичай делегуй `Reflect.get`.
-
-**д) `console.log(proxy)`** у Node.js показує вміст `target` без виклику пасток (за замовчуванням); у браузерних DevTools проксі позначається окремо.
-
-## 21. Глибока реактивність: як це влаштовано у Vue 3 (спрощено)
-
-Один `set`-trap — це поверхнева реактивність. Щоб працювала вкладеність (`state.user.name = "B"`), у `get` потрібно **повертати проксі й для вкладених об'єктів**, а щоб не створювати нові проксі при кожному зверненні й зберегти ідентичність — **кешувати** їх у `WeakMap`.
-
-Другий важливий елемент — **відстеження залежностей** (track/trigger): під час виконання «ефекту» кожне **читання** властивості записує «цей ефект залежить від цієї властивості», а кожен **запис** запускає лише ті ефекти, що залежать від зміненої властивості.
-
-```js
-const deps = new WeakMap();   // об'єкт → (ключ → набір ефектів)
-let active = null;            // ефект, що зараз виконується
-const cache = new WeakMap();  // сирий об'єкт → його проксі
-
-function track(target, key) {
-  if (!active) return;
-  let m = deps.get(target);
-  if (!m) deps.set(target, (m = new Map()));
-  let s = m.get(key);
-  if (!s) m.set(key, (s = new Set()));
-  s.add(active);
-}
-function trigger(target, key) {
-  deps.get(target)?.get(key)?.forEach((fn) => fn());
-}
-
-function reactive(obj) {
-  if (cache.has(obj)) return cache.get(obj); // той самий проксі для того самого об'єкта
-  const proxy = new Proxy(obj, {
-    get(target, key, receiver) {
-      track(target, key); // «хтось прочитав» → запам'ятати ефект
-      const value = Reflect.get(target, key, receiver);
-      return typeof value === "object" && value !== null ? reactive(value) : value;
-    },
-    set(target, key, value, receiver) {
-      const old = target[key];
-      const ok = Reflect.set(target, key, value, receiver);
-      if (old !== value) trigger(target, key); // «хтось змінив» → перезапустити ефекти
+    set(t, k, v, r) {
+      const changed = !Object.is(t[k], v);
+      const ok = Reflect.set(t, k, v, r);
+      if (changed) deps.get(k)?.forEach((fn) => fn());
       return ok;
     },
   });
-  cache.set(obj, proxy);
-  return proxy;
-}
-
-function effect(fn) { active = fn; fn(); active = null; }
-
-const raw = { user: { name: "A" }, count: 0 };
-const state = reactive(raw);
-effect(() => console.log(state.user.name, state.count)); // A 0
-state.count = 1;        // A 1
-state.user.name = "B";  // B 1
-state.count = 1;        // нічого: значення не змінилось
+const effect = (fn) => {
+  activeEffect = fn;
+  fn();
+  activeEffect = null;
+};
+const state = reactive({ count: 1, label: "x" });
+const renders = [];
+effect(() => renders.push(`count is ${state.count}`));
+state.count++;
+state.label = "y";
+state.count = 2;
+console.log(renders);
 ```
 
-Перевірено запуском: ефект спрацював тричі ("A0", "A1", "B1"), а `reactive(raw) === state` (кеш зберігає ідентичність). Саме так, але з додатковими оптимізаціями, працює `reactive()`/`ref()` у Vue 3 та Proxy-сховища (MobX, Valtio, Immer).
+```text
+▶ [ 'count is 1', 'count is 2' ]
+```
 
-## 22. Ще застосування
-
-**Fluent / динамічний API** — будуємо шлях із ланцюжка звернень:
+### Значення за замовчуванням, від'ємні індекси, віртуальні властивості
 
 ```js
-const path = (parts = []) =>
-  new Proxy(() => {}, {
-    get: (_, key) => path([...parts, String(key)]), // кожне звернення додає сегмент
-    apply: () => parts.join("."),                   // виклик — повертає шлях
+const withNegative = (arr) =>
+  new Proxy(arr, {
+    get(t, k, r) {
+      if (typeof k === "string" && /^-\d+$/.test(k)) return t[t.length + Number(k)];
+      return Reflect.get(t, k, r);
+    },
   });
-path().users.list.all(); // "users.list.all"
+const letters = withNegative(["a", "b", "c"]);
+console.log(letters[-1], letters[-3], letters[0], letters.length, letters.map((x) => x.toUpperCase()));
+
+const env = new Proxy(
+  {},
+  {
+    get: (t, k) => (typeof k === "string" ? (k.startsWith("is") ? false : `<${k}>`) : undefined),
+  },
+);
+console.log(env.API_URL, env.isProduction);
 ```
 
-Так роблять клієнти RPC/ORM (`db.users.find(…)`), мок-бібліотеки, `Proxy` над `window.location`.
+```text
+▶ c a a 3 [ 'A', 'B', 'C' ]
+▶ <API_URL> false
+```
 
-**Захист від друкарських помилок:** `get`-пастка кидає помилку при зверненні до неіснуючої властивості (корисно для конфігів/enum).
+### Перехоплення викликів: логування, кешування, моки
 
-**Кешування та ліниві обчислення:** `get` обчислює значення при першому зверненні й зберігає.
+```js
+const withMetrics = (fn) => {
+  const stats = { calls: 0 };
+  const proxy = new Proxy(fn, {
+    apply(t, thisArg, args) {
+      stats.calls++;
+      return Reflect.apply(t, thisArg, args);
+    },
+    construct(t, args, newTarget) {
+      stats.calls++;
+      return Reflect.construct(t, args, newTarget);
+    },
+  });
+  return [proxy, stats];
+};
+const [add, stats] = withMetrics((a, b) => a + b);
+const [MyDate, dateStats] = withMetrics(Date);
+console.log(add(1, 2), add.call(null, 3, 4), typeof add, stats, new MyDate(0).getTime(), dateStats);
+```
 
-**Нормалізація / транскодування:** перетворення snake_case ↔ camelCase «на льоту».
+```text
+▶ 3 7 function { calls: 2 } 0 { calls: 1 }
+```
 
-**Відстеження змін для undo/redo** — запис кожної операції `set`/`deleteProperty` у журнал.
+### Мок-об'єкт, що відповідає на будь-який шлях
 
-## 23. Коли НЕ варто використовувати Proxy
+```js
+const calls = [];
+const deepMock = (path = []) =>
+  new Proxy(function () {}, {
+    get: (t, k) => (k === Symbol.toPrimitive ? () => path.join(".") : deepMock([...path, String(k)])),
+    apply: (t, thisArg, args) => {
+      const call = `${path.join(".")}(${args.join(",")})`;
+      calls.push(call);
+      return deepMock([call]);
+    },
+  });
+const api = deepMock(["api"]);
+api.users.byId(7).posts.list("recent");
+console.log(calls, `${api.users.count}`);
+```
 
-- у «гарячих» циклах з мільйонами звернень — кожна операція проходить через JS-функцію;
-- для об'єктів із приватними полями та вбудованих колекцій — вимагають `bind` і дають крихкий код;
-- коли вистачить звичайних getter/setter, класу чи `Object.freeze` — простіший код легше читати й налагоджувати;
-- коли потрібна підтримка дуже старих середовищ — Proxy **неможливо поліфілити**.
+```text
+▶ [ 'api.users.byId(7)', 'api.users.byId(7).posts.list(recent)' ] api.users.count
+```
 
-## 24. Типові помилки
+## 8. Продуктивність
 
-1. Забути `return true` у `set` (TypeError у strict mode).
-2. Звертатись до `target[prop]` замість `Reflect.get(target, prop, receiver)` — ламається `receiver` і успадковані геттери.
-3. Викликати методи вбудованих колекцій чи приватні поля через проксі без `bind`.
-4. Рекурсія: у `get`-пастці звернутись до `proxy.prop` (замість `target.prop`) — нескінченна рекурсія й переповнення стека.
-5. Порушити **invariants** (див. розділ 15): наприклад, `ownKeys` повертає не всі ключі для заморожених об'єктів — `TypeError`.
-6. Порівнювати `proxy === target` і дивуватись, що це `false`.
-7. Не кешувати вкладені проксі: щоразу новий проксі → зламана ідентичність (`state.a === state.a` стає `false`).
-8. Забути, що `get` бачить і **символи** та службові ключі (`then`, `toJSON`, `Symbol.toPrimitive`) — наприклад, `await proxy` читає `proxy.then`.
+Кожна операція над проксі — виклик пастки в JS замість швидкого внутрішнього шляху, тому доступ до властивостей через проксі в рази повільніший, ніж до звичайного об'єкта, і inline-кеші V8 тут працюють гірше. Для більшості застосунків (стан UI, конфігурація, валідація на межі системи) це неважливо; у гарячих циклах з мільйонами звернень проксі варто прибрати або «розпакувати» ціль перед обчисленням.
 
-## 25. Алгоритм: як думати про Proxy
+```js
+const plain = { value: 1 };
+const proxied = new Proxy(plain, { get: (t, k, r) => Reflect.get(t, k, r) });
+const time = (obj) => {
+  const t = performance.now();
+  let sum = 0;
+  for (let i = 0; i < 3_000_000; i++) sum += obj.value;
+  return [sum, performance.now() - t];
+};
+const [s1, tPlain] = time(plain);
+const [s2, tProxy] = time(proxied);
+console.log(s1 === s2, tProxy > tPlain);
+```
 
-1. Чи справді потрібне перехоплення? Може вистачити getter/setter, класу, `Object.freeze`.
-2. Яку саме **операцію** треба перехопити (читання, запис, `in`, `delete`, ключі, виклик, `new`)? Обери одну пастку з таблиці розділу 17.
-3. У тілі пастки: своя логіка, потім **делегуй** через `Reflect.*` з тим самим `receiver`.
-4. `set`, `deleteProperty`, `defineProperty` повертають булеве значення (`true` — успіх).
-5. Вкладені об'єкти? Повертай проксі й кешуй у `WeakMap`.
-6. Перевір приватні поля, `Map`/`Set`, символи, масиви.
-7. Потрібно тимчасовий доступ → `Proxy.revocable`.
+```text
+▶ true true
+```
 
-## Підсумок
+## Кілька способів зрозуміти
 
-- `Proxy(target, handler)` — обгортка над об'єктом, що перехоплює базові операції над ним через trap-функції в `handler`.
-- Основні trap-и: `get`, `set`, `has`, `deleteProperty`, `ownKeys`, `defineProperty`, `getPrototypeOf`/`setPrototypeOf`, `apply` (для функцій), `construct` (для класів/конструкторів).
-- `Reflect` — «пара» до `Proxy`: усередині пастки завжди делегуй «решту роботи» через `Reflect.*`, а не напряму через `target[prop]` — особливо важливо для коректної передачі `receiver`.
-- `proxy !== target`, але вони працюють з тими самими даними (зміни через один бачить і другий, якщо пастка не змінює поведінку).
-- Головні застосування: валідація при записі, логування/дебаг, значення за замовчуванням, «реактивність» (як у Vue 3), обмеження доступу до «приватних» полів, динамічні API-обгортки.
-- Потужніший за `Object.defineProperty()`, бо бачить властивості, додані/видалені після створення проксі.
-- Є правила узгодженості (invariants) — деякі пастки не можуть довільно «брехати» про non-configurable властивості.
-- Додає накладні витрати — уникай у критичних до швидкодії ділянках.
-- Усього 13 пасток; кожна відповідає внутрішньому методу об'єкта (`[[Get]]`, `[[Set]]`, `[[Call]]` …).
-- `set` має повертати `true`, інакше у strict mode — `TypeError`.
-- `Proxy.revocable` дає проксі, який можна вимкнути.
-- Приватні поля та `Map`/`Set`/`Date` не працюють через проксі без `bind(target)`.
-- Глибока реактивність = проксі для вкладених об'єктів + `WeakMap`-кеш + track/trigger.
+**1. Як секретар перед кабінетом.** Усі звернення до об'єкта проходять через секретаря-обробника: він може пропустити запит далі (`Reflect`), змінити його, записати в журнал або відмовити. Сам об'єкт не знає, що в нього є секретар.
+
+**2. Як перевизначення внутрішніх методів об'єкта.** Специфікація описує кожну операцію через внутрішні методи (`[[Get]]`, `[[Set]]`, `[[HasProperty]]`, `[[OwnPropertyKeys]]`, `[[Call]]`...). Проксі — це об'єкт, у якого ці методи можна написати самому, а `Reflect` — доступ до стандартних реалізацій.
+
+**3. Як «екзотичний» об'єкт з правилами.** Масиви, `arguments`, рядкові обгортки — вбудовані об'єкти з нестандартною поведінкою властивостей. Проксі дає змогу створювати власні такі об'єкти, але в межах інваріантів, що захищають незмінні факти цілі.
+
+**4. Як мембрана.** Проксі можна вкладати й обгортати ним усе, що з нього читають: вкладені об'єкти, результати функцій. Так будують ізоляцію між частинами програми — пісочниці, контроль доступу, реактивні дерева стану, — де будь-яке посилання, що перетинає межу, проходить через обробник.
+
+## Типові помилки
+
+| Помилка | Що відбувається | Як правильно |
+|---|---|---|
+| `return t[key]` у `get` | геттери отримують `this = target`, обхід проксі | `Reflect.get(t, key, receiver)` |
+| `set` нічого не повертає | у строгому режимі `TypeError: 'set' on proxy: trap returned falsish` | `return Reflect.set(...)` |
+| вважати проксі тим самим об'єктом | `proxy !== target`, різні ключі в `WeakMap`/`Set` | зберігати пару проксі ↔ ціль |
+| проксі над `Map`/`Set`/`Date` без прив'язки методів | `incompatible receiver` | `value.bind(target)` у `get` |
+| проксі над екземпляром з `#private` | `Cannot read private member` | прив'язувати методи або не проксувати |
+| пастка порушує інваріант | `TypeError` при доступі | враховувати frozen/non-configurable властивості |
+| `get`, що кидає на невідомих ключах, без пропуску символів | ламаються `console.log`, spread, шаблонні рядки | пропускати `typeof key === "symbol"` |
+| `ownKeys` без `getOwnPropertyDescriptor` для віртуальних ключів | `Object.keys` їх не показує | додати пастку дескриптора |
+| проксі в гарячому циклі | значне сповільнення | працювати з ціллю напряму |
+| `Object.defineProperty` замість `Reflect.defineProperty` у пастці | виняток замість `false` | `Reflect.*` |
+
+## Шпаргалка
+
+```js
+new Proxy(target, { get(t, k, r) {}, set(t, k, v, r) { return true; }, has(t, k) {}, deleteProperty(t, k) {} })
+ownKeys(t)  getOwnPropertyDescriptor(t, k)  defineProperty(t, k, d)  getPrototypeOf(t)  setPrototypeOf(t, p)
+isExtensible(t)  preventExtensions(t)  apply(t, thisArg, args)  construct(t, args, newTarget)
+Reflect.get / set / has / deleteProperty / ownKeys / defineProperty / getOwnPropertyDescriptor / apply / construct
+const { proxy, revoke } = Proxy.revocable(target, handler)
+у get: if (typeof k === "symbol") return Reflect.get(t, k, r)  для Map/Set: typeof v === "function" ? v.bind(t) : v
+інваріанти: frozen/non-configurable не можна приховати чи підмінити
+```
 
 ## Задачі для закріплення
 
-35 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
-
 ### Рівень 1. Основи
 
-**1.** Що поверне `get`-trap, який логує і повертає `Reflect.get`?
+**1.** Що виведе код?
 
 ```js
-(() => { const log = []; const p = new Proxy({ a: 1 }, { get(t, k, r) { log.push(k); return Reflect.get(t, k, r); } }); return [p.a, p.b, log]; })()
+const target = { a: 1 };
+const p = new Proxy(target, {});
+p.b = 2;
+console.log(target, p === target, p.a, Object.keys(p), typeof p);
 ```
 
-**2.** Як `get`-trap задає значення за замовчуванням для відсутніх ключів?
+**2.** Що виведе код?
 
 ```js
-(() => { const p = new Proxy({}, { get: (t, k) => (k in t ? t[k] : 0) }); p.x++; p.x++; return [p.x, p.y]; })()
+const p = new Proxy({ a: 1 }, { get: (t, k) => (k in t ? t[k] : 0) });
+console.log(p.a, p.b, p.c + 5, "b" in p, Object.keys(p));
 ```
 
-**3.** Що станеться, якщо `set`-trap поверне `false` у суворому режимі?
+**3.** Що виведе код?
 
 ```js
-(() => { 'use strict'; const p = new Proxy({}, { set() { return false; } }); try { p.a = 1; } catch (e) { return e.name; } })()
+const p = new Proxy(
+  {},
+  {
+    set(t, k, v) {
+      t[k] = typeof v === "string" ? v.trim() : v;
+      return true;
+    },
+  },
+);
+p.name = "  Ann  ";
+p.age = 30;
+console.log(JSON.stringify(p), p.name.length);
 ```
 
-**4.** Що станеться, якщо `set`-trap нічого не повертає в нестрогому режимі?
+**4.** Що виведе код?
 
 ```js
-(() => { const p = new Proxy({}, { set(t, k, v) { t[k] = v; } }); p.a = 1; return p.a; })()
+const p = new Proxy({}, { set: () => false });
+console.log(Reflect.set(p, "x", 1), p.x);
+p.x = 1;
 ```
 
-**5.** Як валідувати значення через `set`-trap? Що станеться при `p.age = 'x'`?
+**5.** Що виведе код?
 
 ```js
-(() => { const p = new Proxy({}, { set(t, k, v) { if (typeof v !== 'number') throw new TypeError('number only'); t[k] = v; return true; } }); try { p.age = 'x'; } catch (e) { return e.message; } })()
+const hidden = new Proxy(
+  { _secret: 1, visible: 2 },
+  {
+    has: (t, k) => !String(k).startsWith("_") && k in t,
+    ownKeys: (t) => Reflect.ownKeys(t).filter((k) => !String(k).startsWith("_")),
+  },
+);
+console.log("_secret" in hidden, "visible" in hidden, Object.keys(hidden), hidden._secret, JSON.stringify(hidden));
 ```
 
-**6.** Що поверне `has`-trap для оператора `in`?
+**6.** Що виведе код?
 
 ```js
-(() => { const p = new Proxy({}, { has: (t, k) => k.startsWith('x') }); return ['xa' in p, 'ya' in p]; })()
+const p = new Proxy(
+  { a: 1, b: 2 },
+  {
+    deleteProperty(t, k) {
+      if (k === "a") return false;
+      return Reflect.deleteProperty(t, k);
+    },
+  },
+);
+console.log(Reflect.deleteProperty(p, "a"), delete p.b, Object.keys(p));
+try {
+  delete p.a;
+} catch (e) {
+  console.log(e.name);
+}
 ```
 
-**7.** Що поверне `deleteProperty`-trap, який забороняє видалення?
+**7.** Що виведе код?
 
 ```js
-(() => { const p = new Proxy({ a: 1 }, { deleteProperty() { return false; } }); return [Reflect.deleteProperty(p, 'a'), p.a]; })()
+const arr = new Proxy([1, 2, 3], {});
+console.log(Array.isArray(arr), arr.length, arr.map((x) => x * 2), Object.prototype.toString.call(arr), [...arr]);
 ```
 
-**8.** Як `ownKeys`-trap приховує ключі, що починаються з `_`?
+**8.** Що виведе код?
 
 ```js
-(() => { const p = new Proxy({ _s: 1, a: 2 }, { ownKeys: t => Reflect.ownKeys(t).filter(k => !String(k).startsWith('_')) }); return Object.keys(p); })()
+const fn = new Proxy((a, b) => a + b, {
+  apply: (t, thisArg, args) => t(...args) * 10,
+});
+console.log(fn(1, 2), fn.call(null, 2, 3), fn.apply(null, [1, 1]), typeof fn, fn.length);
 ```
 
-**9.** Що дасть `apply`-trap для функції-цілі?
+**9.** Що виведе код?
 
 ```js
-(() => { const p = new Proxy((a, b) => a + b, { apply: (t, th, args) => t(...args) * 10 }); return p(1, 2); })()
+class Point {
+  constructor(x, y) {
+    Object.assign(this, { x, y });
+  }
+}
+const Tracked = new Proxy(Point, {
+  construct(t, args, newTarget) {
+    const obj = Reflect.construct(t, args, newTarget);
+    obj.createdAt = "now";
+    return obj;
+  },
+});
+const p = new Tracked(1, 2);
+console.log(p, p instanceof Point, Tracked === Point, Tracked.name);
 ```
 
-### Рівень 2. Методи й поведінка
-
-**10.** Що дасть `construct`-trap?
+**10.** Що виведе код?
 
 ```js
-(() => { class A { constructor(x) { this.x = x; } } const P = new Proxy(A, { construct(t, args) { return new t(args[0] * 2); } }); return new P(5).x; })()
+const target = {};
+const p1 = new Proxy(target, {});
+const p2 = new Proxy(target, {});
+const set = new Set([target, p1, p2]);
+console.log(p1 === p2, set.size, set.has(target), new WeakMap([[p1, "x"]]).get(target));
 ```
 
-**11.** Що поверне `typeof` для Proxy над функцією і над об'єктом?
+### Рівень 2. Reflect і receiver
+
+**11.** Що виведе код?
 
 ```js
-[typeof new Proxy(function () {}, {}), typeof new Proxy({}, {}), Array.isArray(new Proxy([], {}))]
+console.log(Reflect.has({ a: 1 }, "a"), Reflect.has([], "length"), Reflect.ownKeys([7]), Reflect.getPrototypeOf([]) === Array.prototype);
 ```
 
-**12.** Чи дорівнює Proxy своїй цілі за `===`?
+**12.** Що виведе код?
 
 ```js
-(() => { const t = {}; return [new Proxy(t, {}) === t, new Proxy(t, {}) === new Proxy(t, {})]; })()
+const sealed = Object.seal({ x: 1 });
+console.log(Reflect.set(sealed, "x", 2), Reflect.set(sealed, "y", 3), Reflect.deleteProperty(sealed, "x"), sealed);
 ```
 
-**13.** Як працює `Proxy.revocable` після `revoke()`?
+**13.** Що виведе код?
 
 ```js
-(() => { const { proxy, revoke } = Proxy.revocable({ a: 1 }, {}); const a = proxy.a; revoke(); try { proxy.a; } catch (e) { return [a, e.name]; } })()
+console.log(Reflect.apply(Math.max, null, [3, 9, 1]), Reflect.apply(String.prototype.toUpperCase, "abc", []), Reflect.construct(Date, [Date.UTC(2026, 0, 1)]).getUTCFullYear());
 ```
 
-**14.** Яка помилка при зверненні до приватного поля через Proxy?
+**14.** Що виведе код?
 
 ```js
-(() => { class A { #x = 1; get x() { return this.#x; } } const p = new Proxy(new A(), {}); try { return p.x; } catch (e) { return e.name; } })()
+class Base {
+  constructor() {
+    this.kind = new.target.name;
+  }
+}
+class Other {}
+const obj = Reflect.construct(Base, [], Other);
+console.log(obj.kind, obj instanceof Other, obj instanceof Base);
 ```
 
-**15.** Чи працює Proxy над `Map` без прив'язки методів?
+**15.** Що виведе код?
 
 ```js
-(() => { const p = new Proxy(new Map(), {}); try { p.set('a', 1); } catch (e) { return e.name; } })()
+const target = {
+  _v: 1,
+  get v() {
+    return this._v;
+  },
+};
+const p = new Proxy(target, {
+  get(t, k, r) {
+    if (k === "_v") return 100;
+    return Reflect.get(t, k, r);
+  },
+});
+const q = new Proxy(target, {
+  get(t, k) {
+    if (k === "_v") return 100;
+    return t[k];
+  },
+});
+console.log(p.v, q.v, target.v);
 ```
 
-**16.** Як виправити Proxy над `Map` — прив'язати метод до цілі?
+**16.** Що виведе код?
 
 ```js
-(() => { const m = new Map(); const p = new Proxy(m, { get(t, k) { const v = Reflect.get(t, k, t); return typeof v === 'function' ? v.bind(t) : v; } }); p.set('a', 1); return [p.get('a'), p.size]; })()
+const proto = new Proxy(
+  {},
+  {
+    get: (t, k, receiver) => (typeof k === "string" ? `${k} via proto, receiver has own: ${Object.keys(receiver)}` : undefined),
+  },
+);
+const child = Object.create(proto);
+child.own = 1;
+console.log(child.own, child.missing);
 ```
 
-**17.** Що поверне `getPrototypeOf`-trap?
+**17.** Що виведе код?
 
 ```js
-(() => { const p = new Proxy({}, { getPrototypeOf: () => Array.prototype }); return [p instanceof Array, Object.getPrototypeOf(p) === Array.prototype]; })()
+const log = [];
+const proto = new Proxy(
+  {},
+  {
+    set(t, k, v, receiver) {
+      log.push(`set ${k}`);
+      return Reflect.set(t, k, v, receiver);
+    },
+  },
+);
+const child = Object.create(proto);
+child.x = 1;
+console.log(log, Object.hasOwn(child, "x"), Object.hasOwn(Object.getPrototypeOf(child), "x"));
 ```
 
-**18.** Що дасть `defineProperty`-trap, який забороняє нові властивості?
+**18.** Що виведе код?
 
 ```js
-(() => { const p = new Proxy({}, { defineProperty: () => false }); try { 'use strict'; Object.defineProperty(p, 'a', { value: 1 }); } catch (e) { return e.name; } })()
+const p = new Proxy(
+  {},
+  {
+    ownKeys: () => ["a", "b"],
+    getOwnPropertyDescriptor: (t, k) => ({ value: k.toUpperCase(), enumerable: true, configurable: true }),
+    get: (t, k) => (typeof k === "string" ? k.toUpperCase() : undefined),
+  },
+);
+console.log(Object.keys(p), Object.entries(p), { ...p });
+const noDescriptor = new Proxy({}, { ownKeys: () => ["x"] });
+console.log(Object.keys(noDescriptor), Reflect.ownKeys(noDescriptor));
 ```
 
-### Рівень 3. Нюанси та пастки
+### Рівень 3. Інваріанти й обмеження
 
-**19.** Який порядок викликів trap-ів при `p.a = 1`: чи викликається `has`?
+**19.** Що виведе код?
 
 ```js
-(() => { const log = []; const p = new Proxy({}, { set(t, k, v, r) { log.push('set'); return Reflect.set(t, k, v, r); }, getOwnPropertyDescriptor(t, k) { log.push('gopd'); return Reflect.getOwnPropertyDescriptor(t, k); }, defineProperty(t, k, d) { log.push('define'); return Reflect.defineProperty(t, k, d); } }); p.a = 1; return log; })()
+const t = {};
+Object.defineProperty(t, "id", { value: 1, writable: false, configurable: false });
+const p = new Proxy(t, { get: () => 2 });
+console.log("created");
+p.id;
 ```
 
-**20.** Що дасть `Reflect.has`, `Reflect.ownKeys`, `Reflect.getPrototypeOf`?
+**20.** Що виведе код?
 
 ```js
-[Reflect.has({ a: 1 }, 'a'), Reflect.ownKeys({ a: 1, [Symbol.for('s')]: 1 }).length, Reflect.getPrototypeOf([]) === Array.prototype]
+const t = Object.preventExtensions({ a: 1 });
+const p = new Proxy(t, { has: () => false });
+console.log("b" in p);
+"a" in p;
 ```
 
-**21.** Що поверне `Reflect.apply` і `Reflect.construct`?
+**21.** Що виведе код?
 
 ```js
-[Reflect.apply(Math.max, null, [1, 5, 3]), Reflect.construct(Date, [0]).getTime()]
+const p = new Proxy({}, { ownKeys: () => ["a", "a"] });
+Object.keys(p);
 ```
 
-**22.** Що поверне `Reflect.set` для замороженого об'єкта?
+**22.** Що виведе код?
 
 ```js
-Reflect.set(Object.freeze({ a: 1 }), 'a', 2)
+const F = new Proxy(function () {}, { construct: () => 42 });
+new F();
 ```
 
-**23.** Напишіть `readonly(obj)` — Proxy, який забороняє запис. Що станеться при `p.a = 2` у суворому режимі?
+**23.** Що виведе код?
 
 ```js
-const readonly = o => new Proxy(o, { set() { return false }, deleteProperty() { return false } })
+const p = new Proxy({}, { apply: () => "called" });
+console.log(typeof p);
+p();
 ```
 
-**24.** Напишіть `withDefault(obj, def)` — значення за замовчуванням для відсутніх ключів.
+**24.** Що виведе код?
 
 ```js
-const withDefault = (o, d) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : d) })
+class Wallet {
+  #balance = 10;
+  get balance() {
+    return this.#balance;
+  }
+}
+const direct = new Proxy(new Wallet(), {});
+const bound = new Proxy(new Wallet(), {
+  get: (t, k) => Reflect.get(t, k, t),
+});
+try {
+  direct.balance;
+} catch (e) {
+  console.log(e.message);
+}
+console.log(bound.balance);
 ```
 
-**25.** Напишіть `negativeIndex(arr)` — Proxy над масивом з від'ємними індексами.
+**25.** Що виведе код?
 
 ```js
-const negativeIndex = a => new Proxy(a, { get: (t, k, r) => { const i = typeof k === 'string' && /^-\d+$/.test(k) ? t.length + +k : k; return Reflect.get(t, i, r) } })
+const set = new Set([1]);
+const naive = new Proxy(set, {});
+const fixed = new Proxy(set, {
+  get(t, k) {
+    const v = Reflect.get(t, k, t);
+    return typeof v === "function" ? v.bind(t) : v;
+  },
+});
+try {
+  naive.has(1);
+} catch (e) {
+  console.log(e.message);
+}
+console.log(fixed.has(1), fixed.size, fixed.add(2) === set, [...fixed]);
 ```
 
-**26.** Напишіть `counter(fn)` — Proxy над функцією, що рахує виклики.
+**26.** Що виведе код?
 
 ```js
-function counter(fn) { let n = 0; const p = new Proxy(fn, { apply(t, th, args) { n++; return Reflect.apply(t, th, args) } }); p.count = () => n; return p }
+const { proxy, revoke } = Proxy.revocable([1, 2], {});
+console.log(proxy.length, Array.isArray(proxy));
+revoke();
+revoke();
+console.log(typeof proxy);
+Array.isArray(proxy);
 ```
 
-**27.** Напишіть `observable(obj, onChange)` — виклик колбека при записі.
+### Рівень 4. Застосування
+
+**27.** Що виведе код?
 
 ```js
-function observable(o, cb) { return new Proxy(o, { set(t, k, v, r) { const old = t[k]; const ok = Reflect.set(t, k, v, r); cb(k, old, v); return ok } }) }
+const readonly = (obj) =>
+  new Proxy(obj, {
+    set: () => {
+      throw new TypeError("readonly");
+    },
+    deleteProperty: () => {
+      throw new TypeError("readonly");
+    },
+    get: (t, k, r) => {
+      const v = Reflect.get(t, k, r);
+      return typeof v === "object" && v !== null ? readonly(v) : v;
+    },
+  });
+const config = readonly({ db: { host: "localhost" } });
+for (const op of [() => (config.db.host = "x"), () => delete config.db, () => config.db.host]) {
+  try {
+    console.log(op());
+  } catch (e) {
+    console.log(e.message);
+  }
+}
 ```
 
-### Рівень 4. Практика й реалізація
-
-**28.** Напишіть `validated(schema)` — Proxy, що перевіряє тип при записі. Що станеться при `p.age = 'x'`?
+**28.** Що виведе код?
 
 ```js
-const validated = schema => new Proxy({}, { set(t, k, v) { if (typeof v !== schema[k]) throw new TypeError(`${k} must be ${schema[k]}`); t[k] = v; return true } })
+const counter = new Proxy(
+  {},
+  {
+    get: (t, k) => (typeof k === "string" ? (t[k] ?? 0) : undefined),
+  },
+);
+for (const w of ["a", "b", "a", "c", "a"]) counter[w]++;
+console.log(counter.a, counter.z, JSON.stringify(counter));
 ```
 
-**29.** Напишіть `hidePrivate(obj)` — приховує ключі з `_` у `ownKeys`, `has`, `get`.
+**29.** Що виведе код?
 
 ```js
-const hidePrivate = o => new Proxy(o, { ownKeys: t => Reflect.ownKeys(t).filter(k => typeof k !== 'string' || !k.startsWith('_')), has: (t, k) => !(typeof k === 'string' && k.startsWith('_')) && k in t, get: (t, k, r) => (typeof k === 'string' && k.startsWith('_') ? undefined : Reflect.get(t, k, r)) })
+const enumOf = (...names) =>
+  new Proxy(Object.fromEntries(names.map((n) => [n, n])), {
+    get(t, k) {
+      if (typeof k === "symbol" || k in t) return t[k];
+      throw new RangeError(`unknown member ${k}`);
+    },
+    set() {
+      return false;
+    },
+  });
+const Dir = enumOf("Up", "Down");
+console.log(Dir.Up, Reflect.set(Dir, "Left", "Left"), Object.keys(Dir));
+try {
+  Dir.Left;
+} catch (e) {
+  console.log(e.message);
+}
 ```
 
-**30.** Напишіть `memoizeProxy(fn)` — мемоізація через `apply`-trap. Скільки викликів оригіналу?
+**30.** Що виведе код?
 
 ```js
-function memoizeProxy(fn) { const c = new Map(); return new Proxy(fn, { apply(t, th, [x]) { if (!c.has(x)) c.set(x, Reflect.apply(t, th, [x])); return c.get(x) } }) }
+const range = new Proxy(
+  {},
+  {
+    has: (t, k) => {
+      const [from, to] = [1, 10];
+      const n = Number(k);
+      return Number.isInteger(n) && n >= from && n <= to;
+    },
+  },
+);
+console.log(5 in range, 11 in range, "3" in range, 2.5 in range);
 ```
 
-**31.** Напишіть `loggingProxy(obj)` — запис усіх звернень до властивостей. Який лог?
+**31.** Що виведе код?
 
 ```js
-function loggingProxy(o, log) { return new Proxy(o, { get(t, k, r) { log.push(`get ${String(k)}`); return Reflect.get(t, k, r) }, set(t, k, v, r) { log.push(`set ${String(k)}`); return Reflect.set(t, k, v, r) } }) }
+const log = [];
+const p = new Proxy(
+  { a: 1, b: 2 },
+  {
+    ownKeys: (t) => (log.push("ownKeys"), Reflect.ownKeys(t)),
+    getOwnPropertyDescriptor: (t, k) => (log.push(`desc ${k}`), Reflect.getOwnPropertyDescriptor(t, k)),
+    get: (t, k, r) => (log.push(`get ${String(k)}`), Reflect.get(t, k, r)),
+  },
+);
+const copy = { ...p };
+console.log(copy, log);
 ```
 
-**32.** Напишіть `deepProxy(obj, onSet)` — реактивність для вкладених об'єктів (як у Vue 3).
+**32.** Що виведе код?
 
 ```js
-function deepProxy(o, cb) { return new Proxy(o, { get(t, k, r) { const v = Reflect.get(t, k, r); return v && typeof v === 'object' ? deepProxy(v, cb) : v }, set(t, k, v, r) { cb(k); return Reflect.set(t, k, v, r) } }) }
+const defaults = new Proxy(
+  { theme: "dark" },
+  {
+    get: (t, k, r) => (k in t ? Reflect.get(t, k, r) : typeof k === "string" ? `default-${k}` : undefined),
+  },
+);
+const userSettings = Object.create(defaults);
+userSettings.theme = "light";
+console.log(userSettings.theme, userSettings.font, Object.keys(userSettings), "font" in userSettings);
 ```
 
-**33.** Напишіть `singleton(Class)` — Proxy над класом із `construct`-trap, що повертає один екземпляр.
+**33.** Що виведе код?
 
 ```js
-function singleton(C) { let inst; return new Proxy(C, { construct(t, args) { return inst ??= Reflect.construct(t, args) } }) }
+const history = [];
+let replaying = false;
+const undoable = (obj) =>
+  new Proxy(obj, {
+    set(t, k, v, r) {
+      if (!replaying) history.push([k, Object.hasOwn(t, k), t[k]]);
+      return Reflect.set(t, k, v, r);
+    },
+  });
+const doc = undoable({ title: "a" });
+doc.title = "b";
+doc.title = "c";
+doc.body = "text";
+const undo = () => {
+  const [k, existed, old] = history.pop();
+  replaying = true;
+  if (existed) doc[k] = old;
+  else delete doc[k];
+  replaying = false;
+};
+undo();
+console.log({ ...doc });
+undo();
+console.log({ ...doc }, history.length);
 ```
 
-**34.** Напишіть `range(a, b)` — Proxy, що відповідає на `in` для чисел у діапазоні.
+**34.** Що виведе код?
 
 ```js
-const range = (a, b) => new Proxy({}, { has: (t, k) => +k >= a && +k <= b })
+const target = function original() {
+  return "orig";
+};
+const p = new Proxy(target, {
+  get: (t, k, r) => (k === "name" ? "renamed" : Reflect.get(t, k, r)),
+  apply: () => "intercepted",
+});
+console.log(p(), p.name, target.name, p.call(null), Function.prototype.call.call(p, null), p instanceof Function);
 ```
 
-**35.** Напишіть `enumGuard(obj)` — кидає помилку при зверненні до неіснуючого ключа.
+### Рівень 5. Питання
 
-```js
-const enumGuard = o => new Proxy(o, { get(t, k, r) { if (!(k in t)) throw new ReferenceError(`unknown key: ${String(k)}`); return Reflect.get(t, k, r) } })
-```
+**35.** Навіщо в пастках використовувати `Reflect` замість прямих операцій над ціллю?
+
+**36.** Що таке інваріанти проксі і навіщо вони існують?
+
+**37.** Чому проксі над `Map`, `Set`, `Date` чи екземпляром класу з `#private` ламається і як це виправити?
+
+**38.** Як працює реактивність на основі `Proxy` (у стилі Vue 3)?
+
+**39.** Що таке відкликаний проксі і де він корисний?
+
+**40.** Які витрати має `Proxy` і коли його не варто використовувати?
+
+### Рівень 6. Практика
+
+**41.** Напишіть `observe(obj, onChange)`, що повертає глибокий проксі: будь-яка зміна (запис, видалення) на будь-якому рівні викликає `onChange(path, oldValue, newValue)`, де `path` — рядок на кшталт `"user.tags.0"`. Вкладені проксі кешуйте у `WeakMap`.
+
+**42.** Напишіть `createTypedRecord(schema)`, що повертає фабрику записів: проксі дозволяє лише поля зі схеми, перевіряє типи при записі (`"string"`, `"number"`, `"boolean"` або функція-валідатор), забороняє видалення обов'язкових полів і перевіряє обов'язковість при створенні.
+
+**43.** Напишіть `memoizeMethods(obj)` — проксі, що кешує результати всіх методів об'єкта за аргументами (`JSON.stringify(args)`), зберігаючи окремий кеш для кожного методу, і метод `__clearCache` для скидання. Виведіть кількість реальних викликів.
+
+**44.** Напишіть `negativeArray(arr)` — проксі масиву, що підтримує від'ємні індекси для читання й запису (`a[-1] = x` змінює останній елемент), і `in` для від'ємних індексів. Методи масиву мають працювати як зазвичай.
+
+**45.** Напишіть `createApiClient(baseUrl, fetcher)` — проксі, що перетворює ланцюжки властивостей і викликів на HTTP-запити: `api.users(7).posts.get({ limit: 5 })` → `fetcher("GET", "/users/7/posts", { limit: 5 })`; підтримуються методи `get`, `post`, `delete`. Використайте фейковий `fetcher`, що повертає рядок.
+
+**46.** Напишіть `createSandbox(obj, allowed)` на основі `Proxy.revocable`: доступ дозволено лише до перелічених властивостей (інші читаються як `undefined` і не видно в `Object.keys`), запис заборонено; функція повертає `{ view, revoke }`. Покажіть роботу до й після `revoke`.
+
+**47.** Напишіть `spy(obj)` для тестів: проксі записує кожен виклик методу (`name`, аргументи, результат або помилку) в масив `calls`, доступний як `obj.__calls`, не змінюючи поведінку методів і зберігаючи правильний `this`.
+
+**48.** Напишіть `lazyObject(loaders)` — проксі, що обчислює кожну властивість при першому зверненні викликом відповідної функції-завантажувача і кешує результат у цілі. `Object.keys` має показувати всі ключі, не запускаючи завантаження; виведіть порядок завантажень.
+
+**49.** Напишіть `caseInsensitive(obj)` — проксі, у якого ключі нечутливі до регістру для читання, запису, `in` і `delete` (зберігається регістр першого запису). Перевірте з HTTP-заголовками.
+
+**50.** Порівняйте швидкість 2 000 000 читань властивості звичайного об'єкта, проксі з порожнім обробником і проксі з пасткою `get`. Виведіть, чи суми однакові, і чи обидва проксі повільніші за звичайний об'єкт.
 
 ### Відповіді
 
-1. `[1, undefined, ['a', 'b']]`
-2. `[2, 0]`
-3. `'TypeError'`
-4. `1`
-5. `'number only'`
-6. `[true, false]`
-7. `[false, 1]`
-8. `['a']`
-9. `30`
-10. `10`
-11. `['function', 'object', true]`
-12. `[false, false]`
-13. `[1, 'TypeError']`
-14. `'TypeError'`
-15. `'TypeError'`
-16. `[1, 1]`
-17. `[true, true]`
-18. `'TypeError'`
-19. `['set', 'gopd', 'define']`
-20. `[true, 2, true]`
-21. `[5, 0]`
-22. `false`
-23. Виклик `(() => { 'use strict'; const p = readonly({ a: 1 }); try { p.a = 2; } catch (e) { return [e.name, p.a]; } })()` → `['TypeError', 1]`
-24. Виклик `(() => { const p = withDefault({ a: 1 }, 0); return [p.a, p.zzz]; })()` → `[1, 0]`
-25. Виклик `(() => { const p = negativeIndex([1, 2, 3]); return [p[-1], p[-3], p[0], p.length]; })()` → `[3, 1, 1, 3]`
-26. Виклик `(() => { const f = counter(x => x * 2); f(1); f(2); f(3); return f.count(); })()` → `3`
-27. Виклик `(() => { const log = []; const p = observable({ a: 1 }, (k, o, n) => log.push([k, o, n])); p.a = 2; p.b = 3; return log; })()` → `[['a', 1, 2], ['b', undefined, 3]]`
-28. Виклик `(() => { const p = validated({ age: 'number' }); p.age = 5; try { p.age = 'x'; } catch (e) { return [p.age, e.message]; } })()` → `[5, 'age must be number']`
-29. Виклик `(() => { const p = hidePrivate({ _s: 1, a: 2 }); return [Object.keys(p), '_s' in p, p._s, p.a]; })()` → `[['a'], false, undefined, 2]`
-30. Виклик `(() => { let calls = 0; const f = memoizeProxy(x => { calls++; return x * x; }); f(3); f(3); f(4); return calls; })()` → `2`
-31. Виклик `(() => { const log = []; const p = loggingProxy({ a: 1 }, log); p.a; p.b = 2; return log; })()` → `['get a', 'set b']`
-32. Виклик `(() => { const log = []; const p = deepProxy({ a: { b: 1 } }, k => log.push(k)); p.a.b = 2; p.c = 1; return [log, p.a.b]; })()` → `[['b', 'c'], 2]`
-33. Виклик `(() => { class A { constructor(x) { this.x = x } } const S = singleton(A); const a = new S(1), b = new S(2); return [a === b, a.x]; })()` → `[true, 1]`
-34. Виклик `[5 in range(1, 10), 15 in range(1, 10)]` → `[true, false]`
-35. Виклик `(() => { const p = enumGuard({ A: 1 }); try { p.B; } catch (e) { return [p.A, e.message]; } })()` → `[1, 'unknown key: B']`
+1. `▶ { a: 1, b: 2 } false 1 [ 'a', 'b' ] object`
+
+2. `▶ 1 0 5 false [ 'a' ]`
+
+3. `▶ {"name":"Ann","age":30} 3`
+
+4. Результат:
+
+   ```text
+   ▶ false undefined
+   💥 TypeError: 'set' on proxy: trap returned falsish for property 'x'
+   ```
+
+5. `▶ false true [ 'visible' ] 1 {"visible":2}`
+
+6. Результат:
+
+   ```text
+   ▶ false true [ 'a' ]
+   ▶ TypeError
+   ```
+
+7. `▶ true 3 [ 2, 4, 6 ] [object Array] [ 1, 2, 3 ]`
+
+8. `▶ 30 50 20 function 2`
+
+9. `▶ Point { x: 1, y: 2, createdAt: 'now' } true false Point`
+
+10. `▶ false 3 true undefined`
+
+11. `▶ true true [ '0', 'length' ] true`
+
+12. `▶ true false false { x: 2 }`
+
+13. `▶ 9 ABC 2026`
+
+14. `▶ Other true false`
+
+15. `▶ 100 1 1`
+
+16. `▶ 1 missing via proto, receiver has own: own`
+
+17. `▶ [ 'set x' ] true false`
+
+18. Результат:
+
+   ```text
+   ▶ [ 'a', 'b' ] [ [ 'a', 'A' ], [ 'b', 'B' ] ] { a: 'A', b: 'B' }
+   ▶ [] [ 'x' ]
+   ```
+
+19. Результат:
+
+   ```text
+   ▶ created
+   💥 TypeError: 'get' on proxy: property 'id' is a read-only and non-configurable data property on the proxy target but the proxy did not return its actual value (expected '1' but got '2')
+   ```
+
+20. Результат:
+
+   ```text
+   ▶ false
+   💥 TypeError: 'has' on proxy: trap returned falsish for property 'a' but the proxy target is not extensible
+   ```
+
+21. `💥 TypeError: 'ownKeys' on proxy: trap returned duplicate entries`
+
+22. `💥 TypeError: 'construct' on proxy: trap returned non-object ('42')`
+
+23. Результат:
+
+   ```text
+   ▶ object
+   💥 TypeError: p is not a function
+   ```
+
+24. Результат:
+
+   ```text
+   ▶ Cannot read private member #balance from an object whose class did not declare it
+   ▶ 10
+   ```
+
+25. Результат:
+
+   ```text
+   ▶ Method Set.prototype.has called on incompatible receiver #<Set>
+   ▶ true 1 true [ 1, 2 ]
+   ```
+
+26. Результат:
+
+   ```text
+   ▶ 2 true
+   ▶ object
+   💥 TypeError: Cannot perform 'IsArray' on a proxy that has been revoked
+   ```
+
+27. Результат:
+
+   ```text
+   ▶ readonly
+   ▶ readonly
+   ▶ localhost
+   ```
+
+28. `▶ 3 0 {"a":3,"b":1,"c":1}`
+
+29. Результат:
+
+   ```text
+   ▶ Up false [ 'Up', 'Down' ]
+   ▶ unknown member Left
+   ```
+
+30. `▶ true false true false`
+
+31. `▶ { a: 1, b: 2 } [ 'ownKeys', 'desc a', 'get a', 'desc b', 'get b' ]`
+
+32. `▶ light default-font [ 'theme' ] false`
+
+33. Результат:
+
+   ```text
+   ▶ { title: 'c' }
+   ▶ { title: 'b' } 1
+   ```
+
+34. `▶ intercepted renamed original intercepted intercepted true`
+
+35. `Reflect`-функції виконують рівно ту операцію, яку перехоплює пастка, з тими самими аргументами, тому `return Reflect.get(t, k, receiver)` — це «поведінка за замовчуванням» з усіма тонкощами: правильний `this` для геттерів і сеттерів через `receiver`, коректна робота з прототипами, символами, успадкованими сеттерами й неперелічуваними властивостями. Пряме `t[k]` викликає геттер з `this = target`, тому внутрішні звернення геттера обходять проксі, а `t[k] = v` у пастці `set` ігнорує сеттери в ланцюжку прототипів і `receiver`, що ламає наслідування від проксі. Крім того, `Reflect.set`, `defineProperty`, `deleteProperty` повертають `boolean`, тож пастка може просто повернути їхній результат, і рушій сам вирішить, чи кидати помилку в строгому режимі.
+
+36. Інваріанти — правила, які рушій перевіряє після виклику кожної пастки, щоб проксі не міг суперечити незмінним фактам цілі. Наприклад, `get` мусить повернути справжнє значення властивості, що одночасно `writable: false` і `configurable: false`; `has` і `ownKeys` не можуть приховати неконфігуровану властивість або будь-яку властивість нерозширюваного об'єкта; `ownKeys` не може вигадати ключі для нерозширюваного об'єкта й не може повертати дублікати; `getPrototypeOf` нерозширюваного об'єкта мусить повернути справжній прототип; `construct` мусить повернути об'єкт. Порушення дає `TypeError`. Без інваріантів `Object.freeze`, неконфігуровані властивості й інші гарантії безпеки нічого б не важили: будь-який код, отримавши проксі, не міг би довіряти навіть замороженим даним.
+
+37. Ці об'єкти зберігають дані у внутрішніх слотах (`[[MapData]]`, `[[DateValue]]`) або в приватних полях, а не у властивостях. Їхні методи перевіряють, що `this` — справжній об'єкт з таким слотом чи полем. Коли метод викликається як `proxy.set(k, v)`, `this` дорівнює проксі, у якого цих слотів немає, і метод кидає `incompatible receiver` або `Cannot read private member`. Виправлення — у пастці `get` читати властивість з `receiver = target` (тоді геттери на кшталт `size` працюють) і повертати методи, прив'язані до цілі: `typeof v === "function" ? v.bind(target) : v`. Ціна — виклики методів більше не проходять через проксі, тож, щоб перехоплювати самі зміни колекції, обгортки методів пишуть вручну (як роблять реактивні бібліотеки).
+
+38. Стан обгортається в проксі. Коли виконується «ефект» (рендер компонента, обчислювана властивість, watcher), він реєструється як активний, і пастка `get` для кожної прочитаної властивості записує пару «об'єкт + ключ → цей ефект» у структуру залежностей (зазвичай `WeakMap` ціль → `Map` ключ → `Set` ефектів). Пастка `set` порівнює нове значення зі старим і, якщо воно змінилося, запускає всі ефекти, що залежать від цього ключа. Вкладені об'єкти обгортаються ліниво при читанні, а проксі кешуються у `WeakMap`, щоб той самий об'єкт завжди мав один проксі. Перевага над `Object.defineProperty` (Vue 2) — проксі бачить додавання й видалення властивостей, зміни індексів і довжини масивів, роботу з `Map`/`Set` без спеціальних API.
+
+39. `Proxy.revocable(target, handler)` повертає пару `{ proxy, revoke }`. Після виклику `revoke()` проксі назавжди «вимикається»: будь-яка операція над ним, навіть `Array.isArray`, кидає `TypeError`, а посилання на ціль і обробник звільняються для GC. Повторний `revoke()` нічого не робить. Це механізм видачі тимчасового або відкличного доступу: стороння бібліотека, плагін, iframe чи скрипт користувача отримує проксі на об'єкт і може працювати з ним, доки хазяїн не вирішить доступ відібрати. На цьому будують «мембрани» — шари ізоляції, де всі об'єкти, що перетинають межу, обгортаються відкличними проксі, і одне `revoke` відрізає всю мережу посилань.
+
+40. Кожна операція над проксі — виклик функції-пастки в JavaScript, перевірка інваріантів і, зазвичай, ще один виклик `Reflect`, тоді як звичайний доступ до властивості після оптимізації — одна машинна інструкція з inline-кешем. Тому доступ через проксі повільніший у рази або на порядки, а код, що активно працює з проксі, гірше оптимізується. Крім того, проксі мають окрему ідентичність (`proxy !== target`), ламають внутрішні слоти вбудованих об'єктів і приватні поля, ускладнюють налагодження. Проксі не варто використовувати в гарячих циклах і для великих числових масивів (краще працювати з ціллю напряму або «розпаковувати» дані перед обчисленням), для простих задач, які вирішуються геттерами, `Object.freeze` чи класом із методами, і як заміну типізації чи валідації на рівні схеми.
+
+41. Один з розв'язків:
+
+   ```js
+   function observe(root, onChange) {
+     const cache = new WeakMap();
+     const wrap = (obj, path) => {
+       if (cache.has(obj)) return cache.get(obj);
+       const proxy = new Proxy(obj, {
+         get(t, k, r) {
+           const v = Reflect.get(t, k, r);
+           return typeof v === "object" && v !== null && typeof k !== "symbol" ? wrap(v, [...path, k]) : v;
+         },
+         set(t, k, v, r) {
+           const old = t[k];
+           const ok = Reflect.set(t, k, v, r);
+           if (!Object.is(old, v)) onChange([...path, k].join("."), old, v);
+           return ok;
+         },
+         deleteProperty(t, k) {
+           const old = t[k];
+           const ok = Reflect.deleteProperty(t, k);
+           if (ok && old !== undefined) onChange([...path, k].join("."), old, undefined);
+           return ok;
+         },
+       });
+       cache.set(obj, proxy);
+       return proxy;
+     };
+     return wrap(root, []);
+   }
+
+   const log = [];
+   const state = observe({ user: { name: "Ann", tags: ["a"] }, count: 0 }, (p, o, n) => log.push(`${p}: ${JSON.stringify(o)} → ${JSON.stringify(n)}`));
+   state.count++;
+   state.user.name = "Bob";
+   state.user.tags.push("b");
+   delete state.user.name;
+   state.count = 1;
+   console.log(log, state.user === state.user);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   'count: 0 → 1',
+   ▶   'user.name: "Ann" → "Bob"',
+   ▶   'user.tags.1: undefined → "b"',
+   ▶   'user.name: "Bob" → undefined'
+   ▶ ] true
+   ```
+
+42. Один з розв'язків:
+
+   ```js
+   function createTypedRecord(schema) {
+     const check = (key, value) => {
+       const rule = schema[key];
+       if (!rule) throw new TypeError(`unknown field "${key}"`);
+       const ok = typeof rule.type === "function" ? rule.type(value) : typeof value === rule.type;
+       if (!ok) throw new TypeError(`invalid value for "${key}": ${JSON.stringify(value)}`);
+     };
+     return (data) => {
+       for (const [key, rule] of Object.entries(schema)) if (rule.required && !(key in data)) throw new TypeError(`missing "${key}"`);
+       for (const [key, value] of Object.entries(data)) check(key, value);
+       return new Proxy(
+         { ...data },
+         {
+           set(t, k, v, r) {
+             check(k, v);
+             return Reflect.set(t, k, v, r);
+           },
+           deleteProperty(t, k) {
+             if (schema[k]?.required) throw new TypeError(`cannot delete required "${String(k)}"`);
+             return Reflect.deleteProperty(t, k);
+           },
+         },
+       );
+     };
+   }
+
+   const User = createTypedRecord({
+     name: { type: "string", required: true },
+     age: { type: (v) => Number.isInteger(v) && v >= 0 },
+     admin: { type: "boolean" },
+   });
+   const results = [];
+   const u = User({ name: "Ann", age: 30 });
+   for (const op of [() => (u.age = 31), () => (u.age = -1), () => (u.admin = "yes"), () => (u.email = "x"), () => delete u.name, () => delete u.age, () => User({ age: 1 })]) {
+     try {
+       op();
+       results.push("ok");
+     } catch (e) {
+       results.push(e.message);
+     }
+   }
+   console.log(results, { ...u });
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   'ok',
+   ▶   'invalid value for "age": -1',
+   ▶   'invalid value for "admin": "yes"',
+   ▶   'unknown field "email"',
+   ▶   'cannot delete required "name"',
+   ▶   'ok',
+   ▶   'missing "name"'
+   ▶ ] { name: 'Ann' }
+   ```
+
+43. Один з розв'язків:
+
+   ```js
+   function memoizeMethods(obj) {
+     const caches = new Map();
+     const wrappers = new Map();
+     let realCalls = 0;
+     return new Proxy(obj, {
+       get(t, k, r) {
+         if (k === "__clearCache") return () => caches.clear();
+         if (k === "__realCalls") return realCalls;
+         const v = Reflect.get(t, k, r);
+         if (typeof v !== "function") return v;
+         if (!wrappers.has(k)) {
+           wrappers.set(k, (...args) => {
+             if (!caches.has(k)) caches.set(k, new Map());
+             const cache = caches.get(k);
+             const key = JSON.stringify(args);
+             if (!cache.has(key)) {
+               realCalls++;
+               cache.set(key, v.apply(r, args));
+             }
+             return cache.get(key);
+           });
+         }
+         return wrappers.get(k);
+       },
+     });
+   }
+
+   const math = memoizeMethods({
+     factor: 3,
+     times(n) {
+       return n * this.factor;
+     },
+     sum(...nums) {
+       return nums.reduce((a, b) => a + b, 0);
+     },
+   });
+   console.log(math.times(2), math.times(2), math.sum(1, 2), math.sum(1, 2), math.sum(2, 1), math.__realCalls);
+   math.__clearCache();
+   math.times(2);
+   console.log(math.__realCalls, math.times === math.times);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 6 6 3 3 3 3
+   ▶ 4 true
+   ```
+
+44. Один з розв'язків:
+
+   ```js
+   function negativeArray(arr) {
+     const resolve = (t, k) => {
+       if (typeof k === "string" && /^-\d+$/.test(k)) {
+         const i = t.length + Number(k);
+         return i >= 0 ? String(i) : k;
+       }
+       return k;
+     };
+     return new Proxy(arr, {
+       get: (t, k, r) => Reflect.get(t, resolve(t, k), r),
+       set: (t, k, v, r) => Reflect.set(t, resolve(t, k), v, r),
+       has: (t, k) => Reflect.has(t, resolve(t, k)),
+     });
+   }
+
+   const a = negativeArray([10, 20, 30]);
+   a[-1] = 33;
+   a.push(40);
+   console.log(a[-1], a[-2], a[0], -4 in a, -5 in a, a.length, [...a], a.filter((x) => x > 15), Array.isArray(a));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 40 33 10 true false 4 [ 10, 20, 33, 40 ] [ 20, 33, 40 ] true
+   ```
+
+45. Один з розв'язків:
+
+   ```js
+   function createApiClient(baseUrl, fetcher) {
+     const build = (segments) =>
+       new Proxy(function () {}, {
+         get(t, k) {
+           if (typeof k === "symbol") return undefined;
+           if (["get", "post", "delete"].includes(k)) return (body) => fetcher(k.toUpperCase(), `${baseUrl}/${segments.join("/")}`, body);
+           return build([...segments, k]);
+         },
+         apply(t, thisArg, args) {
+           return build([...segments, ...args.map(String)]);
+         },
+       });
+     return build([]);
+   }
+
+   const requests = [];
+   const api = createApiClient("https://x.dev", (method, url, body) => {
+     requests.push(`${method} ${url}${body ? " " + JSON.stringify(body) : ""}`);
+     return requests.length;
+   });
+   api.users(7).posts.get({ limit: 5 });
+   api.users.post({ name: "Ann" });
+   api.orders(1)("items")(3).delete();
+   console.log(requests);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   'GET https://x.dev/users/7/posts {"limit":5}',
+   ▶   'POST https://x.dev/users {"name":"Ann"}',
+   ▶   'DELETE https://x.dev/orders/1/items/3'
+   ▶ ]
+   ```
+
+46. Один з розв'язків:
+
+   ```js
+   function createSandbox(obj, allowed) {
+     const ok = (k) => typeof k === "string" && allowed.includes(k);
+     const { proxy, revoke } = Proxy.revocable(obj, {
+       get: (t, k, r) => (ok(k) ? Reflect.get(t, k, r) : undefined),
+       has: (t, k) => ok(k) && Reflect.has(t, k),
+       ownKeys: (t) => Reflect.ownKeys(t).filter(ok),
+       set: () => false,
+       deleteProperty: () => false,
+     });
+     return { view: proxy, revoke };
+   }
+
+   const account = { name: "Ann", email: "ann@mail.dev", password: "hunter2" };
+   const { view, revoke } = createSandbox(account, ["name", "email"]);
+   console.log(view.name, view.password, "password" in view, Object.keys(view), JSON.stringify(view), Reflect.set(view, "name", "Eve"), account.name);
+   revoke();
+   try {
+     view.name;
+   } catch (e) {
+     console.log(e.message);
+   }
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ Ann undefined false [ 'name', 'email' ] {"name":"Ann","email":"ann@mail.dev"} false Ann
+   ▶ Cannot perform 'get' on a proxy that has been revoked
+   ```
+
+47. Один з розв'язків:
+
+   ```js
+   function spy(obj) {
+     const calls = [];
+     return new Proxy(obj, {
+       get(t, k, r) {
+         if (k === "__calls") return calls;
+         const v = Reflect.get(t, k, r);
+         if (typeof v !== "function") return v;
+         return function (...args) {
+           try {
+             const result = Reflect.apply(v, this === r ? r : this, args);
+             calls.push({ name: String(k), args, result });
+             return result;
+           } catch (error) {
+             calls.push({ name: String(k), args, error: error.message });
+             throw error;
+           }
+         };
+       },
+     });
+   }
+
+   const service = spy({
+     rate: 2,
+     convert(x) {
+       return x * this.rate;
+     },
+     fail() {
+       throw new Error("nope");
+     },
+   });
+   service.convert(5);
+   service.rate = 3;
+   service.convert(1);
+   try {
+     service.fail("arg");
+   } catch {}
+   console.log(service.__calls);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   { name: 'convert', args: [ 5 ], result: 10 },
+   ▶   { name: 'convert', args: [ 1 ], result: 3 },
+   ▶   { name: 'fail', args: [ 'arg' ], error: 'nope' }
+   ▶ ]
+   ```
+
+48. Один з розв'язків:
+
+   ```js
+   function lazyObject(loaders) {
+     const loaded = [];
+     const target = {};
+     const proxy = new Proxy(target, {
+       get(t, k, r) {
+         if (typeof k === "string" && !Object.hasOwn(t, k) && Object.hasOwn(loaders, k)) {
+           loaded.push(k);
+           t[k] = loaders[k]();
+         }
+         return Reflect.get(t, k, r);
+       },
+       has: (t, k) => Object.hasOwn(loaders, k) || Reflect.has(t, k),
+       ownKeys: () => Reflect.ownKeys(loaders),
+       getOwnPropertyDescriptor: (t, k) => (Object.hasOwn(loaders, k) ? { value: t[k], enumerable: true, configurable: true, writable: true } : undefined),
+     });
+     return [proxy, loaded];
+   }
+
+   const [modules, loaded] = lazyObject({
+     config: () => ({ debug: true }),
+     db: () => "connection",
+     cache: () => new Map(),
+   });
+   console.log(Object.keys(modules), "db" in modules, loaded);
+   console.log(modules.db, modules.db, loaded);
+   console.log(Object.entries(modules).length, loaded);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 'config', 'db', 'cache' ] true []
+   ▶ connection connection [ 'db' ]
+   ▶ 3 [ 'db', 'config', 'cache' ]
+   ```
+
+49. Один з розв'язків:
+
+   ```js
+   function caseInsensitive(obj) {
+     const realKey = (t, k) => (typeof k === "string" ? (Reflect.ownKeys(t).find((key) => typeof key === "string" && key.toLowerCase() === k.toLowerCase()) ?? k) : k);
+     return new Proxy(obj, {
+       get: (t, k, r) => Reflect.get(t, realKey(t, k), r),
+       set: (t, k, v, r) => Reflect.set(t, realKey(t, k), v, r),
+       has: (t, k) => Reflect.has(t, realKey(t, k)),
+       deleteProperty: (t, k) => Reflect.deleteProperty(t, realKey(t, k)),
+     });
+   }
+
+   const headers = caseInsensitive({ "Content-Type": "text/html" });
+   headers["content-type"] = "application/json";
+   headers["X-Request-Id"] = "42";
+   console.log(headers["CONTENT-TYPE"], "x-request-id" in headers, Object.keys(headers), delete headers["x-REQUEST-id"], Object.keys(headers));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ application/json true [ 'Content-Type', 'X-Request-Id' ] true [ 'Content-Type' ]
+   ```
+
+50. Один з розв'язків:
+
+   ```js
+   const N = 2_000_000;
+   const plain = { v: 1 };
+   const empty = new Proxy(plain, {});
+   const trapped = new Proxy(plain, { get: (t, k, r) => Reflect.get(t, k, r) });
+
+   const bench = (obj) => {
+     const start = performance.now();
+     let sum = 0;
+     for (let i = 0; i < N; i++) sum += obj.v;
+     return [sum, performance.now() - start];
+   };
+
+   const [sPlain, tPlain] = bench(plain);
+   const [sEmpty, tEmpty] = bench(empty);
+   const [sTrapped, tTrapped] = bench(trapped);
+   console.log(sPlain === sEmpty && sEmpty === sTrapped, tEmpty > tPlain, tTrapped > tPlain);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true true true
+   ```

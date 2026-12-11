@@ -1,807 +1,1176 @@
-# Set — колекція унікальних значень (ES6)
+# Set — множина унікальних значень
 
-## 1. Що таке Set
+`Set` — вбудована колекція унікальних значень з порядком додавання. Її головна сила — перевірка належності `has` за O(1) в середньому: там, де `array.includes` перебирає всі елементи, множина знаходить відповідь одразу. Плюс з ES2025 у `Set` є повна алгебра множин: об'єднання, перетин, різниця, перевірка підмножини. Множини — природний інструмент для дедуплікації, «відвіданих» вершин у графах, прав доступу, тегів, порівняння списків і будь-якого коду, де питання звучить як «чи є x серед…».
 
-`Set` — це вбудована структура даних для зберігання колекції унікальних значень (без ключів, на відміну від `Map`). Значенням може бути будь-який тип — примітиви, об'єкти, функції, масиви. Дублікати автоматично ігноруються — кожне значення в `Set` існує максимум один раз. Порядок елементів — insertion order.
+Пов'язані нотатки: [Map.md](../Map/Map.md), [Array.md](../Array/Array.md), [WeakSet.md](../WeakSet/WeakSet.md), [HashTable.md](../HashTable/HashTable.md), [iterator.md](../iterator/iterator.md), [Graph.md](../Graph/Graph.md).
 
-```js
-const simpleSet = new Set();
-simpleSet.add(1);
-simpleSet.add(2);
-simpleSet.add(2); // дублікат — ігнорується, у колекції все одно одна "2"
-simpleSet.add("text");
+## 1. API
 
-console.log(simpleSet); // Set(3) { 1, 2, 'text' }
-console.log(simpleSet.size); // 3 — а не 4
-```
-
-## 2. Створення Set
-
-```js
-// а) порожній Set
-const emptySet = new Set();
-
-// б) Set одразу з даними — конструктор приймає будь-який iterable
-const filledSet = new Set([1, 2, 3, 2, 1]);
-console.log(filledSet); // Set(3) { 1, 2, 3 } — дублікати відкинуто одразу
-
-// в) з рядка (рядок — iterable по символах)
-const charsSet = new Set("aabbcc");
-console.log(charsSet); // Set(3) { 'a', 'b', 'c' }
-
-// г) з іншого Set (копіювання — shallow copy)
-const copiedSet = new Set(filledSet);
-console.log(copiedSet === filledSet); // false — новий, незалежний Set
-
-// д) найпоширеніше застосування: видалення дублікатів з масиву
-const numbersWithDuplicates = [1, 2, 2, 3, 3, 3, 4];
-const uniqueNumbers = [...new Set(numbersWithDuplicates)];
-console.log(uniqueNumbers); // [1, 2, 3, 4]
-// масив → Set (дублікати зникають) → назад у масив через spread
-```
-
-## 3. set.add(value) — додавання елемента
-
-```js
-const userTagsSet = new Set();
-userTagsSet.add("js");
-userTagsSet.add("frontend");
-userTagsSet.add("js"); // дублікат — ігнорується
-console.log(userTagsSet); // Set(2) { 'js', 'frontend' }
-
-// add() повертає сам Set — тому виклики можна ланцюжком (chaining):
-const chainedSet = new Set().add(1).add(2).add(3);
-console.log(chainedSet); // Set(3) { 1, 2, 3 }
-```
-
-## 4. set.has(value) — перевірка наявності значення
-
-```js
-console.log(userTagsSet.has("js")); // true
-console.log(userTagsSet.has("backend")); // false
-
-// set.has() за швидкістю — O(1), на відміну від array.includes(),
-// який має складність O(n) (лінійний перебір масиву):
-const bigArray = Array.from({ length: 100000 }, (_, i) => i);
-const bigSet = new Set(bigArray);
-console.log(bigArray.includes(99999)); // теж true, але повільніше на великих масивах
-console.log(bigSet.has(99999)); // швидше — O(1) пошук
-```
-
-## 5. set.delete(value) — видалення елемента
-
-```js
-const deletableSet = new Set([1, 2, 3]);
-console.log(deletableSet.delete(2)); // true — видалення відбулось
-console.log(deletableSet.delete(99)); // false — такого значення не було
-console.log(deletableSet); // Set(2) { 1, 3 }
-// delete() повертає boolean (успіх/неуспіх), так само, як і в Map
-```
-
-## 6. set.clear() — очищення всієї колекції
-
-```js
-const clearableSet = new Set([1, 2, 3]);
-clearableSet.clear();
-console.log(clearableSet); // Set(0) {}
-console.log(clearableSet.size); // 0
-```
-
-## 7. set.size — кількість елементів
-
-`size` — це геттер (властивість), а не метод — викликається без дужок (так само, як і в `Map`). У масиву аналогічну роль виконує `.length`.
-
-```js
-console.log(userTagsSet.size); // 2
-```
-
-## 8. Рівність значень у Set: SameValueZero
-
-`Set` визначає «унікальність» за тим самим алгоритмом SameValueZero, що й `Map` для ключів: він схожий на `===`, але з двома винятками.
-
-```js
-// Виняток №1: NaN вважається рівним NaN (на відміну від ===)
-const setWithNaN = new Set([NaN, NaN, NaN]);
-console.log(setWithNaN.size); // 1 — усі три NaN злилися в один елемент
-console.log(NaN === NaN); // false — а от === так не вважає
-
-// Виняток №2: +0 і -0 вважаються однаковими (як і === до речі)
-const setWithZero = new Set([0, -0]);
-console.log(setWithZero.size); // 1 — +0 і -0 це "одне й те саме" значення в Set
-
-// але: об'єкти порівнюються за посиланням, а не за вмістом —
-// два "однакових на вигляд" об'єкти вважаються різними значеннями:
-const objSet = new Set();
-objSet.add({ id: 1 });
-objSet.add({ id: 1 }); // це інший об'єкт у пам'яті — не дублікат!
-console.log(objSet.size); // 2 — обидва об'єкти залишились
-```
-
-## 9. Ітерація: set.keys() / set.values() / set.entries()
-
-```js
-const iterableSet = new Set(["apple", "banana", "cherry"]);
-
-// set.values() — ітератор по значеннях (основний, "природний" спосіб)
-for (const value of iterableSet.values()) {
-  console.log("value:", value);
-}
-
-// set.keys() — існує для сумісності з Map, але поводиться ідентично values()
-// (у Set немає окремих "ключів" — значення саме й виступає своїм ключем)
-console.log([...iterableSet.keys()]); // ["apple", "banana", "cherry"]
-console.log([...iterableSet.values()]); // той самий результат
-
-// set.entries() — теж для сумісності з Map: повертає пари [value, value]
-// (значення продубльоване як "ключ" і як "значення")
-console.log([...iterableSet.entries()]);
-// [["apple","apple"], ["banana","banana"], ["cherry","cherry"]]
-```
-
-## 10. Set є iterable напряму — for...of без .values()
-
-`Set` реалізує `Symbol.iterator` так, що ітерація за замовчуванням — це те саме, що й `set.values()`. Тому `for...of` і spread працюють прямо по самому `Set`:
-
-```js
-for (const value of iterableSet) {
-  console.log("direct iteration:", value);
-}
-console.log([...iterableSet]); // ["apple", "banana", "cherry"] — масив значень
-```
-
-## 11. set.forEach(callback) — перебір із колбеком
-
-Сигнатура колбека — `(value, valueAgain, set)`, заради узгодженості з `Array.prototype.forEach()` і `Map.prototype.forEach()` (де другий аргумент — «ключ»). У `Set` другий аргумент дублює перший, оскільки власного ключа в `Set` немає.
-
-```js
-iterableSet.forEach((value, valueAgain, setRef) => {
-  console.log(value === valueAgain, value); // true, "apple" / "banana" / "cherry"
-});
-
-// forEach() не переривається через break/return — для дострокового
-// виходу використовуй звичайний for...of:
-for (const value of iterableSet) {
-  if (value === "banana") break; // так можна, forEach так не можна
-}
-```
-
-## 12. Set не має індексів і доступу за позицією
-
-На відміну від масиву, у `Set` немає `set[0]` чи `set.at(0)` — щоб отримати елемент за позицією, доводиться перетворювати на масив (або йти через ітератор вручну).
-
-```js
-const positionalSet = new Set(["a", "b", "c"]);
-// console.log(positionalSet[0]); // undefined — так не працює
-console.log([...positionalSet][0]); // "a" — через масив
-console.log(Array.from(positionalSet)[1]); // "b"
-console.log(positionalSet.values().next().value); // "a" — через сирий ітератор
-```
-
-## 13. Найчастіші застосування Set
-
-```js
-// а) видалення дублікатів з масиву (найпопулярніше застосування):
-console.log([...new Set([1, 1, 2, 2, 3])]); // [1, 2, 3]
-
-// б) швидка перевірка належності (O(1) замість O(n) в масиві):
-const allowedRoles = new Set(["admin", "editor", "viewer"]);
-function canEdit(role) {
-  return allowedRoles.has(role);
-}
-console.log(canEdit("editor")); // true
-console.log(canEdit("guest")); // false
-
-// в) підрахунок кількості унікальних елементів:
-function countUnique(array) {
-  return new Set(array).size;
-}
-console.log(countUnique(["a", "b", "a", "c", "b"])); // 3
-
-// г) відстеження вже "оброблених" значень (наприклад, видалених ID):
-const processedIds = new Set();
-function processItem(id) {
-  if (processedIds.has(id)) {
-    console.log(`ID ${id} already processed, skipping`);
-    return;
-  }
-  processedIds.add(id);
-  console.log(`processing ID ${id}`);
-}
-processItem(1);
-processItem(2);
-processItem(1); // "ID 1 already processed, skipping"
-```
-
-## 14. Теоретико-множинні операції (union, intersection, difference)
-
-У сучасних рушіях (ES2025) у `Set.prototype` з'явились вбудовані методи для класичних операцій над множинами:
-
-```js
-const setA = new Set([1, 2, 3, 4]);
-const setB = new Set([3, 4, 5, 6]);
-
-console.log(setA.union(setB)); // Set { 1,2,3,4,5,6 } — об'єднання
-console.log(setA.intersection(setB)); // Set { 3,4 } — перетин
-console.log(setA.difference(setB)); // Set { 1,2 } — елементи лише в setA
-console.log(setA.symmetricDifference(setB)); // Set { 1,2,5,6 } — елементи, що не спільні
-console.log(setA.isSubsetOf(new Set([1, 2, 3, 4, 5]))); // true — setA повністю в цій множині
-console.log(setA.isSupersetOf(new Set([1, 2]))); // true — setA містить [1,2] повністю
-console.log(setA.isDisjointFrom(new Set([9, 10]))); // true — немає спільних елементів
-
-// якщо цих методів ще немає (старіший рушій) — реалізують вручну:
-function unionManual(setX, setY) {
-  return new Set([...setX, ...setY]);
-}
-function intersectionManual(setX, setY) {
-  return new Set([...setX].filter((item) => setY.has(item)));
-}
-function differenceManual(setX, setY) {
-  return new Set([...setX].filter((item) => !setY.has(item)));
-}
-console.log(unionManual(setA, setB)); // Set { 1,2,3,4,5,6 }
-console.log(intersectionManual(setA, setB)); // Set { 3,4 }
-console.log(differenceManual(setA, setB)); // Set { 1,2 }
-```
-
-## 15. Set vs Array — коли що обирати
-
-| Критерій | Set | Array |
+| Операція | Повертає | Складність |
 |---|---|---|
-| Унікальність значень | гарантована автоматично | треба стежити вручну |
-| Пошук елемента (`has`/`includes`) | O(1) | O(n) |
-| Доступ за індексом | немає | так, `arr[i]` |
-| Порядок елементів | insertion order | порядок індексів |
-| Дублікати | неможливі | можливі |
-| `map()`/`filter()`/`reduce()` | немає власних — треба `[...set]` | так, з коробки |
-| Розмір колекції | `set.size` (властивість) | `arr.length` (властивість) |
-
-Якщо потрібні дублікати, індекси або масивні методи (`map`/`filter`/`reduce`) — обирай `Array`. Якщо потрібна гарантована унікальність і швидкий пошук — обирай `Set`.
-
-## 16. Конвертація Set ↔ масив
+| `new Set(iterable)` | множину з унікальних елементів | O(n) |
+| `set.add(value)` | саму множину (ланцюжок) | O(1) в середньому |
+| `set.has(value)` | `boolean` | O(1) в середньому |
+| `set.delete(value)` | `true`, якщо елемент був | O(1) в середньому |
+| `set.clear()` | `undefined` | O(n) |
+| `set.size` | кількість елементів | O(1) |
+| `values()`, `keys()`, `entries()`, `[Symbol.iterator]` | ітератор | O(1) створення |
+| `forEach((value, value2, set) => ...)` | `undefined` | O(n) |
 
 ```js
-const setToConvert = new Set([1, 2, 3]);
-
-// Set → масив (два еквівалентні способи):
-const asArraySpread = [...setToConvert];
-const asArrayFrom = Array.from(setToConvert);
-
-// масив → Set:
-const backToSet = new Set(asArraySpread);
-
-// оскільки Set сам по собі не має map/filter/reduce, для трансформації
-// його спершу перетворюють у масив, а потім — за потреби — назад у Set:
-const doubledUnique = new Set([...setToConvert].map((n) => n * 2));
-console.log(doubledUnique); // Set { 2, 4, 6 }
+const tags = new Set(["js", "node"]);
+tags.add("js").add("css");
+console.log(tags, tags.size, tags.has("node"), tags.has("NODE"));
+console.log(tags.delete("node"), tags.delete("node"), [...tags]);
+console.log(new Set("hello"), new Set(), new Set([[1], [1]]).size);
 ```
 
-## 17. WeakSet — коротко, для контрасту з Set
+```text
+▶ Set(3) { 'js', 'node', 'css' } 3 true false
+▶ true false [ 'js', 'css' ]
+▶ Set(4) { 'h', 'e', 'l', 'o' } Set(0) {} 2
+```
 
-`WeakSet` — «родич» `Set` з тими самими обмеженнями, що й у `WeakMap` відносно `Map`:
-
-1. зберігати можна лише об'єкти (не примітиви — не можна додати число, рядок чи boolean);
-2. посилання на об'єкти «слабкі» (weak reference) — якщо на об'єкт більше ніде немає посилань, збирач сміття може видалити і сам об'єкт, і відповідний запис у `WeakSet`;
-3. `WeakSet` не ітерований — немає `values()`/`keys()`/`entries()`/`forEach()`/`size`, з тих самих причин, що й у `WeakMap`.
+`Set` побудований на тій самій хеш-таблиці, що й `Map`, тільки без значень: усередині V8 це OrderedHashSet. Тому `keys()` і `values()` — один і той самий ітератор, а `entries()` повертає пари `[value, value]` для сумісності з `Map`. `forEach` теж передає значення двічі.
 
 ```js
-const weakSetDemo = new WeakSet();
-let trackedObject = { name: "temporary object" };
-weakSetDemo.add(trackedObject);
-console.log(weakSetDemo.has(trackedObject)); // true
-
-// weakSetDemo.add("string"); // TypeError: Invalid value used in weak set
+const s = new Set(["a", "b"]);
+console.log([...s.keys()], [...s.values()], [...s.entries()]);
+s.forEach((v, k, set) => console.log(v, k, set === s));
 ```
 
-Типове застосування `WeakSet` — позначення об'єктів як «уже оброблених» чи «видимих користувачу» без ризику витоку пам'яті — коли `trackedObject` стане недосяжним, збирач сміття звільнить пам'ять і від нього, і від запису в `WeakSet` автоматично. Детально — [WeakSet.md](../WeakSet/WeakSet.md).
-
-## 18. Як Set працює під капотом
-
-`Set` — це **хеш-таблиця**, яка зберігає лише ключі, і при цьому **запам'ятовує порядок вставки**. У V8 це «впорядкована хеш-таблиця» (ordered hash table): масив записів у порядку додавання плюс хеш-індекс для швидкого пошуку.
-
-```
-add(x):  хеш(x) → знайти слот → є? ігноруємо (дублікат)
-                              → немає? дописати в кінець масиву записів
-has(x):  хеш(x) → перевірити запис                      → O(1) у середньому
-delete(x): позначити запис видаленим (порядок інших не змінюється)
+```text
+▶ [ 'a', 'b' ] [ 'a', 'b' ] [ [ 'a', 'a' ], [ 'b', 'b' ] ]
+▶ a a true
+▶ b b true
 ```
 
-Звідси:
+## 2. Унікальність: SameValueZero
 
-- `add`, `has`, `delete` — **O(1)** у середньому; `size` — O(1);
-- обхід — **O(n)** у порядку вставки;
-- значення порівнюються за **SameValueZero** (розділ 8), хеш для об'єкта — за посиланням.
-
-## 19. Порядок елементів: нюанси
-
-- **Повторне додавання існуючого значення не змінює його позиції.**
-- **Видалили й додали знову — значення опиняється в кінці.**
+Рівність елементів — **SameValueZero**: як `===`, але `NaN` дорівнює `NaN`, а `+0` і `-0` — один елемент. Об'єкти й масиви порівнюються за посиланням.
 
 ```js
-const s = new Set(["a", "b", "c"]);
-s.add("a");          // позиція не змінилась: a, b, c
-s.delete("a");
-s.add("a");          // тепер у кінці: b, c, a
-[...s];              // ["b", "c", "a"]
+const values = new Set([1, "1", NaN, NaN, 0, -0, null, undefined, undefined]);
+console.log(values, values.size);
+const objects = new Set([{ id: 1 }, { id: 1 }]);
+const one = { id: 1 };
+const same = new Set([one, one]);
+console.log(objects.size, same.size, objects.has({ id: 1 }));
 ```
 
-Перевірено запуском. Це важливо, якщо ти використовуєш `Set` як чергу «давності використання» (LRU): щоб «освіжити» елемент — видали й додай знову.
+```text
+▶ Set(6) { 1, '1', NaN, 0, null, undefined } 6
+▶ 2 1 false
+```
 
-## 20. Зміна `Set` під час ітерації
+Множина не знає про «вміст» об'єктів: для дедуплікації об'єктів за полем використовують `Set` ключів або `Map` «ключ → об'єкт».
 
-Ітерація по `Set` — «жива»: вона бачить зміни, зроблені під час обходу.
+## 3. Порядок і зміна під час обходу
 
-- елемент, **доданий** під час обходу, **буде відвіданий** (бо потрапляє в кінець);
-- елемент, **видалений** до того, як до нього дійшла ітерація, **не буде відвіданий**.
+Елементи перебираються в порядку першого додавання. Повторний `add` наявного елемента не змінює його позиції, а `delete` + `add` переносить його в кінець.
+
+Ітератори **живі**, як у `Map`: видалені ще не відвідані елементи пропускаються, додані під час обходу — відвідуються. Звідси пастка: якщо під час обходу видалити й знову додати поточний елемент, він опиниться в кінці й буде відвіданий знову — і так нескінченно.
 
 ```js
-const s = new Set([1, 2, 3]);
-const seen = [];
-for (const x of s) {
-  seen.push(x);
-  if (x === 1) s.add(4);     // додали — буде відвіданий
-  if (x === 2) s.delete(3);  // видалили — пропущений
+const live = new Set([1, 2, 3]);
+for (const x of live) {
+  if (x === 1) {
+    live.delete(3);
+    live.add(4);
+  }
+  console.log(x);
 }
-// seen: [1, 2, 4]
+
+const loop = new Set([1, 2]);
+let visits = 0;
+for (const x of loop) {
+  visits++;
+  if (visits > 6) break;
+  loop.delete(x);
+  loop.add(x);
+}
+console.log("visits before break:", visits);
 ```
 
-Небезпека: додавати в кожній ітерації нове значення означає **нескінченний цикл**. Якщо логіка складна — спершу зроби копію: `for (const x of [...s]) …`.
+```text
+▶ 1
+▶ 2
+▶ 4
+▶ visits before break: 7
+```
 
-Ітератор `set.values()` — **одноразовий**: після вичерпання він порожній.
+## 4. Перетворення й дедуплікація
 
-## 21. Нюанси методів множин (ES2025)
-
-Нові методи `union`, `intersection`, `difference`, `symmetricDifference`, `isSubsetOf`, `isSupersetOf`, `isDisjointFrom`:
-
-- вони **не мутують** жодну з множин — повертають **новий** `Set` (або `boolean` для `is…`);
-- аргумент не обов'язково `Set`: це може бути **будь-який «set-подібний» об'єкт** — той, що має `size`, `has()` і `keys()`. Підходить, наприклад, `Map` (перевірено: `new Set([1, 2]).union(new Map([[3, "x"]]))` → `{1, 2, 3}`);
-- **порядок результату:** `union` — спершу елементи першої множини, потім нові з другої; для `intersection` рушій ітерує **меншу** множину, тому порядок залежить від розмірів (перевірено: `{1,2,3,4}.intersection({4,3,5})` → `{4, 3}`). Якщо порядок важливий, не покладайся на нього.
-- В Node.js 22+ та сучасних браузерах уже доступні; для старих середовищ — ручні версії (розділ 14).
-
-## 22. Типові патерни, яких бракувало
-
-**Унікальні об'єкти за ключем.** `Set` порівнює об'єкти за посиланням, тому для дедуплікації записів за `id` використовують `Map` (останній запис з однаковим id перемагає):
+| Задача | Код |
+|---|---|
+| прибрати дублікати масиву зі збереженням порядку | `[...new Set(arr)]` або `Array.from(new Set(arr))` |
+| кількість унікальних | `new Set(arr).size` |
+| унікальні за полем | `[...new Map(arr.map((x) => [x.id, x])).values()]` (останній виграє) |
+| унікальні символи рядка | `new Set(str)` (кодові точки) |
+| множина з `Map` ключів | `new Set(map.keys())` |
+| JSON | `JSON.stringify([...set])` |
 
 ```js
-const users = [{ id: 1, n: "a" }, { id: 2, n: "b" }, { id: 1, n: "c" }];
-const unique = [...new Map(users.map((u) => [u.id, u])).values()];
-// [{ id: 1, n: "c" }, { id: 2, n: "b" }]
+const nums = [3, 1, 3, 2, 1];
+console.log([...new Set(nums)], new Set(nums).size, JSON.stringify(new Set(nums)), JSON.stringify([...new Set(nums)]));
+const people = [
+  { id: 1, v: "first" },
+  { id: 2, v: "x" },
+  { id: 1, v: "second" },
+];
+console.log([...new Map(people.map((p) => [p.id, p])).values()].map((p) => p.v));
+console.log(structuredClone(new Set([{ a: 1 }])));
 ```
 
-**Відстеження відвіданих вершин у графі/обході** — `seen = new Set()`; перед обробкою `if (seen.has(x)) continue; seen.add(x);`.
+```text
+▶ [ 3, 1, 2 ] 3 {} [3,1,2]
+▶ [ 'second', 'x' ]
+▶ Set(1) { { a: 1 } }
+```
 
-**Перетин списків (унікальні спільні елементи):** `[...new Set(a)].filter(x => setB.has(x))` — O(n + m).
+Дедуплікація через `Set` — O(n), а «класичний» `arr.filter((x, i) => arr.indexOf(x) === i)` — O(n²) і до того ж не знаходить `NaN`.
 
-**Сортування унікальних:** `[...new Set(arr)].sort((x, y) => x - y)` (у `Set` власного `sort` немає).
+## 5. Алгебра множин (ES2025)
 
-**Копія з гарантією унікальності при вводі користувача** (теги, права доступу) — зберігай `Set`, у JSON віддавай масив.
+| Метод | Результат | Математично |
+|---|---|---|
+| `a.union(b)` | усі елементи обох | A ∪ B |
+| `a.intersection(b)` | спільні | A ∩ B |
+| `a.difference(b)` | є в `a`, немає в `b` | A \ B |
+| `a.symmetricDifference(b)` | є рівно в одній | A △ B |
+| `a.isSubsetOf(b)` | усі елементи `a` є в `b` | A ⊆ B |
+| `a.isSupersetOf(b)` | усі елементи `b` є в `a` | A ⊇ B |
+| `a.isDisjointFrom(b)` | спільних немає | A ∩ B = ∅ |
 
-## 23. Серіалізація та порівняння
+Методи повертають **нові** множини й не змінюють вихідні.
 
-- `JSON.stringify(new Set([1, 2]))` дає `"{}"` — `Set` не серіалізується. Перетворюй: `JSON.stringify([...set])`.
-- `new Set([[1], [1]]).size` дорівнює **2**: масиви й об'єкти порівнюються за посиланням. «Унікальність за вмістом» потребує власного ключа (наприклад, `JSON.stringify(item)` або `id`).
-- Два `Set` не порівнюються через `===`; для перевірки рівності: `a.size === b.size && a.isSubsetOf(b)`.
-- `-0` у `Set` нормалізується до `+0`; `NaN` вважається однаковим із `NaN`.
+```js
+const frontend = new Set(["js", "css", "html", "ts"]);
+const backend = new Set(["js", "ts", "sql", "go"]);
+console.log(frontend.union(backend));
+console.log(frontend.intersection(backend), frontend.difference(backend), frontend.symmetricDifference(backend));
+console.log(new Set(["js"]).isSubsetOf(frontend), frontend.isSupersetOf(new Set(["css", "go"])), frontend.isDisjointFrom(new Set(["go"])));
+```
 
-## 24. Типові помилки
+```text
+▶ Set(6) { 'js', 'css', 'html', 'ts', 'sql', 'go' }
+▶ Set(2) { 'js', 'ts' } Set(2) { 'css', 'html' } Set(4) { 'css', 'html', 'sql', 'go' }
+▶ true false true
+```
 
-1. Додавати об'єкти й чекати дедуплікації за вмістом.
-2. Індексувати `set[0]` (немає індексів).
-3. Викликати `map`/`filter` прямо на `Set` (їх немає) — спершу `[...set]`.
-4. Вважати `size` методом (це геттер: `set.size`, а не `set.size()`).
-5. Додавати елементи під час обходу того ж `Set` без умови виходу — нескінченний цикл.
-6. Очікувати стабільний порядок результату `intersection`.
-7. `JSON.stringify(set)` без перетворення.
-8. Використовувати `Set` для тисяч дрібних перевірок `has` у масиві з 10 елементів — тут `includes` простіший (різниці не відчуєш).
-9. Забути, що `WeakSet` не ітерується й приймає лише об'єкти.
+### Аргумент — «set-like», а не будь-який iterable
 
-## 25. Алгоритм: коли брати Set
+Аргумент цих методів має бути **схожим на множину**: мати числову властивість `size` і методи `has(value)` та `keys()`. `Set` і `Map` підходять (у `Map` беруться ключі), масив — ні, бо в нього немає `size`.
 
-1. Потрібна **унікальність**? → `Set`.
-2. Потрібен швидкий «чи є?» за O(1)? → `Set` (а не `includes` у циклі).
-3. Унікальні об'єкти за ключем → `Map` за `id`.
-4. Об'єднання/перетин/різниця → вбудовані методи або `filter + has`.
-5. Потрібні індекси, `map/filter`, дублікати → `Array` (і `[...set]` для мостика).
-6. Не змінюй `Set` під час обходу без потреби; сумніваєшся — ітеруй копію.
-7. Об'єкти, що не повинні утримувати пам'ять → `WeakSet`.
+```js
+const a = new Set([1, 2, 3]);
+console.log(a.union(new Map([[9, "nine"]])), a.intersection(new Set([2, 3, 4])));
+try {
+  a.union([4, 5]);
+} catch (e) {
+  console.log(e.name, e.message);
+}
+console.log(a.union(new Set([4, 5])));
+const evens = { size: Infinity, has: (x) => x % 2 === 0, keys: () => [].values() };
+console.log(a.intersection(evens), a.isDisjointFrom(evens));
+```
 
-## Підсумок
+```text
+▶ Set(4) { 1, 2, 3, 9 } Set(2) { 2, 3 }
+▶ TypeError The .size property is NaN
+▶ Set(5) { 1, 2, 3, 4, 5 }
+▶ Set(1) { 2 } false
+```
 
-- `Set` — колекція унікальних значень будь-якого типу, без ключів.
-- Зберігає порядок додавання (insertion order).
-- `add()`/`has()`/`delete()`/`clear()` — базові операції; `add()` повертає сам `Set` (можна ланцюжком).
-- `size` — властивість (геттер), а не метод.
-- Унікальність визначається за SameValueZero (`NaN === NaN` тут `true`, `+0` і `-0` вважаються однаковими; об'єкти — за посиланням).
-- `Set` ітерований напряму (`for...of`), еквівалентно `set.values()`.
-- `keys()`/`entries()` існують лише для сумісності з `Map`-API і поводяться як `values()` (значення дублюється як «ключ»).
-- Немає доступу за індексом — лише перетворення в масив дає це.
-- Головні застосування: видалення дублікатів з масиву, швидка перевірка належності (O(1)), теоретико-множинні операції (`union`/`intersection`/`difference` — вбудовані з ES2025).
-- Для `map`/`filter`/`reduce` потрібно спершу конвертувати в масив.
-- `WeakSet` — лише об'єкти, слабкі посилання, не ітерований, для позначення об'єктів без ризику витоку пам'яті.
-- Під капотом — впорядкована хеш-таблиця: `add/has/delete` за O(1), порядок вставки зберігається.
-- Повторний `add` позицію не змінює; `delete` + `add` переносить значення в кінець.
-- Ітерація «жива»: додані під час обходу елементи відвідуються, видалені — пропускаються.
-- Методи множин (ES2025) не мутують, приймають set-подібні аргументи (`size`, `has`, `keys`).
-- Для унікальних об'єктів за `id` використовуй `Map`; `JSON.stringify(set)` потребує `[...set]`.
+Останній приклад — «нескінченна множина» парних чисел, описана лише функцією `has`: `intersection` при меншій множині `this` перебирає її й питає `has` в аргументу. Алгоритми методів обирають, яку з двох множин перебирати, за розміром — тому вони ефективні навіть для дуже різних за розміром множин.
+
+### Складність
+
+| Операція | Складність |
+|---|---|
+| `union`, `symmetricDifference` | O(\|A\| + \|B\|) |
+| `intersection` | O(min(\|A\|, \|B\|)) |
+| `difference` | O(min(\|A\|, \|B\|)) переважно, але не гірше за O(\|A\|) |
+| `isSubsetOf` | O(\|A\|), відразу `false`, якщо \|A\| > \|B\| |
+| `isDisjointFrom` | O(min(\|A\|, \|B\|)) |
+
+До ES2025 ці операції писали вручну: `new Set([...a].filter((x) => b.has(x)))` — той самий результат, але з проміжним масивом.
+
+## 6. `Set` чи масив
+
+| Критерій | `Set` | `Array` |
+|---|---|---|
+| унікальність | гарантована | вручну |
+| перевірка належності | O(1) в середньому | O(n) |
+| доступ за індексом | немає | O(1) |
+| порядок | порядок вставки | довільний, сортування |
+| дублікати | неможливі | дозволені |
+| `map`, `filter`, `reduce` | немає напряму (через масив або ітератор) | є |
+| пам'ять | більше на елемент | компактніше |
+| JSON | вручну | напряму |
+
+Типовий прийом — масив для порядку й відображення, `Set` поряд для швидких перевірок. Для малих колекцій (до кількох десятків елементів) різниця в швидкості незначна; важливіше, що `Set` виражає намір «множина без дублікатів».
+
+```js
+const allowed = ["read", "write", "delete"];
+const allowedSet = new Set(allowed);
+const requested = ["read", "admin", "write"];
+console.log(requested.filter((p) => !allowedSet.has(p)), requested.every((p) => allowed.includes(p)));
+```
+
+```text
+▶ [ 'admin' ] false
+```
+
+Методи ітераторів (ES2025) дають `map`/`filter` прямо на `set.values()` без проміжного масиву:
+
+```js
+const set = new Set([1, 2, 3, 4]);
+console.log(new Set(set.values().filter((x) => x % 2).map((x) => x * 10)), set.values().reduce((a, b) => a + b, 0));
+```
+
+```text
+▶ Set(2) { 10, 30 } 10
+```
+
+## 7. Типові застосування
+
+- **Дедуплікація**: `[...new Set(items)]`.
+- **«Відвідані»** вершини в BFS/DFS, обробленні id, захист від повторної обробки подій.
+- **Права й ролі**: `user.permissions.has("write")`, перевірка `required.isSubsetOf(granted)`.
+- **Порівняння списків**: що додали й що видалили між двома версіями (`difference` в обидва боки).
+- **Теги, фільтри**: перетин множин документів за кількома тегами.
+- **Зворотні виклики й підписники**: `Set` слухачів — без дублікатів, `delete` за O(1).
+
+```js
+const listeners = new Set();
+const on = (fn) => (listeners.add(fn), () => listeners.delete(fn));
+const emit = (e) => listeners.forEach((fn) => fn(e));
+const log = (e) => console.log("got", e);
+const off = on(log);
+on(log);
+emit("A");
+off();
+emit("B");
+console.log(listeners.size);
+```
+
+```text
+▶ got A
+▶ 0
+```
+
+## 8. Пам'ять і посилання
+
+`Set`, як і `Map`, тримає елементи **сильно**: поки множина жива, об'єкти в ній не можуть бути зібрані. Для позначок «цей об'єкт уже оброблено» без впливу на час життя існує [WeakSet.md](../WeakSet/WeakSet.md).
+
+Підклас `Set` може додати поведінку; конструктор `Set` викликає `this.add` для початкових елементів, тож перевизначений `add` спрацює й на них.
+
+```js
+class LowerCaseSet extends Set {
+  add(value) {
+    return super.add(String(value).toLowerCase());
+  }
+  has(value) {
+    return super.has(String(value).toLowerCase());
+  }
+}
+const emails = new LowerCaseSet(["Ann@Mail.com", "ann@mail.com"]);
+console.log(emails.size, emails.has("ANN@MAIL.COM"), emails.union(new Set(["x"])) instanceof LowerCaseSet);
+```
+
+```text
+▶ 1 true false
+```
+
+Методи алгебри множин повертають звичайний `Set`, а не підклас: вони не використовують `Symbol.species`.
+
+## Кілька способів зрозуміти
+
+**1. Як мішок без повторів.** Що б ви туди не клали, кожне значення лежить лише раз, а питання «чи є воно в мішку» має миттєву відповідь. Ця модель пояснює дедуплікацію, `has` і те, чому кількість — `size`, а не довжина.
+
+**2. Як `Map` без значень.** Усе, що відомо про `Map` (SameValueZero, порядок вставки, живі ітератори, сильні посилання, хеш-таблиця), справедливо для `Set`. `Set` — це `Map`, де нас цікавлять лише ключі.
+
+**3. Як математична множина.** Об'єднання, перетин, різниця, підмножина — ті самі операції, що й у шкільній математиці чи SQL (`UNION`, `INTERSECT`, `EXCEPT`). Коли задача формулюється словами «спільні», «лише в першому», «хоча б в одному», це алгебра множин.
+
+**4. Як індекс для масиву.** Масив зберігає порядок і дублікати, `Set` відповідає на «чи є». Часто вони живуть разом: масив — для показу, множина — для перевірок за O(1), так само як індекс у базі даних поруч із таблицею.
+
+## Типові помилки
+
+| Помилка | Що відбувається | Як правильно |
+|---|---|---|
+| `set.length` | `undefined` | `set.size` |
+| `set[0]` | `undefined`: індексів немає | `[...set][0]` або `set.values().next().value` |
+| `new Set(1, 2, 3)` | `TypeError`: число не iterable | `new Set([1, 2, 3])` |
+| `new Set("hello")` як «множина з одного рядка» | множина літер | `new Set(["hello"])` |
+| дедуплікація об'єктів через `Set` | однакові за вмістом об'єкти не зливаються | `Map` за ключем |
+| `JSON.stringify(set)` | `"{}"` | `JSON.stringify([...set])` |
+| `a.union([1, 2])` | `TypeError`: масив не set-like | `a.union(new Set([1, 2]))` |
+| `delete` + `add` поточного елемента в циклі | нескінченний обхід | збирати зміни окремо |
+| `filter` з `indexOf` для унікальних | O(n²), не знаходить `NaN` | `[...new Set(arr)]` |
+| `includes` у циклі по великому масиву | O(n·m) | один `Set` і `has` |
+| глобальна `Set` об'єктів-«оброблених» | витік пам'яті | `WeakSet` |
+| очікувати підклас з `union` | повертається звичайний `Set` | обгорнути результат |
+
+## Шпаргалка
+
+```js
+new Set(iterable)  set.add(v).add(w)  set.has(v)  set.delete(v)  set.clear()  set.size
+for (const v of set)  set.forEach((v) => ...)  [...set]  Array.from(set, fn)  set.values().filter(fn).map(fn)
+a.union(b)  a.intersection(b)  a.difference(b)  a.symmetricDifference(b)
+a.isSubsetOf(b)  a.isSupersetOf(b)  a.isDisjointFrom(b)   b: { size, has, keys } (Set, Map; не масив)
+[...new Set(arr)]  new Set(arr).size  JSON.stringify([...set])  structuredClone(set)
+рівність: SameValueZero  порядок: перша вставка  посилання: сильні (WeakSet — слабкі)
+```
 
 ## Задачі для закріплення
 
-П'ятдесят задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
+### Рівень 1. Основи
 
-### Рівень 1. Створення й основні методи
-
-**1.** Скільки елементів у `Set` після створення з масиву з дублікатами?
+**1.** Що виведе код?
 
 ```js
-new Set([1, 2, 2, 3, 3, 3]).size
+const s = new Set([1, 2, 2, 3, 3, 3]);
+console.log(s, s.size, s.length, s[0]);
 ```
 
-**2.** Що отримаємо, якщо розгорнути `Set` з рядка?
+**2.** Що виведе код?
 
 ```js
-[...new Set('hello')]
+const s = new Set();
+console.log(s.add(1) === s, s.add(1).size, s.has(1), s.has("1"), s.delete(1), s.delete(1));
 ```
 
-**3.** Що поверне `has` для наявного і відсутнього значення?
+**3.** Що виведе код?
 
 ```js
-(() => { const s = new Set([1, 2]); return [s.has(1), s.has(3)]; })()
+console.log(new Set("banana"), new Set(["banana"]).size, new Set("😀😀").size, new Set().size);
 ```
 
-**4.** Що повертає `add` і чи працює ланцюжок викликів?
+**4.** Що виведе код?
 
 ```js
-(() => { const s = new Set(); const r = s.add(1).add(2).add(1); return [r === s, s.size]; })()
+const s = new Set([NaN, NaN, 0, -0, "0", null, undefined, null]);
+console.log(s.size, s.has(NaN), s.has(-0), [...s]);
 ```
 
-**5.** Що повертає `delete` для існуючого і неіснуючого значення?
+**5.** Що виведе код?
 
 ```js
-(() => { const s = new Set([1]); return [s.delete(1), s.delete(1)]; })()
+const a = { id: 1 };
+const s = new Set([a, a, { id: 1 }, [1], [1]]);
+console.log(s.size, s.has(a), s.has({ id: 1 }), s.has([1]));
 ```
 
-**6.** Яким буде `size` після `clear()` і що поверне `clear()`?
+**6.** Що виведе код?
 
 ```js
-(() => { const s = new Set([1, 2]); const r = s.clear(); return [s.size, r]; })()
+console.log([...new Set([3, 1, 3, 2, 1])], Array.from(new Set("aabbc")).join(""));
 ```
 
-**7.** Скільки елементів у `Set` із трьох `NaN`?
+**7.** Що виведе код?
 
 ```js
-new Set([NaN, NaN, NaN]).size
+const s = new Set(["x", "y"]);
+console.log([...s.keys()], [...s.entries()], s.keys === s.values);
 ```
 
-**8.** Скільки елементів у `new Set([0, -0])`?
+**8.** Що виведе код?
 
 ```js
-new Set([0, -0]).size
+const s = new Set([1]);
+s.add(2).add(3).add(1);
+console.log([...s]);
+s.delete(1);
+s.add(1);
+console.log([...s]);
 ```
 
-**9.** Скільки елементів у `Set`, якщо додати два об'єкти `{ id: 1 }`?
+**9.** Що виведе код?
 
 ```js
-(() => { const s = new Set(); s.add({ id: 1 }); s.add({ id: 1 }); return s.size; })()
+const s = new Set([1, 2]);
+console.log(JSON.stringify(s), JSON.stringify([...s]), String(s), s + "");
 ```
 
-**10.** Скільки елементів у `Set` з `'1'` і `1`?
+**10.** Що виведе код?
 
 ```js
-new Set(['1', 1]).size
+const s = new Set(["a"]);
+s.forEach((value, key, set) => console.log(value, key, set.size));
+const c = s.clear();
+console.log(c, s.size);
 ```
 
-**11.** Яким буде порядок елементів `Set`?
+### Рівень 2. Алгебра множин
+
+**11.** Що виведе код?
 
 ```js
-[...new Set([3, 1, 2, 1, 3])]
+const a = new Set([1, 2, 3, 4]);
+const b = new Set([3, 4, 5]);
+console.log(a.union(b), a.intersection(b), a.difference(b), b.difference(a), a.symmetricDifference(b));
 ```
 
-**12.** Що поверне `new Set()` без аргументів, якщо перетворити на масив, і що дасть `new Set(null).size`?
+**12.** Що виведе код?
 
 ```js
-[[...new Set()], new Set(null).size]
+const a = new Set([1, 2]);
+const b = new Set([1, 2, 3]);
+console.log(a.isSubsetOf(b), b.isSubsetOf(a), b.isSupersetOf(a), a.isSubsetOf(a), new Set().isSubsetOf(a), a.isDisjointFrom(new Set([3])));
 ```
 
-### Рівень 2. Ітерація, порядок, конвертація
-
-**13.** Чи збігаються `keys()` і `values()` у `Set`?
+**13.** Що виведе код?
 
 ```js
-(() => { const s = new Set(['a']); return [s.keys === s.values, [...s.keys()], [...s.values()]]; })()
+const a = new Set([1, 2, 3]);
+const u = a.union(new Set([4]));
+console.log(a.size, u.size, u === a);
+a.intersection([1, 2]);
 ```
 
-**14.** Що поверне `[...set.entries()]`?
+**14.** Що виведе код?
 
 ```js
-[...new Set(['a', 'b']).entries()]
+const a = new Set(["k1", "k3"]);
+const m = new Map([["k1", "v1"], ["k2", "v2"]]);
+console.log(a.intersection(m), a.union(m), a.difference(m));
 ```
 
-**15.** Які аргументи отримує колбек `forEach` у `Set`?
+**15.** Що виведе код?
 
 ```js
-(() => { const o = []; new Set(['a']).forEach((v, k, s) => o.push([v, k, s instanceof Set])); return o; })()
+const small = new Set([1, 2, 3, 4, 5, 6]);
+const odd = { size: Infinity, has: (x) => x % 2 === 1, keys: () => [].values() };
+console.log(small.intersection(odd), small.difference(odd), small.isDisjointFrom(odd));
 ```
 
-**16.** Чи є в `Set` доступ за індексом?
+**16.** Що виведе код?
 
 ```js
-new Set(['a', 'b'])[0]
+const v1 = new Set(["a", "b", "c"]);
+const v2 = new Set(["b", "c", "d", "e"]);
+console.log("added:", [...v2.difference(v1)], "removed:", [...v1.difference(v2)], "kept:", [...v1.intersection(v2)]);
 ```
 
-**17.** Видаліть дублікати з масиву зі збереженням порядку.
+**17.** Що виведе код?
 
 ```js
-[...new Set([5, 3, 5, 1, 3])]
+const a = new Set([3, 1]);
+const b = new Set([2, 1]);
+console.log([...a.union(b)], [...b.union(a)], [...a.intersection(b)]);
 ```
 
-**18.** Чи видалить `Set` дублікати об'єктів із однаковим вмістом?
+**18.** Що виведе код?
 
 ```js
-[...new Set([{ a: 1 }, { a: 1 }])].length
+const required = new Set(["read", "write"]);
+const userA = new Set(["read", "write", "admin"]);
+const userB = new Set(["read"]);
+console.log(required.isSubsetOf(userA), required.isSubsetOf(userB), [...required.difference(userB)]);
 ```
 
-**19.** Яким буде порядок після повторного `add` існуючого значення?
+### Рівень 3. Ітерація й поведінка
+
+**19.** Що виведе код?
 
 ```js
-(() => { const s = new Set(['a', 'b', 'c']); s.add('a'); return [...s]; })()
-```
-
-**20.** Яким буде порядок після `delete` і повторного `add`?
-
-```js
-(() => { const s = new Set(['a', 'b', 'c']); s.delete('a'); s.add('a'); return [...s]; })()
-```
-
-**21.** Які елементи відвідає цикл, якщо під час обходу додати `4` і видалити `3`?
-
-```js
-(() => { const s = new Set([1, 2, 3]); const seen = []; for (const x of s) { seen.push(x); if (x === 1) s.add(4); if (x === 2) s.delete(3); } return seen; })()
-```
-
-**22.** Чи можна обійти ітератор `set.values()` двічі?
-
-```js
-(() => { const it = new Set([1, 2]).values(); return [[...it], [...it]]; })()
-```
-
-**23.** Що поверне `next()` у ітератора `Set`?
-
-```js
-(() => { const it = new Set(['x']).values(); return [it.next(), it.next()]; })()
-```
-
-**24.** Перетворіть `Set` на масив трьома способами. Які результати?
-
-```js
-(() => { const s = new Set([1, 2]); return [[...s], Array.from(s), Array.from(s, x => x * 10)]; })()
-```
-
-**25.** Що дасть `Array.from(new Set('aabbc')).join('')`?
-
-```js
-Array.from(new Set('aabbc')).join('')
-```
-
-**26.** Що виведе `for...of` по `Set` без виклику `.values()`?
-
-```js
-(() => { const o = []; for (const x of new Set([1, 2])) o.push(x); return o; })()
-```
-
-### Рівень 3. Операції над множинами, WeakSet, серіалізація
-
-**27.** Який `size` у `Set`, створеного від `Set`, і чи це копія?
-
-```js
-(() => { const a = new Set([1, 2]); const b = new Set(a); b.add(3); return [a.size, b.size]; })()
-```
-
-**28.** Що дасть `A.union(B)` для `A = {1,2,3,4}`, `B = {3,4,5,6}`?
-
-```js
-const A = new Set([1, 2, 3, 4]), B = new Set([3, 4, 5, 6]);
-A.union(B)
-```
-
-**29.** Що дасть `A.intersection(B)`?
-
-```js
-const A = new Set([1, 2, 3, 4]), B = new Set([3, 4, 5, 6]);
-A.intersection(B)
-```
-
-**30.** Що дасть `A.difference(B)`?
-
-```js
-const A = new Set([1, 2, 3, 4]), B = new Set([3, 4, 5, 6]);
-A.difference(B)
-```
-
-**31.** Що дасть `A.symmetricDifference(B)`?
-
-```js
-const A = new Set([1, 2, 3, 4]), B = new Set([3, 4, 5, 6]);
-A.symmetricDifference(B)
-```
-
-**32.** Що повернуть `isSubsetOf`, `isSupersetOf`, `isDisjointFrom`?
-
-```js
-const A = new Set([1, 2, 3, 4]), B = new Set([3, 4, 5, 6]);
-[A.isSubsetOf(new Set([1, 2, 3, 4, 5])), A.isSupersetOf(new Set([1, 2])), A.isDisjointFrom(new Set([9, 10]))]
-```
-
-**33.** Чи змінюють методи множин вихідні `Set`?
-
-```js
-const A = new Set([1, 2, 3, 4]), B = new Set([3, 4, 5, 6]);
-A.union(B); [A.size, B.size]
-```
-
-**34.** Що станеться, якщо передати масив у `union`?
-
-```js
-new Set([1]).union([2])
-```
-
-**35.** Чи підійде `Map` як аргумент `union`?
-
-```js
-new Set([1]).union(new Map([[2, 'x']]))
-```
-
-**36.** Що поверне `[...A.union(B)]` і чому спершу йдуть елементи `A`?
-
-```js
-(() => { const A = new Set([3, 1]), B = new Set([2, 1]); return [...A.union(B)]; })()
-```
-
-**37.** Напишіть `union(a, b)`, `intersection(a, b)` і `difference(a, b)` без вбудованих методів (через `filter` і `has`).
-
-```js
-const union = (a, b) => new Set([...a, ...b])
-const intersection = (a, b) => new Set([...a].filter(x => b.has(x)))
-const difference = (a, b) => new Set([...a].filter(x => !b.has(x)))
-```
-
-**38.** Що станеться при `new WeakSet().add(1)`?
-
-```js
-new WeakSet().add(1)
-```
-
-**39.** Чи має `WeakSet` властивість `size` і чи можна його перебрати?
-
-```js
-(() => { const w = new WeakSet(); return [w.size, typeof w[Symbol.iterator]]; })()
-```
-
-**40.** Що дасть `JSON.stringify(new Set([1, 2]))` і `JSON.stringify([...new Set([1, 2])])`?
-
-```js
-[JSON.stringify(new Set([1, 2])), JSON.stringify([...new Set([1, 2])])]
-```
-
-### Рівень 4. Практичні функції
-
-**41.** Напишіть `uniqueBy(arr, key)` — унікальні об'єкти за полем із збереженням першого.
-
-```js
-function uniqueBy(arr, key) {
-  const seen = new Set()
-  return arr.filter(o => !seen.has(o[key]) && seen.add(o[key]))
+const s = new Set([1, 2, 3]);
+for (const x of s) {
+  if (x === 1) {
+    s.delete(2);
+    s.add(4);
+  }
+  console.log(x);
 }
 ```
 
-**42.** Напишіть `countUnique(text)` — кількість унікальних слів без урахування регістру.
+**20.** Що виведе код?
 
 ```js
-const countUnique = text => new Set(text.toLowerCase().match(/\p{L}+/gu)).size
-```
-
-**43.** Напишіть `duplicates(arr)` — значення, що повторюються.
-
-```js
-function duplicates(arr) {
-  const seen = new Set(), dup = new Set()
-  for (const x of arr) (seen.has(x) ? dup : seen).add(x)
-  return [...dup]
+const s = new Set([1, 2]);
+let n = 0;
+for (const x of s) {
+  if (++n > 5) break;
+  s.delete(x);
+  s.add(x);
 }
+console.log(n, [...s]);
 ```
 
-**44.** Напишіть `common(...arrays)` — елементи, що є в усіх масивах.
+**21.** Що виведе код?
 
 ```js
-const common = (first, ...rest) => [...new Set(first)].filter(x => rest.every(a => a.includes(x)))
+const s = new Set([1, 2, 3]);
+const it = s.values();
+console.log(it.next().value);
+s.delete(2);
+s.add(5);
+console.log([...it]);
 ```
 
-**45.** Напишіть `hasDuplicates(arr)` без вкладених циклів.
+**22.** Що виведе код?
 
 ```js
-const hasDuplicates = arr => new Set(arr).size !== arr.length
+const s = new Set([5, 1, 4]);
+const sorted = new Set([...s].sort((a, b) => a - b));
+console.log([...s], [...sorted], s.values().map((x) => x * 2).toArray());
 ```
 
-**46.** Напишіть `sameSet(a, b)` — чи містять два `Set` однакові елементи.
+**23.** Що виведе код?
 
 ```js
-const sameSet = (a, b) => a.size === b.size && [...a].every(x => b.has(x))
+const arr = [1, NaN, 2, NaN, 1];
+console.log(arr.filter((x, i) => arr.indexOf(x) === i), [...new Set(arr)]);
 ```
 
-**47.** Напишіть `touch(set, value)` для LRU-подібного списку: освіжити значення, переніс його в кінець.
+**24.** Що виведе код?
 
 ```js
-function touch(set, value) {
-  set.delete(value)
-  set.add(value)
+const s = new Set([{ a: 1 }]);
+const shallow = new Set(s);
+const deep = structuredClone(s);
+[...shallow][0].a = 2;
+console.log([...s][0].a, [...deep][0].a, shallow === s);
+```
+
+**25.** Що виведе код?
+
+```js
+class TrimSet extends Set {
+  add(v) {
+    return super.add(typeof v === "string" ? v.trim() : v);
+  }
 }
+const t = new TrimSet([" a", "a ", "b"]);
+console.log(t.size, [...t], t.union(new Set(["c"])) instanceof TrimSet, t.has(" a"));
 ```
 
-**48.** Напишіть `hasPermission(user, required)` — чи є всі потрібні ролі, використовуючи `isSupersetOf`.
+**26.** Що виведе код?
 
 ```js
-const hasPermission = (user, required) => new Set(user).isSupersetOf(new Set(required))
+const words = "the cat and the hat and the bat".split(" ");
+const seen = new Set();
+const dupes = new Set();
+for (const w of words) (seen.has(w) ? dupes : seen).add(w);
+console.log([...seen], [...dupes]);
 ```
 
-**49.** Напишіть `uniqueChars(str)` — рядок без повторних символів зі збереженням порядку.
+**27.** Що виведе код?
 
 ```js
-const uniqueChars = str => [...new Set(str)].join('')
+const s = new Set([1, 2, 3]);
+const [first, ...rest] = s;
+const { size } = s;
+console.log(first, rest, size, Math.max(...s), [...s].at(-1));
 ```
 
-**50.** Напишіть `sortedSet(set)` — відсортований масив чисел із `Set`.
+**28.** Що виведе код?
 
 ```js
-const sortedSet = set => [...set].sort((a, b) => a - b)
+const listeners = new Set();
+const handler = () => {};
+listeners.add(handler).add(handler).add(() => {}).add(() => {});
+console.log(listeners.size, listeners.delete(handler), listeners.delete(() => {}), listeners.size);
 ```
+
+**29.** Що виведе код?
+
+```js
+const s = new Set([1, 2, 3]);
+console.log(s.has(2), s.has([2]), new Set([[1, 2]]).has([1, 2]), new Set([1, 2]).size);
+new Set(1, 2, 3);
+```
+
+**30.** Що виведе код?
+
+```js
+const ids = new Set([3, 1, 2]);
+const asArray = [...ids];
+console.log(asArray.indexOf(2), [...ids].includes(1), ids.values().next().value, [...ids].reverse());
+```
+
+### Рівень 4. Питання
+
+**31.** Чому `set.has(x)` швидший за `array.includes(x)` і коли ця різниця не важлива?
+
+**32.** Які вимоги до аргументу методів `union`, `intersection` та інших і навіщо так зроблено?
+
+**33.** Чим `Set` відрізняється від `WeakSet` і коли кожну використовувати?
+
+**34.** Як дедуплікувати масив об'єктів за полем і чому `new Set(objects)` не допомагає?
+
+**35.** Що станеться, якщо під час обходу `Set` видаляти й додавати елементи?
+
+**36.** Як обчислити, що змінилося між двома версіями списку (додано, видалено, залишилося)?
+
+### Рівень 5. Практика
+
+**37.** Напишіть `uniqueBy(items, keyFn)`, що зберігає перше входження кожного ключа й порядок, і `lastUniqueBy`, що зберігає останнє входження на місці першого ключа.
+
+**38.** Напишіть `hasDuplicates(arr)`, що завершується на першому повторі (не будуючи множину з усього масиву), і `firstDuplicate(arr)`, що повертає перше значення, яке трапилось удруге, або `undefined`.
+
+**39.** Напишіть `longestUniqueSubstring(s)` — довжину найдовшого підрядка без повторюваних символів (кодових точок) за O(n) технікою ковзного вікна з `Set`.
+
+**40.** Напишіть `longestConsecutive(nums)` — довжину найдовшої послідовності сусідніх цілих чисел (у будь-якому порядку в масиві) за O(n) через `Set`: починати рахунок лише з чисел, для яких `x - 1` немає в множині.
+
+**41.** Напишіть `diffLists(prev, next, keyFn)`, що повертає `{ added, removed, kept }` — масиви об'єктів, визначені через множини ключів і методи `difference` та `intersection`.
+
+**42.** Напишіть `findByTags(docs, tags)`, що повертає документи, які мають **усі** задані теги, побудувавши індекс `Map` тег → `Set` id і перетинаючи множини від найменшої.
+
+**43.** Реалізуйте функції `union`, `intersection`, `difference`, `isSubset` для множин **без** нових методів ES2025 (через ітерацію й `has`) і порівняйте результати з вбудованими методами на кількох парах.
+
+**44.** Напишіть `countIslands(grid)` для сітки з `"1"` (суша) і `"0"` (вода), використовуючи `Set` рядкових ключів `"r,c"` для відвіданих клітинок і обхід у ширину.
+
+**45.** Напишіть `isValidSudoku(rows)`, що перевіряє 9×9 судоку (рядки, стовпці й квадрати 3×3 без повторів цифр, `"."` — порожньо) за один прохід, використовуючи одну `Set` рядкових ключів на кшталт `"r0:5"`, `"c3:5"`, `"b4:5"`.
+
+**46.** Напишіть `EventBus` з методами `on(event, fn)` (повертає функцію відписки), `once(event, fn)` і `emit(event, payload)`, де слухачі кожної події зберігаються в `Set`. Покажіть, що повторна підписка тієї самої функції не дублює виклики, а відписка під час `emit` не ламає обхід.
+
+**47.** Напишіть `powerSet(set)`, що повертає масив усіх підмножин (як `Set`) множини розміру до 10, перебираючи бітові маски, і перевірте, що кількість дорівнює `2^n`, а кожна підмножина — `isSubsetOf` вихідної.
+
+**48.** Напишіть `topoSortDetectCycle(graph)` для орієнтованого графа (`Map` вершина → масив сусідів), що повертає топологічний порядок або кидає `Error` з вершиною циклу, використовуючи дві множини: «в обробці» і «готові».
+
+**49.** Порівняйте час перевірки 5000 значень на належність до списку з 20 000 рядків через `Array.prototype.includes` і через `Set.prototype.has` (з урахуванням часу побудови множини). Виведіть, чи результати однакові, і чи `Set` разом з побудовою швидша.
+
+**50.** Напишіть `jaccard(a, b)` — коефіцієнт Жаккара (|A ∩ B| / |A ∪ B|) для множин слів двох текстів і `similarTexts(texts, threshold)`, що повертає пари індексів текстів зі схожістю не нижче порогу.
 
 ### Відповіді
 
-1. `3`
-2. `['h', 'e', 'l', 'o']`
-3. `[true, false]`
-4. `[true, 2]`
-5. `[true, false]`
-6. `[0, undefined]`
-7. `1`
-8. `1`
-9. `2`
-10. `2`
-11. `[3, 1, 2]`
-12. `[[], 0]`
-13. `[true, ['a'], ['a']]`
-14. `[['a', 'a'], ['b', 'b']]`
-15. `[['a', 'a', true]]`
-16. `undefined`
-17. `[5, 3, 1]`
-18. `2`
-19. `['a', 'b', 'c']`
-20. `['b', 'c', 'a']`
-21. `[1, 2, 4]`
-22. `[[1, 2], []]`
-23. `[{ value: 'x', done: false }, { value: undefined, done: true }]`
-24. `[[1, 2], [1, 2], [10, 20]]`
-25. `'abc'`
-26. `[1, 2]`
-27. `[2, 3]`
-28. `Set(6) {1, 2, 3, 4, 5, 6}`
-29. `Set(2) {3, 4}`
-30. `Set(2) {1, 2}`
-31. `Set(4) {1, 2, 5, 6}`
-32. `[true, true, true]`
-33. `[4, 4]`
-34. `TypeError: The .size property is NaN`
-35. `Set(2) {1, 2}`
-36. `[3, 1, 2]`
-37. Виклик `[union(new Set([1, 2]), new Set([2, 3])), intersection(new Set([1, 2]), new Set([2, 3])), difference(new Set([1, 2]), new Set([2, 3]))]` → `[Set(3) {1, 2, 3}, Set(1) {2}, Set(1) {1}]`
-38. `TypeError: Invalid value used in weak set`
-39. `[undefined, 'undefined']`
-40. `['{}', '[1,2]']`
-41. Виклик `uniqueBy([{ id: 1, v: 'a' }, { id: 2, v: 'b' }, { id: 1, v: 'c' }], 'id')` → `[{ id: 1, v: 'a' }, { id: 2, v: 'b' }]`
-42. Виклик `countUnique('Cat cat DOG dog bird')` → `3`
-43. Виклик `duplicates([1, 2, 3, 2, 4, 1, 1])` → `[2, 1]`
-44. Виклик `common([1, 2, 3, 4], [2, 3, 4, 5], [3, 4, 6])` → `[3, 4]`
-45. Виклик `[hasDuplicates([1, 2, 3]), hasDuplicates([1, 2, 1])]` → `[false, true]`
-46. Виклик `[sameSet(new Set([1, 2]), new Set([2, 1])), sameSet(new Set([1, 2]), new Set([1, 3]))]` → `[true, false]`
-47. Виклик `(() => { const s = new Set(['a', 'b', 'c']); touch(s, 'a'); return [...s]; })()` → `['b', 'c', 'a']`
-48. Виклик `[hasPermission(['admin', 'edit', 'view'], ['edit', 'view']), hasPermission(['view'], ['edit'])]` → `[true, false]`
-49. Виклик `uniqueChars('mississippi')` → `'misp'`
-50. Виклик `sortedSet(new Set([10, 2, 33, 1]))` → `[1, 2, 10, 33]`
+1. `▶ Set(3) { 1, 2, 3 } 3 undefined undefined`
+
+2. `▶ true 1 true false true false`
+
+3. `▶ Set(3) { 'b', 'a', 'n' } 1 1 0`
+
+4. `▶ 5 true true [ NaN, 0, '0', null, undefined ]`
+
+5. `▶ 4 true false false`
+
+6. `▶ [ 3, 1, 2 ] abc`
+
+7. `▶ [ 'x', 'y' ] [ [ 'x', 'x' ], [ 'y', 'y' ] ] true`
+
+8. Результат:
+
+   ```text
+   ▶ [ 1, 2, 3 ]
+   ▶ [ 2, 3, 1 ]
+   ```
+
+9. `▶ {} [1,2] [object Set] [object Set]`
+
+10. Результат:
+
+   ```text
+   ▶ a a 1
+   ▶ undefined 0
+   ```
+
+11. `▶ Set(5) { 1, 2, 3, 4, 5 } Set(2) { 3, 4 } Set(2) { 1, 2 } Set(1) { 5 } Set(3) { 1, 2, 5 }`
+
+12. `▶ true false true true true true`
+
+13. Результат:
+
+   ```text
+   ▶ 3 4 false
+   💥 TypeError: The .size property is NaN
+   ```
+
+14. `▶ Set(1) { 'k1' } Set(3) { 'k1', 'k3', 'k2' } Set(1) { 'k3' }`
+
+15. `▶ Set(3) { 1, 3, 5 } Set(3) { 2, 4, 6 } false`
+
+16. `▶ added: [ 'd', 'e' ] removed: [ 'a' ] kept: [ 'b', 'c' ]`
+
+17. `▶ [ 3, 1, 2 ] [ 2, 1, 3 ] [ 1 ]`
+
+18. `▶ true false [ 'write' ]`
+
+19. Результат:
+
+   ```text
+   ▶ 1
+   ▶ 3
+   ▶ 4
+   ```
+
+20. `▶ 6 [ 2, 1 ]`
+
+21. Результат:
+
+   ```text
+   ▶ 1
+   ▶ [ 3, 5 ]
+   ```
+
+22. `▶ [ 5, 1, 4 ] [ 1, 4, 5 ] [ 10, 2, 8 ]`
+
+23. `▶ [ 1, 2 ] [ 1, NaN, 2 ]`
+
+24. `▶ 2 1 false`
+
+25. `▶ 2 [ 'a', 'b' ] false false`
+
+26. `▶ [ 'the', 'cat', 'and', 'hat', 'bat' ] [ 'the', 'and' ]`
+
+27. `▶ 1 [ 2, 3 ] 3 3 3`
+
+28. `▶ 3 true false 2`
+
+29. Результат:
+
+   ```text
+   ▶ true false false 2
+   💥 TypeError: number 1 is not iterable (cannot read property Symbol(Symbol.iterator))
+   ```
+
+30. `▶ 2 true 3 [ 2, 1, 3 ]`
+
+31. `Set` — хеш-таблиця: `has` обчислює хеш значення й перевіряє короткий ланцюжок записів з тим самим хешем, тож в середньому це O(1) незалежно від кількості елементів. `includes` перебирає масив від початку й порівнює кожен елемент — O(n). Різниця вирішальна, коли перевірок багато або масив великий: перевірити m значень у масиві з n елементів — O(n·m), а з побудованою множиною — O(n + m). Для маленьких колекцій (кілька десятків елементів) або разової перевірки масив не повільніший, а інколи й швидший: немає витрат на побудову множини й хешування. Також `Set` займає більше пам'яті на елемент.
+
+32. Аргумент має бути set-like: мати числову властивість `size` (не `NaN`) і методи `has(value)` та `keys()`, що повертає ітератор. Масив не підходить (немає `size` і `has`), а `Set` і `Map` підходять (у `Map` беруться ключі). Методи не перетворюють аргумент на множину, а користуються його протоколом: залежно від розмірів вони або перебирають `this` і питають `other.has`, або перебирають `other.keys()` і питають `this.has`. Завдяки цьому вони ефективні для множин дуже різного розміру й працюють з будь-якими множиноподібними об'єктами: «нескінченними» множинами, заданими функцією `has`, обгортками над базою даних чи власними класами. Вимога явного `size` — щоб алгоритм міг обрати менший бік.
+
+33. `Set` зберігає будь-які значення, тримає їх сильними посиланнями, має `size`, ітерується й підтримує алгебру множин. `WeakSet` зберігає лише об'єкти (і незареєстровані символи), тримає їх слабко (елемент зникає, коли об'єкт стає недосяжним деінде), і через це не має `size`, `clear`, ітерації — можна лише `add`, `has`, `delete`. `Set` — для даних, які треба перелічувати й рахувати: унікальні значення, відвідані вершини алгоритму, теги. `WeakSet` — для позначок на об'єктах, якими володіє хтось інший: «цей вузол уже ініціалізовано», «цей запит уже оброблено», брендування екземплярів класу — без ризику витоку пам'яті.
+
+34. `Set` порівнює об'єкти за посиланням, тому два різні об'єкти з однаковим `id` — різні елементи, і `new Set(objects)` прибере лише буквально однакові посилання. Для дедуплікації за полем використовують ключ: `Set` уже бачених ключів з `filter` (`seen.has(o.id) ? false : (seen.add(o.id), true)`) залишає перше входження, а `new Map(objects.map((o) => [o.id, o]))` залишає останнє (бо `set` перезаписує значення) і зберігає позицію першого ключа. Для складених ключів формують рядок (`` `${o.type}:${o.id}` ``) чи вкладену структуру.
+
+35. Ітератор `Set` живий: він іде по внутрішньому масиву записів у порядку вставки. Видалений ще не відвіданий елемент буде пропущено, а доданий новий — відвідано, бо він потрапляє в кінець. Якщо видалити й знову додати поточний елемент, він переїде в кінець і буде відвіданий ще раз, тож цикл, що робить це на кожному кроці, ніколи не закінчиться. Помилки «колекцію змінено» немає. Безпечні підходи: перебирати копію (`for (const x of [...set])`), збирати зміни в окремий масив і застосовувати після обходу, або будувати нову множину через `filter`/`map` ітератора.
+
+36. Перетворити обидві версії на множини й використати алгебру множин: додано — `next.difference(prev)`, видалено — `prev.difference(next)`, залишилося — `prev.intersection(next)`, змінилося хоч щось — `prev.symmetricDifference(next).size > 0`. Це O(n + m) замість O(n·m) з `includes`. Для об'єктів множини будують з ідентифікаторів, а потім за потреби дістають самі об'єкти через `Map` «id → об'єкт». Якщо важливий порядок чи дублікати, множини не підходять: потрібен diff послідовностей (наприклад, через найдовшу спільну підпослідовність).
+
+37. Один з розв'язків:
+
+   ```js
+   function uniqueBy(items, keyFn) {
+     const seen = new Set();
+     return items.filter((item) => {
+       const key = keyFn(item);
+       if (seen.has(key)) return false;
+       seen.add(key);
+       return true;
+     });
+   }
+
+   function lastUniqueBy(items, keyFn) {
+     return [...new Map(items.map((item) => [keyFn(item), item])).values()];
+   }
+
+   const rows = [
+     { id: 1, v: "a" },
+     { id: 2, v: "b" },
+     { id: 1, v: "c" },
+   ];
+   console.log(uniqueBy(rows, (r) => r.id).map((r) => r.v), lastUniqueBy(rows, (r) => r.id).map((r) => r.v));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 'a', 'b' ] [ 'c', 'b' ]
+   ```
+
+38. Один з розв'язків:
+
+   ```js
+   function firstDuplicate(arr) {
+     const seen = new Set();
+     for (const x of arr) {
+       if (seen.has(x)) return x;
+       seen.add(x);
+     }
+     return undefined;
+   }
+
+   function hasDuplicates(arr) {
+     const seen = new Set();
+     for (const x of arr) {
+       if (seen.has(x)) return true;
+       seen.add(x);
+     }
+     return false;
+   }
+
+   console.log(firstDuplicate([2, 5, 1, 5, 2]), firstDuplicate([1, 2]), hasDuplicates([NaN, 1, NaN]), hasDuplicates([]));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 5 undefined true false
+   ```
+
+39. Один з розв'язків:
+
+   ```js
+   function longestUniqueSubstring(s) {
+     const chars = [...s];
+     const window = new Set();
+     let left = 0;
+     let best = 0;
+     for (let right = 0; right < chars.length; right++) {
+       while (window.has(chars[right])) window.delete(chars[left++]);
+       window.add(chars[right]);
+       best = Math.max(best, right - left + 1);
+     }
+     return best;
+   }
+
+   console.log(longestUniqueSubstring("abcabcbb"), longestUniqueSubstring("bbbbb"), longestUniqueSubstring("pwwkew"), longestUniqueSubstring("😀a😀b"), longestUniqueSubstring(""));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 3 1 3 3 0
+   ```
+
+40. Один з розв'язків:
+
+   ```js
+   function longestConsecutive(nums) {
+     const set = new Set(nums);
+     let best = 0;
+     for (const x of set) {
+       if (set.has(x - 1)) continue;
+       let length = 1;
+       while (set.has(x + length)) length++;
+       best = Math.max(best, length);
+     }
+     return best;
+   }
+
+   console.log(longestConsecutive([100, 4, 200, 1, 3, 2]), longestConsecutive([0, 3, 7, 2, 5, 8, 4, 6, 0, 1]), longestConsecutive([]), longestConsecutive([5, 5, 5]));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 4 9 0 1
+   ```
+
+41. Один з розв'язків:
+
+   ```js
+   function diffLists(prev, next, keyFn) {
+     const prevById = new Map(prev.map((x) => [keyFn(x), x]));
+     const nextById = new Map(next.map((x) => [keyFn(x), x]));
+     const a = new Set(prevById.keys());
+     const b = new Set(nextById.keys());
+     return {
+       added: [...b.difference(a)].map((k) => nextById.get(k)),
+       removed: [...a.difference(b)].map((k) => prevById.get(k)),
+       kept: [...a.intersection(b)].map((k) => nextById.get(k)),
+     };
+   }
+
+   const before = [{ id: 1, n: "a" }, { id: 2, n: "b" }, { id: 3, n: "c" }];
+   const after = [{ id: 2, n: "B" }, { id: 3, n: "c" }, { id: 4, n: "d" }];
+   const d = diffLists(before, after, (x) => x.id);
+   console.log(d.added.map((x) => x.n), d.removed.map((x) => x.n), d.kept.map((x) => x.n));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 'd' ] [ 'a' ] [ 'B', 'c' ]
+   ```
+
+42. Один з розв'язків:
+
+   ```js
+   function buildIndex(docs) {
+     const index = new Map();
+     for (const doc of docs) {
+       for (const tag of doc.tags) {
+         if (!index.has(tag)) index.set(tag, new Set());
+         index.get(tag).add(doc.id);
+       }
+     }
+     return index;
+   }
+
+   function findByTags(docs, tags) {
+     const index = buildIndex(docs);
+     const sets = tags.map((t) => index.get(t) ?? new Set()).sort((a, b) => a.size - b.size);
+     if (sets.length === 0) return [];
+     const ids = sets.slice(1).reduce((acc, s) => acc.intersection(s), sets[0]);
+     return docs.filter((d) => ids.has(d.id)).map((d) => d.title);
+   }
+
+   const docs = [
+     { id: 1, title: "Intro to JS", tags: ["js", "basics"] },
+     { id: 2, title: "Node streams", tags: ["js", "node", "advanced"] },
+     { id: 3, title: "CSS grid", tags: ["css", "basics"] },
+     { id: 4, title: "Node basics", tags: ["js", "node", "basics"] },
+   ];
+   console.log(findByTags(docs, ["js", "basics"]), findByTags(docs, ["node"]), findByTags(docs, ["go"]), findByTags(docs, []));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 'Intro to JS', 'Node basics' ] [ 'Node streams', 'Node basics' ] [] []
+   ```
+
+43. Один з розв'язків:
+
+   ```js
+   const union = (a, b) => new Set([...a, ...b]);
+   const intersection = (a, b) => {
+     const [small, big] = a.size <= b.size ? [a, b] : [b, a];
+     return new Set([...small].filter((x) => big.has(x)));
+   };
+   const difference = (a, b) => new Set([...a].filter((x) => !b.has(x)));
+   const isSubset = (a, b) => a.size <= b.size && [...a].every((x) => b.has(x));
+
+   const same = (x, y) => x.size === y.size && x.isSubsetOf(y);
+   const pairs = [
+     [new Set([1, 2, 3]), new Set([2, 3, 4])],
+     [new Set(), new Set([1])],
+     [new Set(["a"]), new Set(["a"])],
+   ];
+   for (const [a, b] of pairs) {
+     console.log(same(union(a, b), a.union(b)), same(intersection(a, b), a.intersection(b)), same(difference(a, b), a.difference(b)), isSubset(a, b) === a.isSubsetOf(b));
+   }
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true true true true
+   ▶ true true true true
+   ▶ true true true true
+   ```
+
+44. Один з розв'язків:
+
+   ```js
+   function countIslands(grid) {
+     const visited = new Set();
+     let islands = 0;
+     const rows = grid.length;
+     const cols = grid[0]?.length ?? 0;
+     for (let r = 0; r < rows; r++) {
+       for (let c = 0; c < cols; c++) {
+         if (grid[r][c] !== "1" || visited.has(`${r},${c}`)) continue;
+         islands++;
+         const queue = [[r, c]];
+         visited.add(`${r},${c}`);
+         for (let i = 0; i < queue.length; i++) {
+           const [y, x] = queue[i];
+           for (const [dy, dx] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+             const ny = y + dy;
+             const nx = x + dx;
+             const key = `${ny},${nx}`;
+             if (ny < 0 || nx < 0 || ny >= rows || nx >= cols || grid[ny][nx] !== "1" || visited.has(key)) continue;
+             visited.add(key);
+             queue.push([ny, nx]);
+           }
+         }
+       }
+     }
+     return islands;
+   }
+
+   console.log(countIslands(["11000", "11000", "00100", "00011"]), countIslands(["111", "101", "111"]), countIslands([]));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 3 1 0
+   ```
+
+45. Один з розв'язків:
+
+   ```js
+   function isValidSudoku(rows) {
+     const seen = new Set();
+     for (let r = 0; r < 9; r++) {
+       for (let c = 0; c < 9; c++) {
+         const d = rows[r][c];
+         if (d === ".") continue;
+         const b = Math.floor(r / 3) * 3 + Math.floor(c / 3);
+         const keys = [`r${r}:${d}`, `c${c}:${d}`, `b${b}:${d}`];
+         if (keys.some((k) => seen.has(k))) return false;
+         keys.forEach((k) => seen.add(k));
+       }
+     }
+     return true;
+   }
+
+   const board = ["53..7....", "6..195...", ".98....6.", "8...6...3", "4..8.3..1", "7...2...6", ".6....28.", "...419..5", "....8..79"];
+   const broken = [...board];
+   broken[1] = "6..195..3";
+   console.log(isValidSudoku(board), isValidSudoku(broken));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true false
+   ```
+
+46. Один з розв'язків:
+
+   ```js
+   class EventBus {
+     #handlers = new Map();
+
+     on(event, fn) {
+       if (!this.#handlers.has(event)) this.#handlers.set(event, new Set());
+       this.#handlers.get(event).add(fn);
+       return () => this.#handlers.get(event)?.delete(fn);
+     }
+
+     once(event, fn) {
+       const off = this.on(event, (payload) => {
+         off();
+         fn(payload);
+       });
+       return off;
+     }
+
+     emit(event, payload) {
+       for (const fn of [...(this.#handlers.get(event) ?? [])]) fn(payload);
+     }
+
+     count(event) {
+       return this.#handlers.get(event)?.size ?? 0;
+     }
+   }
+
+   const bus = new EventBus();
+   const log = [];
+   const a = (p) => log.push(`a:${p}`);
+   bus.on("x", a);
+   bus.on("x", a);
+   bus.once("x", (p) => log.push(`once:${p}`));
+   const offB = bus.on("x", (p) => {
+     log.push(`b:${p}`);
+     offB();
+   });
+   bus.emit("x", 1);
+   bus.emit("x", 2);
+   console.log(log, bus.count("x"));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 'a:1', 'once:1', 'b:1', 'a:2' ] 1
+   ```
+
+47. Один з розв'язків:
+
+   ```js
+   function powerSet(set) {
+     const items = [...set];
+     if (items.length > 10) throw new RangeError("too many elements");
+     const result = [];
+     for (let mask = 0; mask < 1 << items.length; mask++) {
+       result.push(new Set(items.filter((_, i) => mask & (1 << i))));
+     }
+     return result;
+   }
+
+   const base = new Set(["a", "b", "c"]);
+   const all = powerSet(base);
+   console.log(all.length, all.every((s) => s.isSubsetOf(base)), all.map((s) => [...s].join("") || "∅").join(" "));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 8 true ∅ a b ab c ac bc abc
+   ```
+
+48. Один з розв'язків:
+
+   ```js
+   function topoSort(graph) {
+     const done = new Set();
+     const inProgress = new Set();
+     const order = [];
+     const visit = (node) => {
+       if (done.has(node)) return;
+       if (inProgress.has(node)) throw new Error(`cycle at ${node}`);
+       inProgress.add(node);
+       for (const next of graph.get(node) ?? []) visit(next);
+       inProgress.delete(node);
+       done.add(node);
+       order.push(node);
+     };
+     for (const node of graph.keys()) visit(node);
+     return order.reverse();
+   }
+
+   const deps = new Map([["app", ["db", "auth"]], ["auth", ["db", "crypto"]], ["db", ["config"]], ["crypto", []], ["config", []]]);
+   console.log(topoSort(deps));
+   deps.get("config").push("app");
+   try {
+     topoSort(deps);
+   } catch (e) {
+     console.log(e.message);
+   }
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 'app', 'auth', 'crypto', 'db', 'config' ]
+   ▶ cycle at app
+   ```
+
+49. Один з розв'язків:
+
+   ```js
+   const list = Array.from({ length: 20_000 }, (_, i) => `user${i}`);
+   const queries = Array.from({ length: 5000 }, (_, i) => `user${(i * 37) % 40_000}`);
+
+   let t = performance.now();
+   const viaArray = queries.map((q) => list.includes(q));
+   const arrayMs = performance.now() - t;
+
+   t = performance.now();
+   const set = new Set(list);
+   const viaSet = queries.map((q) => set.has(q));
+   const setMs = performance.now() - t;
+
+   console.log(viaArray.every((v, i) => v === viaSet[i]), viaArray.filter(Boolean).length, setMs < arrayMs);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true 2701 true
+   ```
+
+50. Один з розв'язків:
+
+   ```js
+   const words = (text) => new Set(text.toLowerCase().match(/\p{L}+/gu) ?? []);
+   const jaccard = (a, b) => (a.size === 0 && b.size === 0 ? 1 : a.intersection(b).size / a.union(b).size);
+
+   function similarTexts(texts, threshold) {
+     const sets = texts.map(words);
+     const pairs = [];
+     for (let i = 0; i < sets.length; i++) {
+       for (let j = i + 1; j < sets.length; j++) {
+         const score = jaccard(sets[i], sets[j]);
+         if (score >= threshold) pairs.push([i, j, Number(score.toFixed(2))]);
+       }
+     }
+     return pairs;
+   }
+
+   const texts = ["The quick brown fox", "the quick brown dog", "A lazy dog sleeps", "quick fox, brown fox!"];
+   console.log(jaccard(words(texts[0]), words(texts[1])), similarTexts(texts, 0.5));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 0.6 [ [ 0, 1, 0.6 ], [ 0, 3, 0.75 ] ]
+   ```

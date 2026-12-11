@@ -1,78 +1,207 @@
-# LinkedList — класичні задачі
+# Алгоритми на зв'язних списках
 
-Продовження [LinkedList.md](LinkedList.md) і [LinkedList-variants.md](LinkedList-variants.md). Тут — прийоми, які повторюються в десятках задач. У кожної: ідея, чому це працює, код (протестований), складність.
+Задачі на зв'язні списки — окремий жанр: немає доступу за індексом, немає довжини «безкоштовно», зате можна переставляти посилання за O(1) і робити все на місці з O(1) додаткової пам'яті. Майже всі такі задачі розв'язуються комбінацією кількох прийомів: **сторожовий вузол**, **два вказівники** (повільний і швидкий, або з відставанням на k), **розворот посилань**, **злиття** і **розрізання**. Ця нотатка розбирає прийоми й класичні алгоритми: середина списку, виявлення циклу Флойда та його початку, розворот цілого списку, частини й груп, злиття двох і k списків, сортування злиттям, перетин, паліндром. Базова модель — у [LinkedList.md](LinkedList.md), різновиди — у [LinkedList-variants.md](LinkedList-variants.md).
 
-У прикладах вузол — простий об'єкт `{value, next}`, а допоміжні `fromArray`/`toArray` будують і виводять список.
+Пов'язані нотатки: [floyd-cycle-detection.md](../../../../computer-science/algorithms/techniques/floyd-cycle-detection.md), [two-pointers.md](../../../../computer-science/algorithms/techniques/two-pointers.md), [merge-sort.md](../../../../computer-science/algorithms/sorting/merge-sort.md), [Heap.md](../Heap/Heap.md), [Stack.md](../Stack/Stack.md).
 
-## Три головні прийоми
+У всіх прикладах використовуються допоміжні функції:
 
-1. **Два вказівники різної швидкості** (slow/fast) — середина, цикл, n-й з кінця.
-2. **Фіктивний вузол (dummy)** — коли може змінитись голова.
-3. **Розворот стрілок «на місці»** — паліндром, перестановки, перевороти частин.
-
----
-
-## Повний код
-
-```ts
-type N = {value: number; next: N | null};
-
-const fromArray = (items: number[]): N | null => {
-  let head: N | null = null;
-  for (let i = items.length - 1; i >= 0; i--) head = {value: items[i], next: head};
-  return head;
-};
-const toArray = (head: N | null): number[] => {
-  const out: number[] = [];
-  for (let n = head; n; n = n.next) out.push(n.value);
+```js
+const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+const toArray = (head, limit = 1000) => {
+  const out = [];
+  for (let n = head; n && out.length < limit; n = n.next) out.push(n.value);
   return out;
 };
+```
 
-// 1. Середина списку: повільний робить 1 крок, швидкий — 2. Коли швидкий в кінці, повільний посередині.
-function middle(head: N | null): N | null {
+## 1. Прийоми
+
+| Прийом | Суть | Де |
+|---|---|---|
+| сторожовий вузол | `dummy.next = head`, відповідь — `dummy.next` | видалення, злиття, розбиття, будь-яка зміна голови |
+| повільний і швидкий | один крокує на 1, інший на 2 | середина, цикл, розрізання навпіл |
+| відставання на k | один вказівник іде на k кроків раніше | k-й з кінця, видалення n-го з кінця |
+| розворот посилань | `prev`, `node`, `next` | розворот, паліндром, групи по k |
+| злиття | сторож + порівняння голів | злиття відсортованих, сортування злиттям |
+| вирівнювання довжин | пройти обидва списки, «перемикаючись» | перетин двох списків |
+
+## 2. Середина списку
+
+Швидкий вказівник іде вдвічі швидше, тож коли він дійшов до кінця, повільний — посередині. Умова циклу визначає, яку з двох середин отримаємо для парної довжини.
+
+```js
+const middle = (head, preferFirst = false) => {
   let slow = head;
   let fast = head;
-  while (fast?.next) {
-    slow = slow!.next;
+  const ahead = preferFirst ? (f) => f.next && f.next.next : (f) => f && f.next;
+  while (ahead(fast)) {
+    slow = slow.next;
     fast = fast.next.next;
   }
-  return slow; // для парної довжини — другий із двох середніх
-}
+  return slow.value;
+};
+console.log(middle(fromArray([1, 2, 3, 4, 5])), middle(fromArray([1, 2, 3, 4])), middle(fromArray([1, 2, 3, 4]), true));
+```
 
-// 2. Цикл (алгоритм Флойда «черепаха й заєць»)
-function hasCycle(head: N | null): boolean {
+```text
+▶ 3 3 2
+```
+
+Перша середина потрібна для розрізання навпіл (сортування злиттям, паліндром): ліва половина закінчується на `slow`, права починається з `slow.next`.
+
+## 3. Цикл: алгоритм Флойда
+
+Якщо в списку є цикл, швидкий вказівник рано чи пізно «наздожене» повільного всередині циклу (відстань між ними щокроку зменшується на 1). Якщо циклу немає, швидкий дійде до `null`. Час O(n), пам'ять O(1) — на відміну від `Set` відвіданих вузлів (O(n) пам'яті).
+
+**Початок циклу**: після зустрічі ставимо один вказівник на голову, і обидва йдуть по одному кроку — вони зустрінуться саме на вході в цикл. Пояснення: нехай до входу `a` кроків, зустріч на `b` кроків усередині циклу довжиною `c`. Повільний пройшов `a + b`, швидкий — `2(a + b)`, і різниця `a + b` кратна `c`. Тому від точки зустрічі ще `a` кроків ведуть рівно на вхід — стільки ж, скільки від голови.
+
+```js
+const findCycle = (head) => {
   let slow = head;
   let fast = head;
-  while (fast?.next) {
-    slow = slow!.next;
-    fast = fast.next.next;
-    if (slow === fast) return true;
-  }
-  return false;
-}
-
-// 2б. Де цикл починається: після зустрічі ставимо один вказівник на head і рухаємо обидва по 1 кроку
-function cycleStart(head: N | null): N | null {
-  let slow = head;
-  let fast = head;
-  while (fast?.next) {
-    slow = slow!.next;
+  while (fast && fast.next) {
+    slow = slow.next;
     fast = fast.next.next;
     if (slow === fast) {
-      let p = head;
-      while (p !== slow) {
-        p = p!.next;
-        slow = slow!.next;
+      let entry = head;
+      while (entry !== slow) {
+        entry = entry.next;
+        slow = slow.next;
       }
-      return p;
+      let length = 1;
+      for (let n = entry.next; n !== entry; n = n.next) length++;
+      return { entry: entry.value, length };
     }
   }
   return null;
-}
+};
+const list = fromArray([1, 2, 3, 4, 5, 6]);
+let last = list;
+while (last.next) last = last.next;
+last.next = list.next.next;
+console.log(findCycle(list), findCycle(fromArray([1, 2, 3])), toArray(list, 9));
+```
 
-// 3. Злиття двох відсортованих списків: O(n + m), нові вузли не створюємо
-function mergeSorted(a: N | null, b: N | null): N | null {
-  const dummy: N = {value: 0, next: null};
+```text
+▶ { entry: 3, length: 4 } null [
+▶   1, 2, 3, 4, 5,
+▶   6, 3, 4, 5
+▶ ]
+```
+
+Детальніше — у [floyd-cycle-detection.md](../../../../computer-science/algorithms/techniques/floyd-cycle-detection.md); та сама ідея знаходить повторення в послідовностях `x → f(x)` (задача про дубль у масиві, генератори псевдовипадкових чисел, ρ-алгоритм Полларда).
+
+## 4. k-й з кінця й видалення n-го з кінця
+
+Вказівник `lead` відпускаємо на `n` кроків уперед, потім рухаємо обидва, поки `lead` не дійде до кінця: тоді відстаючий — рівно на потрібній позиції. Один прохід, O(1) пам'яті. Сторож потрібен, бо видаляти можна й голову.
+
+```js
+const removeNthFromEnd = (head, n) => {
+  const dummy = { next: head };
+  let lead = dummy;
+  let lag = dummy;
+  for (let i = 0; i <= n; i++) lead = lead.next;
+  while (lead) {
+    lead = lead.next;
+    lag = lag.next;
+  }
+  lag.next = lag.next.next;
+  return dummy.next;
+};
+console.log(toArray(removeNthFromEnd(fromArray([1, 2, 3, 4, 5]), 2)), toArray(removeNthFromEnd(fromArray([1, 2]), 2)), toArray(removeNthFromEnd(fromArray([1]), 1)));
+```
+
+```text
+▶ [ 1, 2, 3, 5 ] [ 2 ] []
+```
+
+## 5. Розворот
+
+Ітеративний розворот — три вказівники, O(1) пам'яті. Рекурсивний — коротший, але O(n) стека: розвертаємо хвіст, а потім причіплюємо поточний вузол у кінець розвернутого хвоста (`head.next.next = head`).
+
+```js
+const reverse = (head) => {
+  let prev = null;
+  while (head) {
+    const next = head.next;
+    head.next = prev;
+    prev = head;
+    head = next;
+  }
+  return prev;
+};
+```
+
+```js
+const reverseRec = (head) => {
+  if (!head || !head.next) return head;
+  const newHead = reverseRec(head.next);
+  head.next.next = head;
+  head.next = null;
+  return newHead;
+};
+console.log(toArray(reverse(fromArray([1, 2, 3, 4]))), toArray(reverseRec(fromArray([1, 2, 3, 4]))), reverse(null));
+```
+
+```text
+▶ [ 4, 3, 2, 1 ] [ 4, 3, 2, 1 ] null
+```
+
+### Розворот частини і груп по k
+
+Розворот відрізка `[left, right]` (позиції з 1): доходимо до вузла перед відрізком і по одному переносимо наступні вузли на початок відрізка («вставка в голову»). Розворот групами по k — те саме в циклі, лише якщо в групі набирається k вузлів.
+
+```js
+const reverseBetween = (head, left, right) => {
+  const dummy = { next: head };
+  let before = dummy;
+  for (let i = 1; i < left; i++) before = before.next;
+  const first = before.next;
+  for (let i = left; i < right; i++) {
+    const moved = first.next;
+    first.next = moved.next;
+    moved.next = before.next;
+    before.next = moved;
+  }
+  return dummy.next;
+};
+const reverseKGroup = (head, k) => {
+  const dummy = { next: head };
+  let before = dummy;
+  for (;;) {
+    let check = before;
+    for (let i = 0; i < k; i++) {
+      check = check.next;
+      if (!check) return dummy.next;
+    }
+    const first = before.next;
+    for (let i = 1; i < k; i++) {
+      const moved = first.next;
+      first.next = moved.next;
+      moved.next = before.next;
+      before.next = moved;
+    }
+    before = first;
+  }
+};
+console.log(toArray(reverseBetween(fromArray([1, 2, 3, 4, 5]), 2, 4)), toArray(reverseKGroup(fromArray([1, 2, 3, 4, 5, 6, 7, 8]), 3)));
+```
+
+```text
+▶ [ 1, 4, 3, 2, 5 ] [
+▶   3, 2, 1, 6,
+▶   5, 4, 7, 8
+▶ ]
+```
+
+## 6. Злиття відсортованих списків
+
+Сторож і «хвіст результату»: на кожному кроці причіплюємо меншу з двох голів. Нових вузлів не створюємо; в кінці причіплюємо залишок одного зі списків цілком. Знак `<=` робить злиття **стабільним**: з рівних першим іде вузол з першого списку.
+
+```js
+const merge = (a, b) => {
+  const dummy = { next: null };
   let tail = dummy;
   while (a && b) {
     if (a.value <= b.value) {
@@ -86,442 +215,1447 @@ function mergeSorted(a: N | null, b: N | null): N | null {
   }
   tail.next = a ?? b;
   return dummy.next;
-}
+};
+```
 
-// 4. Видалити n-й елемент з кінця за один прохід: два вказівники з відступом n
-function removeNthFromEnd(head: N | null, n: number): N | null {
-  const dummy: N = {value: 0, next: head};
-  let fast: N | null = dummy;
-  let slow: N = dummy;
-  for (let i = 0; i < n; i++) fast = fast!.next;
-  while (fast?.next) {
-    fast = fast.next;
-    slow = slow.next!;
+```js
+console.log(toArray(merge(fromArray([1, 3, 5, 7]), fromArray([2, 3, 6]))));
+```
+
+```text
+▶ [
+▶   1, 2, 3, 3,
+▶   5, 6, 7
+▶ ]
+```
+
+**Злиття k списків**: попарне злиття «турніром» (розділяй і володарюй) дає O(N log k), де N — загальна кількість вузлів; так само — купа з k голів ([Heap.md](../Heap/Heap.md)). Послідовне злиття «по одному до результату» — O(N·k).
+
+```js
+const mergeK = (lists) => {
+  if (!lists.length) return null;
+  while (lists.length > 1) {
+    const next = [];
+    for (let i = 0; i < lists.length; i += 2) next.push(merge(lists[i], lists[i + 1] ?? null));
+    lists = next;
   }
-  slow.next = slow.next!.next;
-  return dummy.next;
-}
+  return lists[0];
+};
+console.log(toArray(mergeK([fromArray([1, 4, 7]), fromArray([2, 5]), fromArray([0, 3, 9]), null])));
+```
 
-// 5. Паліндром: знайти середину, розвернути другу половину, порівняти
-function isPalindrome(head: N | null): boolean {
-  const mid = middle(head);
-  let prev: N | null = null;
-  let cur = mid;
-  while (cur) {
-    const next: N | null = cur.next;
-    cur.next = prev;
-    prev = cur;
-    cur = next;
+```text
+▶ [
+▶   0, 1, 2, 3,
+▶   4, 5, 7, 9
+▶ ]
+```
+
+## 7. Сортування злиттям
+
+Для списків сортування злиттям природне: розрізати навпіл повільним і швидким вказівниками, рекурсивно відсортувати половини, злити. O(n log n) часу, злиття без додаткових масивів, стабільне. `Array.prototype.sort` тут не допоможе без копіювання у масив, а швидке сортування на списках незручне (немає довільного доступу).
+
+```js
+const mergeSort = (head) => {
+  if (!head || !head.next) return head;
+  let slow = head;
+  let fast = head.next;
+  while (fast && fast.next) {
+    slow = slow.next;
+    fast = fast.next.next;
   }
-  for (let a = head, b = prev; b; a = a!.next, b = b.next) {
-    if (a!.value !== b.value) return false;
+  const right = slow.next;
+  slow.next = null;
+  return merge(mergeSort(head), mergeSort(right));
+};
+console.log(toArray(mergeSort(fromArray([5, 1, 4, 2, 8, 0, 3]))));
+```
+
+```text
+▶ [
+▶   0, 1, 2, 3,
+▶   4, 5, 8
+▶ ]
+```
+
+Глибина рекурсії — O(log n), тому стек не переповнюється навіть для мільйонів вузлів. Існує й ітеративний варіант «знизу вгору» (зливати пари довжиною 1, 2, 4, ...) з O(1) пам'яті.
+
+## 8. Перетин двох списків
+
+Два списки можуть «злитися» в спільний хвіст (Y-форма). Шукаємо перший спільний **вузол** (не значення!). Прийом: два вказівники проходять свій список, а дійшовши до кінця, перемикаються на чужий. Кожен пройде `a + c + b` кроків, тому вони одночасно опиняться на точці перетину (або обидва на `null`, якщо перетину немає).
+
+```js
+const intersection = (a, b) => {
+  let p = a;
+  let q = b;
+  while (p !== q) {
+    p = p ? p.next : b;
+    q = q ? q.next : a;
   }
-  return true;
-}
+  return p;
+};
+const common = fromArray(["x", "y"]);
+const listA = { value: 1, next: { value: 2, next: common } };
+const listB = { value: 9, next: common };
+console.log(intersection(listA, listB)?.value, intersection(fromArray([1, 2]), fromArray([1, 2])));
+```
 
-// 6. Розворот рекурсивно (для розуміння; на довгих списках — переповнення стека)
-function reverseRec(head: N | null): N | null {
-  if (head === null || head.next === null) return head;
-  const newHead = reverseRec(head.next);
-  head.next.next = head;
-  head.next = null;
-  return newHead;
-}
+```text
+▶ x null
+```
 
-// 7. Розворот ітеративно
-function reverse(head: N | null): N | null {
-  let prev: N | null = null;
-  while (head) {
-    const next: N | null = head.next;
-    head.next = prev;
-    prev = head;
-    head = next;
+## 9. Паліндром за O(1) пам'яті
+
+Знаходимо середину, розвертаємо другу половину, порівнюємо половини, а потім **відновлюємо** список — хороший тон, щоб функція-перевірка не мала побічних ефектів.
+
+```js
+const isPalindrome = (head) => {
+  if (!head) return true;
+  let slow = head;
+  let fast = head;
+  while (fast.next && fast.next.next) {
+    slow = slow.next;
+    fast = fast.next.next;
   }
-  return prev;
-}
+  const secondHead = reverse(slow.next);
+  let ok = true;
+  for (let p = head, q = secondHead; q; p = p.next, q = q.next) if (p.value !== q.value) ok = false;
+  slow.next = reverse(secondHead);
+  return ok;
+};
+const pal = fromArray([..."racecar"]);
+console.log(isPalindrome(pal), isPalindrome(fromArray([1, 2, 2, 1])), isPalindrome(fromArray([1, 2])), toArray(pal).join(""));
 ```
 
----
-
-## 1. Середина списку — slow/fast
-
-**Ідея.** Повільний вказівник робить 1 крок, швидкий — 2. Коли швидкий дійшов до кінця, повільний пройшов **рівно половину**.
-
-```
-[1] → [2] → [3] → [4] → [5]
- s,f
-крок:  s=[2] f=[3]
-крок:  s=[3] f=[5]   → f.next === null, стоп. Середина = [3]
+```text
+▶ true true false racecar
 ```
 
-Для парної довжини (`[1,2,3,4]`) повертається **другий** із двох середніх (`3`); якщо потрібен перший — умова `while (fast.next?.next)`.
+## Кілька способів зрозуміти
 
-- Час O(n), пам'ять O(1), один прохід (без підрахунку довжини).
+**1. Як робота з «вікном» з двох пальців.** Більшість прийомів — це два пальці на списку: один попереду, інший позаду, з фіксованою різницею (k-й з кінця) або різною швидкістю (середина, цикл). Вони замінюють знання довжини й доступ за індексом.
 
-## 2. Чи є цикл — алгоритм Флойда («черепаха й заєць»)
+**2. Як переплітання ниток.** Злиття, розбиття, розворот і перестановки не створюють нових вузлів — вони перев'язують наявні. Тому пам'ять O(1), а головна небезпека — «упустити нитку»: втратити посилання на решту списку до того, як переприв'язати.
 
-**Ідея.** Якщо в списку є цикл, швидкий вказівник «наздожене» повільний усередині цикла (як бігун, що доганяє по колу). Якщо цикла немає — швидкий впреться в `null`.
+**3. Як рух по функціональному графу.** Список з можливим циклом — це послідовність `x, f(x), f(f(x)), ...`. Будь-яка така послідовність на скінченній множині колись зациклюється («ρ-форма»), і алгоритм Флойда знаходить і цикл, і вхід у нього, не зберігаючи відвідані стани.
 
-**Чому вони обов'язково зустрінуться?** Усередині кола швидкий наближається до повільного на 1 крок за ітерацію (2 − 1), тому «перескочити» його не може — відстань зменшується 3, 2, 1, 0.
+**4. Як рекурсивна структура.** Список — це голова плюс список. Звідси рекурсивні розв'язки: розворот (розвернути хвіст і причепити голову в кінець), злиття (менша голова + злиття решти), сортування злиттям. Вони прозорі, але глибина рекурсії дорівнює довжині списку, тому в JavaScript для довгих списків їх переписують ітеративно, окрім сортування злиттям, де глибина лише log n.
 
-### Де цикл починається
+## Типові помилки
 
-Після зустрічі поставимо один вказівник на `head`, а інший лишимо в точці зустрічі й рухатимемо **обидва по 1 кроку** — вони зустрінуться саме на початку циклу. (Доведення: якщо до початку циклу `a` кроків, а в циклі `b` кроків до точки зустрічі, то довжина циклу `c`, і `a = c − b (mod c)`.)
-
-- Час O(n), пам'ять O(1). Альтернатива з `Set` посилань — теж O(n) часу, але O(n) пам'яті.
-
-## 3. Злиття двох відсортованих списків
-
-**Ідея.** Два вказівники на голови; щоразу чіпляємо **менший** вузол до результату і рухаємо відповідний вказівник. Dummy-вузол прибирає окремий випадок «що є головою результату».
-
-```
-a: 1 → 4 → 6          b: 2 → 3 → 7
-dummy → 1 → 2 → 3 → 4 → 6 → 7
-```
-
-- Час O(n + m), пам'ять O(1) (нові вузли не створюються).
-- Це серце **merge sort для списків**: розділити за допомогою slow/fast на дві половини, відсортувати рекурсивно, злити. Сортування списку за O(n log n) і O(log n) стека.
-
-## 4. Видалити n-й елемент з кінця за один прохід
-
-**Ідея.** Вказівник `fast` відходить на `n` кроків від `slow`. Далі обидва йдуть разом; коли `fast` в кінці, `slow` стоїть **перед** вузлом, який треба видалити.
-
-```
-n = 2:   dummy → 1 → 2 → 3 → 4 → 5
-                  slow           fast(після n кроків біля [2])
-  …рухаємо разом…   slow=[3], fast=[5]  → видаляємо slow.next ([4])
-```
-
-Dummy потрібен для випадку, коли видаляється **сама голова** (`n === length`).
-
-## 5. Розворот списку — двома способами
-
-**Ітеративно** (основний спосіб): три вказівники `prev`, `curr`, `next`; на кожному кроці розвертаємо одну стрілку. O(n), O(1) пам'яті.
-
-**Рекурсивно:** розвернути решту списку, потім зробити так, щоб наступний вузол вказував на поточний:
-
-```
-reverseRec([1 → 2 → 3]):
-  reverseRec([2 → 3]) = [3 → 2]       ← розвернули хвіст
-  head.next.next = head               ← [2].next = [1]
-  head.next = null                    ← [1] тепер кінець
-  результат [3 → 2 → 1]
-```
-
-Рекурсивна версія красива, але займає O(n) стека і переповниться на довгих списках (десятки тисяч вузлів).
-
-## 6. Паліндром
-
-**Ідея** (O(1) пам'яті): знайти середину → розвернути **другу** половину → порівняти з першою.
-
-```
-1 → 2 → 3 → 2 → 1
-середина = [3]; розвернута друга половина: 1 → 2 → 3
-порівнюємо 1=1, 2=2, 3=3 (достатньо до кінця розвернутої)
-```
-
-Нюанс: функція **псує** список (друга половина розвернена). У реальному коді після перевірки розвертай назад, або копіюй значення в масив (O(n) пам'яті, але просто).
-
----
-
-## Типові помилки в задачах
-
-1. **Забути `dummy`** і писати купу `if (head === null)`.
-2. **`while (fast.next.next)`** замість `while (fast?.next)` → `TypeError` на списку з 1–2 вузлів.
-3. **Не зберегти `next` до зміни стрілки** при розвороті — втрата решти списку.
-4. **Забути розірвати старі зв'язки** (`node.next = null`) → випадкові цикли або «висячі» хвости.
-5. **Порівнювати значення замість посилань** при виявленні циклу (`slow.value === fast.value`) — значення можуть збігатись і без циклу.
-6. **Не перевірити крайові випадки:** `null`, один вузол, два вузли, `n === length`.
-7. **Рекурсія на довгому списку** → переповнення стека; для великих даних — цикл.
-
-## Шпаргалка прийомів
-
-| Задача | Прийом | Час / пам'ять |
+| Помилка | Що відбувається | Як правильно |
 |---|---|---|
-| середина | slow / fast | O(n) / O(1) |
-| цикл, початок циклу | Флойд | O(n) / O(1) |
-| n-й з кінця | два вказівники з відступом | O(n) / O(1) |
-| злиття відсортованих | dummy + два вказівники | O(n+m) / O(1) |
-| розворот | prev / curr / next | O(n) / O(1) |
-| паліндром | середина + розворот половини | O(n) / O(1) |
-| видалення голови, дублікатів | dummy | O(n) / O(1) |
-| LRU-кеш | Map + двозв'язний список | O(1) операція |
+| змінити `node.next` до збереження `next` | решта списку втрачена | `const next = node.next` першим рядком |
+| не обробити видалення голови | `null` або неправильна голова | сторожовий вузол |
+| `fast.next.next` без перевірки `fast.next` | `TypeError` на списках парної довжини | `while (fast && fast.next)` |
+| порівнювати значення замість вузлів у перетині | хибний «перетин» з однаковими значеннями | порівнювати посилання `p === q` |
+| розрізати навпіл, не обнуливши `slow.next` | нескінченна рекурсія в сортуванні злиттям | `slow.next = null` |
+| друга середина при розрізанні списку з двох вузлів | одна половина порожня, рекурсія не завершується | `fast = head.next` для першої середини |
+| не відновити список після перевірки паліндрома | зовнішній код бачить зіпсований список | розвернути половину назад |
+| `Set` відвіданих там, де можна Флойда | O(n) пам'яті | два вказівники |
+| послідовне злиття k списків | O(N·k) | попарне злиття або купа, O(N log k) |
+| рекурсивний розворот довгого списку | переповнення стека | ітеративний розворот |
+
+## Шпаргалка
+
+```js
+середина: while (fast && fast.next) { slow = slow.next; fast = fast.next.next }
+перша середина: fast = head.next або умова fast.next && fast.next.next
+цикл: зустріч slow === fast → entry = head; крокувати обома по 1 до зустрічі
+n-й з кінця: lead на n + 1 кроків від dummy, потім обидва до кінця; lag.next = lag.next.next
+розворот: while (node) { const next = node.next; node.next = prev; prev = node; node = next }
+відрізок: before; first = before.next; moved = first.next; first.next = moved.next; moved.next = before.next; before.next = moved
+злиття: dummy, tail; менша голова в tail; tail.next = a ?? b
+сортування: розрізати першою серединою, mergeSort(ліво), mergeSort(право), merge
+перетин: p = p ? p.next : b; q = q ? q.next : a; поки p !== q
+```
 
 ## Задачі для закріплення
 
-25 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
+У задачах використовуються `fromArray` і `toArray` з початку нотатки.
 
-### Рівень 1. Основи
+### Рівень 1. Два вказівники
 
-**1.** Назвіть три головні прийоми в задачах на зв'язні списки.
-
-**2.** Чому `slow/fast` знаходить середину списку за один прохід?
-
-**3.** У чому ідея алгоритму Флойда для пошуку циклу?
-
-**4.** Навіщо `dummy` вузол перед `head`?
-
-**5.** Яка складність за часом і пам'яттю в ітеративного розвороту списку?
-
-**6.** Що поверне `middle` для списку з 6 елементів — перший чи другий середній?
+**1.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-;(() => { let s = fromArray([1, 2, 3, 4, 5, 6]), f = s; while (f && f.next) { s = s.next; f = f.next.next; } return s.v; })()
-```
-
-**7.** Скільки кроків зробить `slow` у списку з 9 вузлів, поки `fast` дійде до кінця?
-
-```js
-(() => { let n = 9, fast = 0, slow = 0, steps = 0; while (fast + 1 < n) { fast += 2; slow++; steps++; } return steps; })()
-```
-
-### Рівень 2. Методи й поведінка
-
-**8.** Напишіть `middle(head)`.
-
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function middle(h) { let s = h, f = h; while (f && f.next) { s = s.next; f = f.next.next } return s }
-```
-
-**9.** Напишіть `hasCycle(head)`.
-
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function hasCycle(h) { let s = h, f = h; while (f && f.next) { s = s.next; f = f.next.next; if (s === f) return true } return false }
-```
-
-**10.** Напишіть `cycleLength(head)` — довжина циклу або `0`.
-
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function cycleLength(h) {
-  let s = h, f = h
-  while (f && f.next) {
-    s = s.next; f = f.next.next
-    if (s === f) { let n = 1; for (let c = s.next; c !== s; c = c.next) n++; return n }
+const mid = (head) => {
+  let slow = head;
+  let fast = head;
+  while (fast && fast.next) {
+    slow = slow.next;
+    fast = fast.next.next;
   }
-  return 0
+  return slow?.value;
+};
+console.log(mid(fromArray([1])), mid(fromArray([1, 2])), mid(fromArray([1, 2, 3])), mid(fromArray([1, 2, 3, 4, 5, 6])), mid(null));
+```
+
+**2.** Що виведе код?
+
+```js
+const mid = (head) => {
+  let slow = head;
+  let fast = head.next;
+  while (fast && fast.next) {
+    slow = slow.next;
+    fast = fast.next.next;
+  }
+  return slow.value;
+};
+console.log(mid(fromArray([1])), mid(fromArray([1, 2])), mid(fromArray([1, 2, 3])), mid(fromArray([1, 2, 3, 4, 5, 6])));
+```
+
+**3.** Що виведе код?
+
+```js
+const hasCycle = (head) => {
+  let slow = head;
+  let fast = head;
+  let steps = 0;
+  while (fast && fast.next) {
+    slow = slow.next;
+    fast = fast.next.next;
+    steps++;
+    if (slow === fast) return steps;
+  }
+  return false;
+};
+const a = fromArray([1, 2, 3, 4]);
+console.log(hasCycle(a));
+a.next.next.next.next = a;
+console.log(hasCycle(a));
+const self = { value: 0, next: null };
+self.next = self;
+console.log(hasCycle(self));
+```
+
+**4.** Що виведе код?
+
+```js
+const list = fromArray(["a", "b", "c", "d", "e"]);
+list.next.next.next.next.next = list.next.next;
+let slow = list;
+let fast = list;
+do {
+  slow = slow.next;
+  fast = fast.next.next;
+} while (slow !== fast);
+let entry = list;
+while (entry !== slow) {
+  entry = entry.next;
+  slow = slow.next;
+}
+console.log(entry.value, toArray(list, 8).join(""));
+```
+
+**5.** Що виведе код?
+
+```js
+const kthFromEnd = (head, k) => {
+  let lead = head;
+  for (let i = 0; i < k; i++) lead = lead?.next;
+  let lag = head;
+  while (lead) {
+    lead = lead.next;
+    lag = lag.next;
+  }
+  return lag?.value;
+};
+const l = fromArray([10, 20, 30, 40]);
+console.log(kthFromEnd(l, 1), kthFromEnd(l, 4), kthFromEnd(l, 0), kthFromEnd(l, 2));
+```
+
+**6.** Що виведе код?
+
+```js
+const removeNth = (head, n) => {
+  const dummy = { next: head };
+  let lead = dummy;
+  let lag = dummy;
+  for (let i = 0; i <= n; i++) lead = lead.next;
+  while (lead) {
+    lead = lead.next;
+    lag = lag.next;
+  }
+  lag.next = lag.next.next;
+  return dummy.next;
+};
+console.log(toArray(removeNth(fromArray(["a", "b", "c", "d"]), 1)), toArray(removeNth(fromArray(["a", "b", "c", "d"]), 4)), toArray(removeNth(fromArray(["a", "b"]), 1)));
+```
+
+**7.** Що виведе код?
+
+```js
+const findDuplicate = (nums) => {
+  let slow = nums[0];
+  let fast = nums[0];
+  do {
+    slow = nums[slow];
+    fast = nums[nums[fast]];
+  } while (slow !== fast);
+  slow = nums[0];
+  while (slow !== fast) {
+    slow = nums[slow];
+    fast = nums[fast];
+  }
+  return slow;
+};
+console.log(findDuplicate([1, 3, 4, 2, 2]), findDuplicate([3, 1, 3, 4, 2]), findDuplicate([2, 2, 2, 2]));
+```
+
+**8.** Що виведе код?
+
+```js
+const isHappy = (n) => {
+  const next = (x) => [...String(x)].reduce((s, d) => s + d * d, 0);
+  let slow = n;
+  let fast = next(n);
+  while (fast !== 1 && slow !== fast) {
+    slow = next(slow);
+    fast = next(next(fast));
+  }
+  return fast === 1;
+};
+console.log([1, 7, 19, 2, 4, 100].map(isHappy));
+```
+
+### Рівень 2. Розворот
+
+**9.** Що виведе код?
+
+```js
+const reverse = (head) => {
+  let prev = null;
+  let steps = 0;
+  while (head) {
+    const next = head.next;
+    head.next = prev;
+    prev = head;
+    head = next;
+    steps++;
+  }
+  return [prev, steps];
+};
+const list = fromArray([1, 2, 3]);
+const [r, steps] = reverse(list);
+console.log(toArray(r), steps, toArray(list), list.next);
+```
+
+**10.** Що виведе код?
+
+```js
+const brokenReverse = (head) => {
+  let prev = null;
+  while (head) {
+    head.next = prev;
+    prev = head;
+    head = head.next;
+  }
+  return prev;
+};
+console.log(toArray(brokenReverse(fromArray([1, 2, 3, 4]))));
+```
+
+**11.** Що виведе код?
+
+```js
+const reverseRec = (head) => {
+  if (!head || !head.next) return head;
+  const h = reverseRec(head.next);
+  head.next.next = head;
+  head.next = null;
+  return h;
+};
+console.log(toArray(reverseRec(fromArray(["a", "b", "c"]))));
+try {
+  reverseRec(fromArray(Array.from({ length: 100_000 }, (_, i) => i)));
+} catch (e) {
+  console.log(e.name);
 }
 ```
 
-**11.** Напишіть `mergeSorted(a, b)` із dummy-вузлом.
+**12.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function mergeSorted(a, b) {
-  const d = new Node(0); let t = d
-  while (a && b) { if (a.v <= b.v) { t.next = a; a = a.next } else { t.next = b; b = b.next } t = t.next }
-  t.next = a ?? b
-  return d.next
+const reverseBetween = (head, left, right) => {
+  const dummy = { next: head };
+  let before = dummy;
+  for (let i = 1; i < left; i++) before = before.next;
+  const first = before.next;
+  for (let i = left; i < right; i++) {
+    const moved = first.next;
+    first.next = moved.next;
+    moved.next = before.next;
+    before.next = moved;
+  }
+  return dummy.next;
+};
+console.log(toArray(reverseBetween(fromArray([1, 2, 3, 4, 5]), 1, 5)), toArray(reverseBetween(fromArray([1, 2, 3, 4, 5]), 3, 3)), toArray(reverseBetween(fromArray([1, 2, 3, 4, 5]), 4, 5)));
+```
+
+**13.** Що виведе код?
+
+```js
+const reverseKGroup = (head, k) => {
+  const dummy = { next: head };
+  let before = dummy;
+  for (;;) {
+    let check = before;
+    for (let i = 0; i < k; i++) {
+      check = check.next;
+      if (!check) return dummy.next;
+    }
+    const first = before.next;
+    for (let i = 1; i < k; i++) {
+      const moved = first.next;
+      first.next = moved.next;
+      moved.next = before.next;
+      before.next = moved;
+    }
+    before = first;
+  }
+};
+console.log(toArray(reverseKGroup(fromArray([1, 2, 3, 4, 5]), 2)), toArray(reverseKGroup(fromArray([1, 2, 3, 4, 5]), 5)), toArray(reverseKGroup(fromArray([1, 2, 3]), 4)));
+```
+
+**14.** Що виведе код?
+
+```js
+const printReversed = (head, out = []) => {
+  if (!head) return out;
+  printReversed(head.next, out);
+  out.push(head.value);
+  return out;
+};
+const viaStack = (head) => {
+  const st = [];
+  for (let n = head; n; n = n.next) st.push(n.value);
+  return st.reverse();
+};
+const list = fromArray([1, 2, 3]);
+console.log(printReversed(list), viaStack(list), toArray(list));
+```
+
+**15.** Що виведе код?
+
+```js
+const reverse = (head) => {
+  let prev = null;
+  while (head) [head.next, prev, head] = [prev, head, head.next];
+  return prev;
+};
+console.log(toArray(reverse(fromArray([1, 2, 3, 4]))));
+```
+
+### Рівень 3. Злиття й сортування
+
+**16.** Що виведе код?
+
+```js
+const merge = (a, b) => {
+  const dummy = { next: null };
+  let tail = dummy;
+  while (a && b) {
+    if (a.value <= b.value) {
+      tail.next = a;
+      a = a.next;
+    } else {
+      tail.next = b;
+      b = b.next;
+    }
+    tail = tail.next;
+  }
+  tail.next = a ?? b;
+  return dummy.next;
+};
+const a = fromArray([1, 2, 5]);
+const b = fromArray([3, 4]);
+const m = merge(a, b);
+console.log(toArray(m), m === a, toArray(a), toArray(b));
+```
+
+**17.** Що виведе код?
+
+```js
+const merge = (a, b) => {
+  const dummy = { next: null };
+  let tail = dummy;
+  while (a && b) {
+    if (a.value.k <= b.value.k) {
+      tail.next = a;
+      a = a.next;
+    } else {
+      tail.next = b;
+      b = b.next;
+    }
+    tail = tail.next;
+  }
+  tail.next = a ?? b;
+  return dummy.next;
+};
+const a = fromArray([{ k: 1, s: "a1" }, { k: 2, s: "a2" }]);
+const b = fromArray([{ k: 1, s: "b1" }, { k: 2, s: "b2" }]);
+console.log(toArray(merge(a, b)).map((x) => x.s).join(" "));
+```
+
+**18.** Що виведе код?
+
+```js
+const mergeRec = (a, b) => {
+  if (!a || !b) return a ?? b;
+  if (a.value < b.value) {
+    a.next = mergeRec(a.next, b);
+    return a;
+  }
+  b.next = mergeRec(a, b.next);
+  return b;
+};
+console.log(toArray(mergeRec(fromArray([2, 4, 6]), fromArray([1, 3, 5, 7]))), toArray(mergeRec(null, null)));
+```
+
+**19.** Що виведе код?
+
+```js
+let comparisons = 0;
+const merge = (a, b) => {
+  const dummy = { next: null };
+  let tail = dummy;
+  while (a && b) {
+    comparisons++;
+    if (a.value <= b.value) [tail.next, a] = [a, a.next];
+    else [tail.next, b] = [b, b.next];
+    tail = tail.next;
+  }
+  tail.next = a ?? b;
+  return dummy.next;
+};
+const lists = [[1, 5], [2, 6], [3, 7], [4, 8]].map(fromArray);
+let seq = null;
+for (const l of lists) seq = merge(seq, l);
+const seqCmp = comparisons;
+comparisons = 0;
+const lists2 = [[1, 5], [2, 6], [3, 7], [4, 8]].map(fromArray);
+const tournament = merge(merge(lists2[0], lists2[1]), merge(lists2[2], lists2[3]));
+console.log(toArray(seq), toArray(tournament), seqCmp, comparisons);
+```
+
+**20.** Що виведе код?
+
+```js
+const split = (head) => {
+  let slow = head;
+  let fast = head.next;
+  while (fast && fast.next) {
+    slow = slow.next;
+    fast = fast.next.next;
+  }
+  const right = slow.next;
+  slow.next = null;
+  return [toArray(head), toArray(right)];
+};
+console.log(split(fromArray([1, 2, 3, 4, 5])), split(fromArray([1, 2])), split(fromArray([1])));
+```
+
+**21.** Що виведе код?
+
+```js
+let depth = 0;
+let maxDepth = 0;
+const merge = (a, b) => {
+  const d = { next: null };
+  let t = d;
+  while (a && b) {
+    if (a.value <= b.value) [t.next, a] = [a, a.next];
+    else [t.next, b] = [b, b.next];
+    t = t.next;
+  }
+  t.next = a ?? b;
+  return d.next;
+};
+const sort = (head) => {
+  if (!head || !head.next) return head;
+  maxDepth = Math.max(maxDepth, ++depth);
+  let slow = head;
+  let fast = head.next;
+  while (fast && fast.next) [slow, fast] = [slow.next, fast.next.next];
+  const right = slow.next;
+  slow.next = null;
+  const res = merge(sort(head), sort(right));
+  depth--;
+  return res;
+};
+const big = fromArray(Array.from({ length: 1024 }, (_, i) => (i * 37) % 1024));
+const sorted = toArray(sort(big), 2000);
+console.log(sorted.slice(0, 5), sorted.length, sorted.every((x, i) => x === i), maxDepth);
+```
+
+**22.** Що виведе код?
+
+```js
+const insertionSort = (head) => {
+  const dummy = { next: null };
+  let shifts = 0;
+  while (head) {
+    const next = head.next;
+    let prev = dummy;
+    while (prev.next && prev.next.value < head.value) {
+      prev = prev.next;
+      shifts++;
+    }
+    head.next = prev.next;
+    prev.next = head;
+    head = next;
+  }
+  return [toArray(dummy.next), shifts];
+};
+console.log(insertionSort(fromArray([3, 1, 2])), insertionSort(fromArray([1, 2, 3, 4])), insertionSort(fromArray([4, 3, 2, 1])));
+```
+
+### Рівень 4. Інші класичні задачі
+
+**23.** Що виведе код?
+
+```js
+const intersection = (a, b) => {
+  let p = a;
+  let q = b;
+  let steps = 0;
+  while (p !== q) {
+    p = p ? p.next : b;
+    q = q ? q.next : a;
+    steps++;
+  }
+  return [p?.value ?? null, steps];
+};
+const tail = fromArray([7, 8]);
+const a = { value: 1, next: { value: 2, next: { value: 3, next: tail } } };
+const b = { value: 9, next: tail };
+console.log(intersection(a, b), intersection(fromArray([1]), fromArray([1])), intersection(a, a));
+```
+
+**24.** Що виведе код?
+
+```js
+const isPal = (head) => {
+  const values = toArray(head);
+  return values.join() === values.toReversed().join();
+};
+console.log(isPal(fromArray([1, 2, 1])), isPal(fromArray([1, 22, 1])), isPal(fromArray([12, 1])), isPal(null));
+```
+
+**25.** Що виведе код?
+
+```js
+const reorder = (head) => {
+  let slow = head;
+  let fast = head;
+  while (fast.next && fast.next.next) {
+    slow = slow.next;
+    fast = fast.next.next;
+  }
+  let second = slow.next;
+  slow.next = null;
+  let prev = null;
+  while (second) [second.next, prev, second] = [prev, second, second.next];
+  for (let a = head, b = prev; b; ) {
+    const an = a.next;
+    const bn = b.next;
+    a.next = b;
+    b.next = an;
+    a = an;
+    b = bn;
+  }
+  return toArray(head);
+};
+console.log(reorder(fromArray([1, 2, 3, 4])), reorder(fromArray([1, 2, 3, 4, 5])), reorder(fromArray([1])));
+```
+
+**26.** Що виведе код?
+
+```js
+const dedupe = (head) => {
+  const dummy = { next: head };
+  let prev = dummy;
+  while (prev.next) {
+    let n = prev.next;
+    if (n.next && n.next.value === n.value) {
+      while (n.next && n.next.value === n.value) n = n.next;
+      prev.next = n.next;
+    } else prev = prev.next;
+  }
+  return dummy.next;
+};
+console.log(toArray(dedupe(fromArray([1, 2, 3, 3, 4, 4, 5]))), toArray(dedupe(fromArray([1, 1, 1, 2, 3]))), toArray(dedupe(fromArray([7, 7]))));
+```
+
+**27.** Що виведе код?
+
+```js
+const twinSum = (head) => {
+  const vals = toArray(head);
+  let best = -Infinity;
+  for (let i = 0; i < vals.length / 2; i++) best = Math.max(best, vals[i] + vals[vals.length - 1 - i]);
+  return best;
+};
+console.log(twinSum(fromArray([5, 4, 2, 1])), twinSum(fromArray([4, 2, 2, 3])), twinSum(fromArray([1, 100000])));
+```
+
+**28.** Що виведе код?
+
+```js
+const binaryToNumber = (head) => {
+  let n = 0;
+  for (let node = head; node; node = node.next) n = n * 2 + node.value;
+  return n;
+};
+console.log(binaryToNumber(fromArray([1, 0, 1])), binaryToNumber(fromArray([0])), binaryToNumber(fromArray([1, 1, 1, 1, 1, 1, 1, 1])));
+```
+
+**29.** Що виведе код?
+
+```js
+const swapKth = (head, k) => {
+  let first = head;
+  for (let i = 1; i < k; i++) first = first.next;
+  let lead = first;
+  let second = head;
+  while (lead.next) {
+    lead = lead.next;
+    second = second.next;
+  }
+  [first.value, second.value] = [second.value, first.value];
+  return toArray(head);
+};
+console.log(swapKth(fromArray([1, 2, 3, 4, 5]), 2), swapKth(fromArray([1, 2, 3]), 2), swapKth(fromArray([1, 2]), 1));
+```
+
+**30.** Що виведе код?
+
+```js
+const cycleLength = (head) => {
+  let slow = head;
+  let fast = head;
+  while (fast && fast.next) {
+    slow = slow.next;
+    fast = fast.next.next;
+    if (slow === fast) {
+      let len = 1;
+      for (let n = slow.next; n !== slow; n = n.next) len++;
+      return len;
+    }
+  }
+  return 0;
+};
+const l = fromArray([1, 2, 3, 4, 5, 6]);
+l.next.next.next.next.next.next = l.next;
+console.log(cycleLength(l), cycleLength(fromArray([1, 2])));
+```
+
+**31.** Що виведе код?
+
+```js
+const seen = new Set();
+const l = fromArray(["a", "b", "c"]);
+l.next.next.next = l.next;
+let n = l;
+while (n && !seen.has(n)) {
+  seen.add(n);
+  n = n.next;
 }
+console.log(n?.value, seen.size);
 ```
 
-**12.** Напишіть `removeNthFromEnd(head, n)`.
+**32.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function removeNthFromEnd(h, n) {
-  const d = new Node(0, h); let f = d, s = d
-  for (let i = 0; i < n; i++) f = f.next
-  while (f.next) { f = f.next; s = s.next }
-  s.next = s.next.next
-  return d.next
-}
+const reverseAlternateK = (head, k) => {
+  const vals = toArray(head);
+  const out = [];
+  for (let i = 0; i < vals.length; i += k) {
+    const chunk = vals.slice(i, i + k);
+    out.push(...((i / k) % 2 === 0 ? chunk.reverse() : chunk));
+  }
+  return out;
+};
+console.log(reverseAlternateK(fromArray([1, 2, 3, 4, 5, 6, 7, 8]), 2), reverseAlternateK(fromArray([1, 2, 3, 4, 5]), 3));
 ```
 
-**13.** Напишіть ітеративний `reverse(head)`.
+**33.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function reverse(h) { let p = null; while (h) { const n = h.next; h.next = p; p = h; h = n } return p }
+const mergeAlternate = (a, b) => {
+  const head = a;
+  while (a && b) {
+    const an = a.next;
+    const bn = b.next;
+    a.next = b;
+    b.next = an ?? bn;
+    a = an;
+    b = bn;
+  }
+  return toArray(head);
+};
+console.log(mergeAlternate(fromArray([1, 3, 5]), fromArray([2, 4])), mergeAlternate(fromArray([1]), fromArray([2, 3, 4])));
 ```
 
-**14.** Напишіть рекурсивний `reverseRec(head)`.
+**34.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function reverseRec(h) {
-  if (!h || !h.next) return h
-  const r = reverseRec(h.next)
-  h.next.next = h
-  h.next = null
-  return r
-}
+const sortedToBalanced = (head) => {
+  if (!head) return null;
+  if (!head.next) return { v: head.value };
+  let prev = null;
+  let slow = head;
+  let fast = head;
+  while (fast && fast.next) {
+    prev = slow;
+    slow = slow.next;
+    fast = fast.next.next;
+  }
+  prev.next = null;
+  return { v: slow.value, l: sortedToBalanced(head), r: sortedToBalanced(slow.next) };
+};
+console.log(JSON.stringify(sortedToBalanced(fromArray([1, 2, 3, 4, 5]))));
 ```
 
-### Рівень 3. Нюанси та пастки
-
-**15.** Напишіть `isPalindrome(head)` за `O(1)` пам'яті (розворот другої половини).
+**35.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function isPalindrome(h) {
-  let s = h, f = h
-  while (f && f.next) { s = s.next; f = f.next.next }
-  let p = null
-  while (s) { const n = s.next; s.next = p; p = s; s = n }
-  for (let a = h, b = p; b; a = a.next, b = b.next) if (a.v !== b.v) return false
-  return true
-}
+const nextGreater = (head) => {
+  const vals = toArray(head);
+  const res = Array(vals.length).fill(0);
+  const st = [];
+  vals.forEach((v, i) => {
+    while (st.length && vals[st.at(-1)] < v) res[st.pop()] = v;
+    st.push(i);
+  });
+  return res;
+};
+console.log(nextGreater(fromArray([2, 7, 4, 3, 5])), nextGreater(fromArray([5, 4, 3])));
 ```
 
-**16.** Напишіть `getIntersection(a, b)` — спільний вузол двох списків.
+**36.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function getIntersection(a, b) { let p = a, q = b; while (p !== q) { p = p ? p.next : b; q = q ? q.next : a } return p }
+const deleteMiddle = (head) => {
+  if (!head.next) return null;
+  let slow = head;
+  let fast = head.next.next;
+  while (fast && fast.next) {
+    slow = slow.next;
+    fast = fast.next.next;
+  }
+  slow.next = slow.next.next;
+  return head;
+};
+console.log(toArray(deleteMiddle(fromArray([1, 3, 4, 7, 1, 2, 6]))), toArray(deleteMiddle(fromArray([1, 2, 3, 4]))), toArray(deleteMiddle(fromArray([2, 1]))), deleteMiddle(fromArray([1])));
 ```
 
-**17.** Напишіть `deleteNode(node)` — видалити вузол, маючи лише його (не хвіст).
+### Рівень 5. Питання
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function deleteNode(n) { n.v = n.next.v; n.next = n.next.next }
-```
+**37.** Як алгоритм Флойда знаходить цикл і вхід у нього і чому це працює?
 
-**18.** Напишіть `splitInHalf(head)` — два списки: перша й друга половини.
+**38.** Чому в задачах на списки так часто використовують сторожовий вузол?
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function splitInHalf(h) {
-  let s = h, f = h, prev = null
-  while (f && f.next) { prev = s; s = s.next; f = f.next.next }
-  if (prev) prev.next = null
-  return [h, s]
-}
-```
+**39.** Як за один прохід видалити n-й вузол з кінця і чому тут потрібен сторож?
 
-**19.** Напишіть `reorderList(head)` — `L0→Ln→L1→Ln-1→…`.
+**40.** Чому сортування злиттям — найкращий вибір для зв'язних списків?
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function reorderList(h) {
-  const a = toArray(h), out = []
-  for (let i = 0, j = a.length - 1; i <= j; i++, j--) { out.push(a[i]); if (i !== j) out.push(a[j]) }
-  return fromArray(out)
-}
-```
+**41.** Як знайти перетин двох списків за O(1) пам'яті?
 
-**20.** Напишіть `removeElements(head, val)` — видалити всі вузли зі значенням `val` через dummy.
+**42.** Як перевірити, що список — паліндром, за O(n) часу й O(1) пам'яті, і чому варто відновити список?
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function removeElements(h, val) {
-  const d = new Node(0, h); let c = d
-  while (c.next) c.next.v === val ? (c.next = c.next.next) : (c = c.next)
-  return d.next
-}
-```
+### Рівень 6. Практика
 
-**21.** Напишіть `countNodesInCycle`-перевірку: скільки кроків до зустрічі `slow` і `fast` у циклі з 3 вузлів після входу?
+**43.** Напишіть `detectCycle(head)`, що повертає `{ start, length, tail }` (значення входу в цикл, довжина циклу, значення останнього вузла перед поверненням) або `null`, і `breakCycle(head)`, що розриває цикл (робить список лінійним) за O(1) пам'яті.
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function meetSteps(h) { let s = h, f = h, n = 0; while (f && f.next) { s = s.next; f = f.next.next; n++; if (s === f) return n } return -1 }
-```
+**44.** Напишіть ітеративне сортування злиттям «знизу вгору» для списку (зливати групи розміром 1, 2, 4, ... без рекурсії) з O(1) додаткової пам'яті. Перевірте стабільність і порівняйте з `Array.prototype.toSorted` на випадкових даних.
 
-### Рівень 4. Практика й реалізація
+**45.** Напишіть `mergeKLists(lists)` з мінімальною купою на масиві (власна реалізація `push`/`pop`), що зберігає голови списків. Порівняйте результат і кількість порівнянь з турнірним злиттям на 8 списках по 100 елементів.
 
-**22.** Напишіть `pairSum(head)` — максимальна сума пар «перший + останній» для списку парної довжини.
+**46.** Напишіть `isPalindromeInPlace(head)` з O(1) пам'яті, що відновлює список після перевірки, і доведіть тестом, що після виклику кожен вузол лишився на місці (ті самі об'єкти в тому самому порядку).
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function pairSum(h) {
-  const a = toArray(h); let best = 0
-  for (let i = 0; i < a.length / 2; i++) best = Math.max(best, a[i] + a[a.length - 1 - i])
-  return best
-}
-```
+**47.** Напишіть `rotateAndSplit(head, k, parts)`: спочатку поверніть список праворуч на `k` позицій (`k` може бути більшим за довжину), а потім розріжте на `parts` послідовних частин якомога рівнішого розміру (перші частини на 1 довші), повернувши масив голів (порожні частини — `null`). Без копіювання вузлів.
 
-**23.** Напишіть `toBinary(head)` — список бітів (старший першим) у число.
+**48.** Напишіть `addTwoNumbersForward(a, b)` — додавання чисел, цифри яких зберігаються від старшої до молодшої (`7 -> 2 -> 4 -> 3` — це 7243), без розвороту вхідних списків і без перетворення в число (через стеки). Перевірте на великих числах проти `BigInt`.
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-const toBinary = h => toArray(h).reduce((n, b) => (n << 1) | b, 0)
-```
+**49.** Напишіть `removeZeroSumSublists(head)`: повторно видаляйте з списку послідовні відрізки вузлів із сумою 0, доки такі є, за O(n) за допомогою префіксних сум і `Map` префікс → останній вузол з цим префіксом.
 
-**24.** Напишіть `mergeNodesBetweenZeros(head)` — суми між нулями.
-
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function mergeNodes(h) {
-  const out = []; let s = 0
-  for (let c = h.next; c; c = c.next) c.v === 0 ? (out.push(s), (s = 0)) : (s += c.v)
-  return fromArray(out)
-}
-```
-
-**25.** Напишіть `sumList(head)` рекурсивно.
-
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-const sumList = h => (h ? h.v + sumList(h.next) : 0)
-```
+**50.** Порівняйте сортування списку з 200 000 вузлів двома способами: власне сортування злиттям на місці проти «скопіювати в масив, `sort`, переписати значення у вузли». Виведіть, чи результати однакові і чи кількість вузлів збереглася.
 
 ### Відповіді
 
-1. Швидкий і повільний вказівники (slow/fast), фіктивний головний вузол (dummy head) і розворот частини списку.
-2. Швидкий рухається на 2 кроки, повільний — на 1; коли швидкий дійде до кінця, повільний буде посередині.
-3. Якщо цикл є, швидкий вказівник наздожене повільний усередині циклу; якщо `fast` дійшов до `null` — циклу немає.
-4. Щоб не розглядати окремо видалення чи вставку на початку: `dummy.next` завжди вказує на актуальну голову.
-5. `O(n)` за часом і `O(1)` додаткової пам'яті.
-6. `4`
-7. `4`
-8. Виклик `[middle(fromArray([1, 2, 3, 4, 5])).v, middle(fromArray([1])).v]` → `[3, 1]`
-9. Виклик `(() => { const a = fromArray([1, 2, 3]); a.next.next.next = a; return [hasCycle(a), hasCycle(null)]; })()` → `[true, false]`
-10. Виклик `(() => { const a = fromArray([1, 2, 3, 4]); a.next.next.next.next = a.next; return [cycleLength(a), cycleLength(fromArray([1, 2]))]; })()` → `[3, 0]`
-11. Виклик `toArray(mergeSorted(fromArray([1, 2, 4]), fromArray([1, 3, 4])))` → `[1, 1, 2, 3, 4, 4]`
-12. Виклик `toArray(removeNthFromEnd(fromArray([1, 2, 3, 4, 5]), 2))` → `[1, 2, 3, 5]`
-13. Виклик `toArray(reverse(fromArray([1, 2, 3])))` → `[3, 2, 1]`
-14. Виклик `toArray(reverseRec(fromArray([1, 2, 3, 4])))` → `[4, 3, 2, 1]`
-15. Виклик `[isPalindrome(fromArray([1, 2, 3, 2, 1])), isPalindrome(fromArray([1, 2, 3, 1]))]` → `[true, false]`
-16. Виклик `(() => { const t = fromArray([8, 9]); const a = new Node(1, t); const b = new Node(2, new Node(3, t)); return getIntersection(a, b) === t; })()` → `true`
-17. Виклик `(() => { const h = fromArray([1, 2, 3, 4]); deleteNode(h.next); return toArray(h); })()` → `[1, 3, 4]`
-18. Виклик `(() => { const [a, b] = splitInHalf(fromArray([1, 2, 3, 4, 5])); return [toArray(a), toArray(b)]; })()` → `[[1, 2], [3, 4, 5]]`
-19. Виклик `[toArray(reorderList(fromArray([1, 2, 3, 4]))), toArray(reorderList(fromArray([1, 2, 3, 4, 5])))]` → `[[1, 4, 2, 3], [1, 5, 2, 4, 3]]`
-20. Виклик `toArray(removeElements(fromArray([1, 2, 6, 3, 4, 5, 6]), 6))` → `[1, 2, 3, 4, 5]`
-21. Виклик `(() => { const a = fromArray([1, 2, 3]); a.next.next.next = a; return meetSteps(a); })()` → `3`
-22. Виклик `[pairSum(fromArray([5, 4, 2, 1])), pairSum(fromArray([4, 2, 2, 3]))]` → `[6, 7]`
-23. Виклик `[toBinary(fromArray([1, 0, 1])), toBinary(fromArray([0]))]` → `[5, 0]`
-24. Виклик `toArray(mergeNodes(fromArray([0, 3, 1, 0, 4, 5, 2, 0])))` → `[4, 11]`
-25. Виклик `sumList(fromArray([1, 2, 3, 4]))` → `10`
+1. `▶ 1 2 2 4 undefined`
+
+2. `▶ 1 1 2 3`
+
+3. Результат:
+
+   ```text
+   ▶ false
+   ▶ 4
+   ▶ 1
+   ```
+
+4. `▶ c abcdecde`
+
+5. `▶ 40 10 undefined 30`
+
+6. `▶ [ 'a', 'b', 'c' ] [ 'b', 'c', 'd' ] [ 'a' ]`
+
+7. `▶ 2 3 2`
+
+8. `▶ [ true, true, true, false, false, true ]`
+
+9. `▶ [ 3, 2, 1 ] 3 [ 1 ] null`
+
+10. `▶ [ 1 ]`
+
+11. Результат:
+
+   ```text
+   ▶ [ 'c', 'b', 'a' ]
+   ▶ RangeError
+   ```
+
+12. `▶ [ 5, 4, 3, 2, 1 ] [ 1, 2, 3, 4, 5 ] [ 1, 2, 3, 5, 4 ]`
+
+13. `▶ [ 2, 1, 4, 3, 5 ] [ 5, 4, 3, 2, 1 ] [ 1, 2, 3 ]`
+
+14. `▶ [ 3, 2, 1 ] [ 3, 2, 1 ] [ 1, 2, 3 ]`
+
+15. `▶ [ 4, 3, 2, 1 ]`
+
+16. `▶ [ 1, 2, 3, 4, 5 ] true [ 1, 2, 3, 4, 5 ] [ 3, 4, 5 ]`
+
+17. `▶ a1 b1 a2 b2`
+
+18. Результат:
+
+   ```text
+   ▶ [
+   ▶   1, 2, 3, 4,
+   ▶   5, 6, 7
+   ▶ ] []
+   ```
+
+19. Результат:
+
+   ```text
+   ▶ [
+   ▶   1, 2, 3, 4,
+   ▶   5, 6, 7, 8
+   ▶ ] [
+   ▶   1, 2, 3, 4,
+   ▶   5, 6, 7, 8
+   ▶ ] 15 12
+   ```
+
+20. `▶ [ [ 1, 2, 3 ], [ 4, 5 ] ] [ [ 1 ], [ 2 ] ] [ [ 1 ], [] ]`
+
+21. `▶ [ 0, 1, 2, 3, 4 ] 1024 true 10`
+
+22. `▶ [ [ 1, 2, 3 ], 1 ] [ [ 1, 2, 3, 4 ], 6 ] [ [ 1, 2, 3, 4 ], 0 ]`
+
+23. `▶ [ 7, 7 ] [ null, 1 ] [ 1, 0 ]`
+
+24. `▶ true true false true`
+
+25. `▶ [ 1, 4, 2, 3 ] [ 1, 5, 2, 4, 3 ] [ 1 ]`
+
+26. `▶ [ 1, 2, 5 ] [ 2, 3 ] []`
+
+27. `▶ 6 7 100001`
+
+28. `▶ 5 0 255`
+
+29. `▶ [ 1, 4, 3, 2, 5 ] [ 1, 2, 3 ] [ 2, 1 ]`
+
+30. `▶ 5 0`
+
+31. `▶ b 3`
+
+32. Результат:
+
+   ```text
+   ▶ [
+   ▶   2, 1, 3, 4,
+   ▶   6, 5, 7, 8
+   ▶ ] [ 3, 2, 1, 4, 5 ]
+   ```
+
+33. `▶ [ 1, 2, 3, 4, 5 ] [ 1, 2, 3, 4 ]`
+
+34. `▶ {"v":3,"l":{"v":2,"l":{"v":1},"r":null},"r":{"v":5,"l":{"v":4},"r":null}}`
+
+35. `▶ [ 7, 0, 5, 5, 0 ] [ 0, 0, 0 ]`
+
+36. `▶ [ 1, 3, 4, 1, 2, 6 ] [ 1, 2, 4 ] [ 2 ] null`
+
+37. Повільний вказівник робить один крок, швидкий — два. Якщо циклу немає, швидкий дійде до `null`. Якщо цикл є, обидва потраплять у нього, і там відстань від швидкого до повільного (у напрямку руху) щокроку зменшується на одиницю, тож вони гарантовано зустрінуться менш ніж за довжину циклу кроків після входу повільного. Для входу: нехай від голови до входу `a` кроків, точка зустрічі на `b` кроків далі від входу, довжина циклу `c`. Повільний пройшов `a + b`, швидкий — удвічі більше, `2(a + b)`, і різниця `a + b` — ціла кількість обертів, тобто кратна `c`. Значить, від точки зустрічі ще `a` кроків приведуть до входу (бо `b + a` кратне `c`). Тому ставимо один вказівник на голову, другий лишаємо в точці зустрічі й рухаємо обидва по кроку — вони зустрінуться саме на вході. Довжину циклу отримуємо, обійшовши цикл від входу. Час O(n), пам'ять O(1).
+
+38. Багато операцій можуть змінити голову: видалення першого елемента, вставка перед ним, злиття, розбиття, розворот відрізка, що починається з першого вузла. Без сторожа кожна така операція потребує окремої гілки «а якщо це голова» і окремої змінної для нової голови, а саме на цих гілках найчастіше трапляються помилки. Сторож `dummy` з `dummy.next = head` дає кожному реальному вузлу попередника, тому код однаковий для всіх позицій, а відповідь — завжди `dummy.next`. В алгоритмах, що будують новий список, сторож дає місце, до якого чіпляється перший вузол результату, тож цикл `tail.next = node; tail = tail.next` не потребує перевірки, чи результат ще порожній. Ціна — один об'єкт.
+
+39. Довжина невідома, тож замість двох проходів (порахувати довжину, потім дійти до позиції) використовують два вказівники з відставанням: обидва стартують зі сторожа, ведучий спочатку робить `n + 1` кроків, а потім обидва рухаються разом, поки ведучий не стане `null`. У цей момент відстаючий стоїть рівно перед вузлом, який треба видалити (між ними весь час `n + 1` вузол), тож `lag.next = lag.next.next`. Сторож потрібен, бо видаляти можна і голову (коли `n` дорівнює довжині): тоді відстаючий лишається на сторожі, і видалення голови виконується тим самим присвоєнням. Відповідь — `dummy.next`. Без сторожа довелося б окремо обробляти цей випадок.
+
+40. Сортування злиттям потребує лише послідовного доступу: розрізати список навпіл (повільним і швидким вказівниками), рекурсивно відсортувати половини і злити їх, на кожному кроці порівнюючи лише голови. Злиття списків виконується на місці переставлянням посилань, без допоміжного масиву, тому додаткова пам'ять — лише стек рекурсії глибини O(log n), а ітеративний варіант знизу вгору обходиться O(1). Складність гарантовано O(n log n) у найгіршому випадку, і сортування стабільне. Швидке сортування на списках незручне (вибір опорного елемента і розбиття гірше працюють без довільного доступу, а найгірший випадок — O(n²)), пірамідальне вимагає довільного доступу, а сортування вставками — O(n²). Альтернатива — скопіювати значення в масив, відсортувати вбудованим `sort` і перебудувати список: часто швидше на практиці, але потребує O(n) пам'яті.
+
+41. Перетин — це перший спільний вузол (за посиланням, не за значенням), після якого списки мають спільний хвіст. Нехай перший список має `a` власних вузлів, другий — `b`, спільний хвіст — `c`. Запускаємо два вказівники по своїх списках, а дійшовши до кінця, кожен перемикається на голову іншого списку. Тоді обидва пройдуть однакову відстань `a + c + b` до точки перетину і опиняться в ній одночасно; якщо перетину немає (`c = 0`), обидва одночасно стануть `null` після `a + b` кроків. Альтернативи: порахувати довжини й вирівняти старт (теж O(1) пам'яті, але два проходи), або `Set` вузлів першого списку (O(a) пам'яті).
+
+42. Знаходимо першу середину повільним і швидким вказівниками, розвертаємо другу половину на місці, а потім ідемо двома вказівниками — від голови і від голови розвернутої половини — порівнюючи значення; при непарній довжині середній елемент лишається в лівій половині й ні з чим не порівнюється. Часу O(n), пам'яті O(1), бо нових вузлів не створюємо. Але перевірка змінила структуру: зовнішній код, що тримає посилання на список, побачить його обрізаним. Тому після порівняння другу половину розвертають назад і причіплюють до середини — функція перевірки не повинна мати побічних ефектів. Простіша альтернатива — скопіювати значення в масив і порівняти з кінців: O(n) пам'яті, зате без мутацій.
+
+43. Один з розв'язків:
+
+   ```js
+   function detectCycle(head) {
+     let slow = head;
+     let fast = head;
+     while (fast && fast.next) {
+       slow = slow.next;
+       fast = fast.next.next;
+       if (slow === fast) {
+         let entry = head;
+         while (entry !== slow) {
+           entry = entry.next;
+           slow = slow.next;
+         }
+         let length = 1;
+         let last = entry;
+         while (last.next !== entry) {
+           last = last.next;
+           length++;
+         }
+         return { entry, last, length };
+       }
+     }
+     return null;
+   }
+
+   function breakCycle(head) {
+     const info = detectCycle(head);
+     if (info) info.last.next = null;
+     return head;
+   }
+
+   const describe = (head) => {
+     const info = detectCycle(head);
+     return info && { start: info.entry.value, length: info.length, tail: info.last.value };
+   };
+
+   const make = (values, cycleTo) => {
+     const head = fromArray(values);
+     if (cycleTo >= 0) {
+       let last = head;
+       let target = null;
+       for (let i = 0, n = head; n; n = n.next, i++) {
+         if (i === cycleTo) target = n;
+         last = n;
+       }
+       last.next = target;
+     }
+     return head;
+   };
+
+   const cases = [make([1, 2, 3, 4, 5], 2), make([1, 2], 0), make([1], 0), make([1, 2, 3], -1)];
+   console.log(cases.map(describe), cases.map((c) => toArray(breakCycle(c), 10)));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   { start: 3, length: 3, tail: 5 },
+   ▶   { start: 1, length: 2, tail: 2 },
+   ▶   { start: 1, length: 1, tail: 1 },
+   ▶   null
+   ▶ ] [ [ 1, 2, 3, 4, 5 ], [ 1, 2 ], [ 1 ], [ 1, 2, 3 ] ]
+   ```
+
+44. Один з розв'язків:
+
+   ```js
+   function mergeSortBottomUp(head) {
+     let length = 0;
+     for (let n = head; n; n = n.next) length++;
+     const dummy = { next: head };
+
+     const cut = (node, size) => {
+       for (let i = 1; node && i < size; i++) node = node.next;
+       if (!node) return null;
+       const rest = node.next;
+       node.next = null;
+       return rest;
+     };
+
+     const mergeInto = (tail, a, b) => {
+       while (a && b) {
+         if (a.value.key <= b.value.key) {
+           tail.next = a;
+           a = a.next;
+         } else {
+           tail.next = b;
+           b = b.next;
+         }
+         tail = tail.next;
+       }
+       tail.next = a ?? b;
+       while (tail.next) tail = tail.next;
+       return tail;
+     };
+
+     for (let size = 1; size < length; size *= 2) {
+       let tail = dummy;
+       let cur = dummy.next;
+       while (cur) {
+         const left = cur;
+         const right = cut(left, size);
+         cur = cut(right, size);
+         tail = mergeInto(tail, left, right);
+       }
+     }
+     return dummy.next;
+   }
+
+   let seed = 3;
+   const rand = (m) => (seed = (seed * 16807) % 2147483647) % m;
+   const items = Array.from({ length: 1000 }, (_, id) => ({ key: rand(50), id }));
+   const sortedList = toArray(mergeSortBottomUp(fromArray(items)), 2000);
+   const expected = items.toSorted((a, b) => a.key - b.key);
+   const same = sortedList.every((x, i) => x === expected[i]);
+   console.log(same, sortedList.length, toArray(mergeSortBottomUp(fromArray([{ key: 2, id: "x" }, { key: 1, id: "y" }]))).map((x) => x.id), mergeSortBottomUp(null));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true 1000 [ 'y', 'x' ] null
+   ```
+
+45. Один з розв'язків:
+
+   ```js
+   class MinHeap {
+     #a = [];
+     comparisons = 0;
+     constructor(less) {
+       this.less = (x, y) => (this.comparisons++, less(x, y));
+     }
+     get size() {
+       return this.#a.length;
+     }
+     push(x) {
+       const a = this.#a;
+       a.push(x);
+       for (let i = a.length - 1; i > 0; ) {
+         const p = (i - 1) >> 1;
+         if (!this.less(a[i], a[p])) break;
+         [a[i], a[p]] = [a[p], a[i]];
+         i = p;
+       }
+     }
+     pop() {
+       const a = this.#a;
+       const top = a[0];
+       const last = a.pop();
+       if (a.length) {
+         a[0] = last;
+         for (let i = 0; ; ) {
+           const l = 2 * i + 1;
+           const r = l + 1;
+           let m = i;
+           if (l < a.length && this.less(a[l], a[m])) m = l;
+           if (r < a.length && this.less(a[r], a[m])) m = r;
+           if (m === i) break;
+           [a[i], a[m]] = [a[m], a[i]];
+           i = m;
+         }
+       }
+       return top;
+     }
+   }
+
+   function mergeKLists(lists) {
+     const heap = new MinHeap((x, y) => x.value < y.value);
+     for (const l of lists) if (l) heap.push(l);
+     const dummy = { next: null };
+     let tail = dummy;
+     while (heap.size) {
+       const node = heap.pop();
+       tail = tail.next = node;
+       if (node.next) heap.push(node.next);
+     }
+     tail.next = null;
+     return [dummy.next, heap.comparisons];
+   }
+
+   let tournamentCmp = 0;
+   const merge = (a, b) => {
+     const d = { next: null };
+     let t = d;
+     while (a && b) {
+       tournamentCmp++;
+       if (a.value <= b.value) [t.next, a] = [a, a.next];
+       else [t.next, b] = [b, b.next];
+       t = t.next;
+     }
+     t.next = a ?? b;
+     return d.next;
+   };
+   const tournament = (lists) => {
+     while (lists.length > 1) {
+       const next = [];
+       for (let i = 0; i < lists.length; i += 2) next.push(merge(lists[i], lists[i + 1] ?? null));
+       lists = next;
+     }
+     return lists[0] ?? null;
+   };
+
+   let seed = 11;
+   const rand = () => (seed = (seed * 16807) % 2147483647) % 10000;
+   const raw = Array.from({ length: 8 }, () => Array.from({ length: 100 }, rand).sort((a, b) => a - b));
+   const [viaHeap, heapCmp] = mergeKLists(raw.map(fromArray));
+   const viaTournament = tournament(raw.map(fromArray));
+   const expected = raw.flat().sort((a, b) => a - b);
+   console.log(JSON.stringify(toArray(viaHeap)) === JSON.stringify(expected), JSON.stringify(toArray(viaTournament)) === JSON.stringify(expected), heapCmp > 0, tournamentCmp <= 800 * 3, mergeKLists([null, null])[0]);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true true true true null
+   ```
+
+46. Один з розв'язків:
+
+   ```js
+   const reverse = (head) => {
+     let prev = null;
+     while (head) {
+       const next = head.next;
+       head.next = prev;
+       prev = head;
+       head = next;
+     }
+     return prev;
+   };
+
+   function isPalindromeInPlace(head) {
+     if (!head || !head.next) return true;
+     let slow = head;
+     let fast = head;
+     while (fast.next && fast.next.next) {
+       slow = slow.next;
+       fast = fast.next.next;
+     }
+     const second = reverse(slow.next);
+     let result = true;
+     for (let p = head, q = second; q; p = p.next, q = q.next) {
+       if (p.value !== q.value) {
+         result = false;
+         break;
+       }
+     }
+     slow.next = reverse(second);
+     return result;
+   }
+
+   const nodesOf = (head) => {
+     const out = [];
+     for (let n = head; n; n = n.next) out.push(n);
+     return out;
+   };
+
+   const results = ["", "a", "ab", "aa", "aba", "abba", "abca", "racecar", "racecat"].map((s) => {
+     const head = fromArray([...s]);
+     const before = nodesOf(head);
+     const res = isPalindromeInPlace(head);
+     const after = nodesOf(head);
+     const intact = before.length === after.length && before.every((n, i) => n === after[i]);
+     return `${s || "∅"}:${res}${intact ? "" : "!"}`;
+   });
+   console.log(results.join(" "));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ ∅:true a:true ab:false aa:true aba:true abba:true abca:false racecar:true racecat:false
+   ```
+
+47. Один з розв'язків:
+
+   ```js
+   function rotateRight(head, k) {
+     if (!head) return head;
+     let len = 1;
+     let tail = head;
+     while (tail.next) {
+       tail = tail.next;
+       len++;
+     }
+     k %= len;
+     if (k === 0) return head;
+     tail.next = head;
+     let newTail = head;
+     for (let i = 1; i < len - k; i++) newTail = newTail.next;
+     const newHead = newTail.next;
+     newTail.next = null;
+     return newHead;
+   }
+
+   function splitParts(head, parts) {
+     let len = 0;
+     for (let n = head; n; n = n.next) len++;
+     const base = Math.floor(len / parts);
+     let extra = len % parts;
+     const out = [];
+     let cur = head;
+     for (let p = 0; p < parts; p++) {
+       const size = base + (extra-- > 0 ? 1 : 0);
+       out.push(size ? cur : null);
+       for (let i = 1; i < size; i++) cur = cur.next;
+       if (size) {
+         const next = cur.next;
+         cur.next = null;
+         cur = next;
+       }
+     }
+     return out;
+   }
+
+   const rotateAndSplit = (head, k, parts) => splitParts(rotateRight(head, k), parts);
+
+   console.log(
+     rotateAndSplit(fromArray([1, 2, 3, 4, 5, 6, 7]), 2, 3).map((h) => toArray(h)),
+     rotateAndSplit(fromArray([1, 2]), 5, 4).map((h) => toArray(h)),
+     rotateAndSplit(null, 3, 2),
+   );
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ [ 6, 7, 1 ], [ 2, 3 ], [ 4, 5 ] ] [ [ 2 ], [ 1 ], [], [] ] [ null, null ]
+   ```
+
+48. Один з розв'язків:
+
+   ```js
+   function addTwoNumbersForward(a, b) {
+     const sa = [];
+     const sb = [];
+     for (let n = a; n; n = n.next) sa.push(n.value);
+     for (let n = b; n; n = n.next) sb.push(n.value);
+     let carry = 0;
+     let head = null;
+     while (sa.length || sb.length || carry) {
+       const sum = (sa.pop() ?? 0) + (sb.pop() ?? 0) + carry;
+       carry = sum >= 10 ? 1 : 0;
+       head = { value: sum % 10, next: head };
+     }
+     return head ?? { value: 0, next: null };
+   }
+
+   const digits = (s) => fromArray([...s].map(Number));
+   const asString = (h) => toArray(h).join("");
+   const x = "9".repeat(30);
+   const y = "123456789012345678901234567890";
+   const a = digits("7243");
+   console.log(asString(addTwoNumbersForward(a, digits("564"))), asString(a), asString(addTwoNumbersForward(digits("0"), digits("0"))), asString(addTwoNumbersForward(digits(x), digits(y))) === String(BigInt(x) + BigInt(y)));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 7807 7243 0 true
+   ```
+
+49. Один з розв'язків:
+
+   ```js
+   function removeZeroSumSublists(head) {
+     const dummy = { value: 0, next: head };
+     const lastWithPrefix = new Map();
+     let sum = 0;
+     for (let n = dummy; n; n = n.next) {
+       sum += n.value;
+       lastWithPrefix.set(sum, n);
+     }
+     sum = 0;
+     for (let n = dummy; n; n = n.next) {
+       sum += n.value;
+       n.next = lastWithPrefix.get(sum).next;
+     }
+     return dummy.next;
+   }
+
+   console.log(toArray(removeZeroSumSublists(fromArray([1, 2, -3, 3, 1]))), toArray(removeZeroSumSublists(fromArray([1, 2, 3, -3, 4]))), toArray(removeZeroSumSublists(fromArray([1, 2, 3, -3, -2]))), toArray(removeZeroSumSublists(fromArray([1, -1]))));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 3, 1 ] [ 1, 2, 4 ] [ 1 ] []
+   ```
+
+50. Один з розв'язків:
+
+   ```js
+   const merge = (a, b) => {
+     const d = { next: null };
+     let t = d;
+     while (a && b) {
+       if (a.value <= b.value) {
+         t.next = a;
+         a = a.next;
+       } else {
+         t.next = b;
+         b = b.next;
+       }
+       t = t.next;
+     }
+     t.next = a ?? b;
+     return d.next;
+   };
+
+   const mergeSort = (head) => {
+     if (!head || !head.next) return head;
+     let slow = head;
+     let fast = head.next;
+     while (fast && fast.next) {
+       slow = slow.next;
+       fast = fast.next.next;
+     }
+     const right = slow.next;
+     slow.next = null;
+     return merge(mergeSort(head), mergeSort(right));
+   };
+
+   const viaArray = (head) => {
+     const values = [];
+     for (let n = head; n; n = n.next) values.push(n.value);
+     values.sort((a, b) => a - b);
+     let i = 0;
+     for (let n = head; n; n = n.next) n.value = values[i++];
+     return head;
+   };
+
+   const N = 200_000;
+   let seed = 5;
+   const data = Array.from({ length: N }, () => (seed = (seed * 16807) % 2147483647) % 1_000_000);
+   const time = (fn) => {
+     const t = performance.now();
+     const r = fn();
+     return [r, performance.now() - t];
+   };
+   const [a] = time(() => toArray(mergeSort(fromArray(data)), N));
+   const [b] = time(() => toArray(viaArray(fromArray(data)), N));
+   console.log(a.length === N && b.length === N, a.every((x, i) => x === b[i]), a[0] <= a[N - 1]);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true true true
+   ```

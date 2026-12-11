@@ -1,1378 +1,1620 @@
-# BinaryTree — бінарне дерево пошуку (BST)
+# Двійкові дерева і дерева пошуку
 
-> Дерево — головна **нелінійна** структура. Якщо LinkedList — це «ланцюжок», то дерево — це «розгалуження»: кожен вузол має до двох дітей. Бінарне дерево **пошуку** дає пошук, вставку й видалення за **O(log n)** — набагато швидше, ніж у списку чи неупорядкованому масиві.
+**Дерево** — ієрархічна структура з вузлів: один **корінь**, кожен інший вузол має рівно одного **батька**, циклів немає. У **двійковому** дереві кожен вузол має не більше двох дітей — лівого й правого. **Двійкове дерево пошуку** (BST, binary search tree) додає порядок: усі ключі лівого піддерева менші за ключ вузла, усі ключі правого — більші. Завдяки цьому пошук, вставка й видалення йдуть одним шляхом від кореня і займають O(h), де h — висота; у збалансованому дереві h = O(log n). На відміну від хеш-таблиці, BST зберігає порядок: мінімум і максимум, наступник, діапазони, k-й елемент. Дерева — це DOM і AST, файлові системи й JSON, індекси баз даних (B-дерева), `TreeMap`/`std::map` (червоно-чорні дерева), дерева рішень і розбору виразів. Збалансовані дерева розібрано в [BinaryTree-AVL.md](BinaryTree-AVL.md) і [BinaryTree-RedBlack.md](BinaryTree-RedBlack.md).
 
-Додатково: [BinaryTree-AVL.md](BinaryTree-AVL.md) — як дерево захищається від «виродження» (самобалансівне AVL).
+Пов'язані нотатки: [tree-traversals.md](../../../../computer-science/algorithms/trees/tree-traversals.md), [lca.md](../../../../computer-science/algorithms/trees/lca.md), [Heap.md](../Heap/Heap.md), [Stack.md](../Stack/Stack.md), [Queue.md](../Queue/Queue.md), [Graph.md](../Graph/Graph.md), [B-Tree.md](../B-Tree/B-Tree.md), [trie.md](../../../../computer-science/algorithms/strings/trie.md), [binary-search.md](../../../../computer-science/algorithms/searching/binary-search.md).
 
-## 1. Що таке дерево
+Допоміжна функція для прикладів будує дерево з масиву за рівнями (`null` — відсутній вузол), як у задачах LeetCode:
 
-- **Вузол (node)** — значення + посилання на дітей.
-- **Корінь (root)** — єдиний вузол без батька.
-- **Лист (leaf)** — вузол без дітей.
-- **Висота** — довжина найдовшого шляху від кореня до листка.
-- **Піддерево** — вузол разом з усіма нащадками.
-
-```
-          47            ← корінь (root), глибина 0
-        ┌──┴──┐
-       21     76        ← глибина 1
-      ┌─┴─┐  ┌─┴─┐
-     18  27 52  82      ← листки, глибина 2
-```
-
-У **бінарному** дереві в кожного вузла **не більше двох** дітей: `left` і `right`.
-
-### Властивість BST (ключ усього)
-
-Для **кожного** вузла: усе в лівому піддереві **менше** за нього, усе в правому — **більше**.
-
-```
-для вузла 47:   {18, 21, 27} < 47 < {52, 76, 82}
-для вузла 21:   {18}         < 21 < {27}
-```
-
-Завдяки цьому на кожному кроці **відкидаємо половину** можливих значень — як у бінарному пошуку.
-
-## 2. Вузол і дерево
-
-```ts
-class TreeNode<T> {
-  value: T;
-  left: TreeNode<T> | null = null;
-  right: TreeNode<T> | null = null;
-}
-```
-
-Дерево зберігає лише `root` (та за бажанням `size`).
-
-## 3. Твоя реалізація (`algorithms/src/algorithms/TS/binaryTree.ts`)
-
-```ts
-class BinaryTreeNode {
-    value: number;
-    left: BinaryTreeNode | null;
-    right: BinaryTreeNode | null;
-
-    constructor(value: number) {
-        this.value = value;
-        this.left = null;
-        this.right = null;
+```js
+const node = (value, left = null, right = null) => ({ value, left, right });
+const fromLevels = (arr) => {
+  if (!arr.length || arr[0] == null) return null;
+  const root = node(arr[0]);
+  const queue = [root];
+  let i = 1;
+  for (let h = 0; h < queue.length && i < arr.length; h++) {
+    const cur = queue[h];
+    for (const side of ["left", "right"]) {
+      if (i < arr.length && arr[i] != null) {
+        cur[side] = node(arr[i]);
+        queue.push(cur[side]);
+      }
+      i++;
     }
-}
-
-class BinaryTree {
-    root: BinaryTreeNode | null;
-
-    constructor() {
-        this.root = null;
-    }
-
-    insert(value: number) {
-        const newNode = new BinaryTreeNode(value);
-        if (this.root === null) {
-            this.root = newNode;
-            return this;
-        }
-        let temp = this.root;
-        while (true) {
-            if (newNode.value === temp.value) return undefined;
-            if (newNode.value < temp.value) {
-                if (temp.left === null) {
-                    temp.left = newNode;
-                    return this;
-                }
-                temp = temp.left;
-            }
-            if (newNode.value > temp.value) {
-                if (temp.right === null) {
-                    temp.right = newNode;
-                    return this;
-                }
-                temp = temp.right;
-            }
-        }
-        return this;
-    }
-
-    contains(value: number) {
-        if (this.root === null) return false;
-        let temp = this.root;
-        while (temp) {
-            if (value < temp.value) {
-                temp = temp.left!;
-            } else if (value > temp.value) {
-                temp = temp.right!;
-            } else {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    recursiveContains(value: number, currentNode = this.root) {
-        if (currentNode === null) return false;
-        if (currentNode.value === value) return true;
-        if (value < currentNode.value) {
-            return this.recursiveContains(value, currentNode.left);
-        } else {
-            return this.recursiveContains(value, currentNode.right);
-        }
-    }
-
-    recursiveInsert(value: number, currentNode = this.root) {
-        if (this.root === null) return new BinaryTreeNode(value);
-        if (currentNode === null) return new BinaryTreeNode(value);
-
-
-        if (value < currentNode.value) {
-            currentNode.left = this.recursiveInsert(value, currentNode.left);
-        } else {
-            currentNode.right = this.recursiveInsert(value, currentNode.right);
-        }
-        return currentNode;
-    }
-
-    minValue(currentNode: BinaryTreeNode) {
-        while (currentNode.left !== null) {
-            currentNode = currentNode.left;
-        }
-        return currentNode.value;
-    }
-
-    deleteNode(value: number, currentNode = this.root) {
-        if (currentNode === null) return null;
-
-        if (value < currentNode.value) {
-            currentNode.left = this.deleteNode(value, currentNode.left);
-        } else if (value > currentNode.value) {
-            currentNode.right = this.deleteNode(value, currentNode.right);
-        } else {
-            if (currentNode.left === null && currentNode.right === null) {
-                return null;
-            } else if (currentNode.left === null) {
-                return currentNode.right;
-            } else if (currentNode.right === null) {
-                return currentNode.left;
-            } else {
-                let subTreeMinValue = this.minValue(currentNode.right);
-                currentNode.value = subTreeMinValue;
-                currentNode.right = this.deleteNode(subTreeMinValue, currentNode.right);
-            }
-        }
-        return currentNode;
-    }
-
-    BFS() {
-        let currentNode = this.root;
-        if (currentNode === null) return [];
-        let results: number[] = [];
-        let queue: BinaryTreeNode[] = [];
-        queue.push(currentNode);
-        while (queue.length) {
-            currentNode = queue.shift()!;
-            results.push(currentNode.value);
-            if (currentNode.left) queue.push(currentNode.left);
-            if (currentNode.right) queue.push(currentNode.right);
-        }
-        return results;
-    }
-
-    DFSPreOrder() {
-        let results: number[] = [];
-        function traverse(currentNode: BinaryTreeNode) {
-            results.push(currentNode.value);
-            if (currentNode.left) traverse(currentNode.left);
-            if (currentNode.right) traverse(currentNode.right);
-        }
-        if (!this.root) return [];
-        traverse(this.root);
-        return results;
-    }
-
-    DFSPostOrder() {
-        let results: number[] = [];
-        function traverse(currentNode: BinaryTreeNode) {
-            if (currentNode.left) traverse(currentNode.left);
-            if (currentNode.right) traverse(currentNode.right);
-            results.push(currentNode.value);
-        }
-        if (!this.root) return [];
-        traverse(this.root);
-        return results;
-    }
-
-    DFSInOrder() {
-        let results: number[] = [];
-        function traverse(currentNode: BinaryTreeNode) {
-            if (currentNode.left) traverse(currentNode.left);
-            results.push(currentNode.value);
-            if (currentNode.right) traverse(currentNode.right);
-        }
-        if (!this.root) return [];
-        traverse(this.root);
-        return results;
-    }
-}
-```
-
-### Що добре
-- правильна модель BST; ітеративні `insert` і `contains` та рекурсивні версії — це корисно для навчання;
-- `deleteNode` покриває **три випадки** (листок, одна дитина, дві дитини) — заміна значенням найменшого з правого піддерева (наступник) — класичний підхід;
-- реалізовані **BFS** та три обходи в глибину (pre/in/post-order);
-- `insert` не допускає дублікатів.
-
-### Що виправити (усе підтверджено запуском)
-
-1. **`recursiveInsert` на порожньому дереві не встановлює корінь.** Метод повертає новий вузол, але `this.root` лишається `null`. Результат викликається, але ніхто не присвоює його в `root`.
-2. **`deleteNode` не присвоює результат у `this.root`.** Коли видаляється корінь з **0 або 1 дитиною**, потрібно **замінити** корінь. Перевірено: у дереві з єдиним вузлом `5` після `deleteNode(5)` `root` досі `5`. (Для кореня з двома дітьми працює лише тому, що значення переписується на місці.)
-3. **Дублікати поводяться по-різному:** ітеративний `insert` їх відхиляє, а `recursiveInsert` кладе праворуч (`else`). Один контракт має діяти скрізь.
-4. **Крихкий цикл у `insert`:** після `temp = temp.left` у тому ж проході виконується ще й `if (newNode.value > temp.value)` — вже для **нового** `temp`. Працює випадково. Потрібне `else`/`else if`. Після `while (true)` стоїть недосяжний `return this`.
-5. **`BFS` використовує `queue.shift()`** — O(n) на кожне зняття, тому весь обхід стає O(n²). Використовуй індекс голови (див. [Queue](../Queue/Queue.md)).
-6. **Тип лише `number`**; порожнє дерево в обходах повертає `[]` у кожному методі окремо, нема `min`/`max`/`height`/`size`.
-7. **API рекурсивних методів** з параметром `currentNode = this.root` «протікає» внутрішню реалізацію назовні.
-
-## 4. Виправлена реалізація
-
-```ts
-class TreeNode<T> {
-  value: T;
-  left: TreeNode<T> | null = null;
-  right: TreeNode<T> | null = null;
-  constructor(value: T) {
-    this.value = value;
   }
-}
+  return root;
+};
+```
 
-// Бінарне дерево пошуку (BST): для кожного вузла все зліва < вузол < все справа
+## 1. Термінологія
+
+```text
+              8            ← корінь, глибина 0
+            /   \
+           3     10        ← глибина 1
+          / \      \
+         1   6      14     ← глибина 2
+            / \     /
+           4   7   13      ← листя, глибина 3
+```
+
+| Термін | Значення |
+|---|---|
+| корінь | вузол без батька (`8`) |
+| лист | вузол без дітей (`1`, `4`, `7`, `13`) |
+| внутрішній вузол | має хоча б одну дитину |
+| глибина вузла | кількість ребер від кореня до вузла |
+| висота дерева | найбільша глибина листа (тут 3); порожнє дерево має висоту −1, дерево з одного вузла — 0 |
+| піддерево | вузол разом з усіма нащадками |
+| повне (full) | кожен вузол має 0 або 2 дітей |
+| завершене (complete) | усі рівні заповнені, крім останнього, заповненого зліва (як купа) |
+| ідеальне (perfect) | усі рівні заповнені повністю: `2^(h+1) − 1` вузлів |
+| збалансоване | висоти піддерев кожного вузла відрізняються не більше ніж на 1 (у AVL-сенсі) |
+
+Для n вузлів висота лежить між `⌊log₂ n⌋` (ідеально збалансоване) і `n − 1` (дерево-«паличка»).
+
+## 2. Представлення
+
+**Вузли з посиланнями** `{ value, left, right }` — основне представлення; іноді додають `parent` для руху вгору. **Масив** за рівнями (як у купі: діти `2i + 1`, `2i + 2`) підходить лише для завершених дерев — для розріджених витрачає пам'ять на «дірки».
+
+```js
+const root = fromLevels([8, 3, 10, 1, 6, null, 14, null, null, 4, 7, 13]);
+const size = (n) => (n ? 1 + size(n.left) + size(n.right) : 0);
+const height = (n) => (n ? 1 + Math.max(height(n.left), height(n.right)) : -1);
+const leaves = (n) => (!n ? [] : !n.left && !n.right ? [n.value] : [...leaves(n.left), ...leaves(n.right)]);
+console.log(size(root), height(root), leaves(root), root.left.right.value);
+```
+
+```text
+▶ 9 3 [ 1, 4, 7, 13 ] 6
+```
+
+Майже всі функції над деревом мають цю форму: «результат для порожнього дерева» + «поєднати результат вузла з результатами піддерев». Це рекурсія за структурою, і вона природна для дерев.
+
+## 3. Обходи
+
+| Обхід | Порядок | Застосування |
+|---|---|---|
+| прямий (preorder) | вузол, ліве, праве | копіювання, серіалізація, префіксний запис виразів |
+| симетричний (inorder) | ліве, вузол, праве | BST → відсортована послідовність |
+| зворотний (postorder) | ліве, праве, вузол | видалення, обчислення розмірів і висот, постфіксний запис |
+| у ширину (level order) | рівень за рівнем | найкоротша глибина, вигляд дерева по рівнях |
+
+```js
+const root = fromLevels([8, 3, 10, 1, 6, null, 14, null, null, 4, 7, 13]);
+function* preorder(n) {
+  if (!n) return;
+  yield n.value;
+  yield* preorder(n.left);
+  yield* preorder(n.right);
+}
+function* inorder(n) {
+  if (!n) return;
+  yield* inorder(n.left);
+  yield n.value;
+  yield* inorder(n.right);
+}
+function* postorder(n) {
+  if (!n) return;
+  yield* postorder(n.left);
+  yield* postorder(n.right);
+  yield n.value;
+}
+const levelOrder = (root) => {
+  const levels = [];
+  let level = root ? [root] : [];
+  while (level.length) {
+    levels.push(level.map((n) => n.value));
+    level = level.flatMap((n) => [n.left, n.right].filter(Boolean));
+  }
+  return levels;
+};
+console.log([...preorder(root)], [...inorder(root)], [...postorder(root)], levelOrder(root));
+```
+
+```text
+▶ [
+▶   8,  3,  1,  6, 4,
+▶   7, 10, 14, 13
+▶ ] [
+▶   1,  3,  4,  6, 7,
+▶   8, 10, 13, 14
+▶ ] [
+▶    1,  4,  7, 6, 3,
+▶   13, 14, 10, 8
+▶ ] [ [ 8 ], [ 3, 10 ], [ 1, 6, 14 ], [ 4, 7, 13 ] ]
+```
+
+Рекурсивні обходи використовують стек викликів глибини h — для виродженого дерева з сотень тисяч вузлів це переповнення. Ітеративні версії з явним стеком розібрано в [Stack.md](../Stack/Stack.md) і [tree-traversals.md](../../../../computer-science/algorithms/trees/tree-traversals.md).
+
+## 4. Двійкове дерево пошуку
+
+**Інваріант**: для кожного вузла всі ключі лівого піддерева менші, а правого — більші за ключ вузла. Не лише безпосередні діти — **усе піддерево**. Тому симетричний обхід BST дає ключі у зростаючому порядку.
+
+```js
 class BST {
-  root: TreeNode<number> | null = null;
+  root = null;
   size = 0;
 
-  // O(h): h — висота дерева (у збалансованому log n, у виродженому n)
-  insert(value: number): boolean {
-    const node = new TreeNode(value);
-    if (this.root === null) {
-      this.root = node;
+  constructor(compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0)) {
+    this.compare = compare;
+  }
+
+  insert(key, value = key) {
+    if (!this.root) {
+      this.root = { key, value, left: null, right: null };
       this.size++;
-      return true;
+      return this;
     }
     let cur = this.root;
     for (;;) {
-      if (value === cur.value) return false; // дублікати не додаємо
-      if (value < cur.value) {
-        if (cur.left === null) {
-          cur.left = node;
-          break;
-        }
-        cur = cur.left;
-      } else {
-        if (cur.right === null) {
-          cur.right = node;
-          break;
-        }
-        cur = cur.right;
+      const c = this.compare(key, cur.key);
+      if (c === 0) {
+        cur.value = value;
+        return this;
       }
-    }
-    this.size++;
-    return true;
-  }
-
-  contains(value: number): boolean {
-    let cur = this.root;
-    while (cur !== null) {
-      if (value === cur.value) return true;
-      cur = value < cur.value ? cur.left : cur.right;
-    }
-    return false;
-  }
-
-  // рекурсивна версія: підсторінка «вставити в піддерево і повернути його новий корінь»
-  insertRec(value: number): void {
-    const go = (node: TreeNode<number> | null): TreeNode<number> => {
-      if (node === null) {
+      const side = c < 0 ? "left" : "right";
+      if (!cur[side]) {
+        cur[side] = { key, value, left: null, right: null };
         this.size++;
-        return new TreeNode(value);
+        return this;
       }
-      if (value < node.value) node.left = go(node.left);
-      else if (value > node.value) node.right = go(node.right);
-      return node;
-    };
-    this.root = go(this.root); // ← обов'язково присвоїти корінь!
-  }
-
-  min(node = this.root): number | undefined {
-    if (node === null) return undefined;
-    while (node.left !== null) node = node.left;
-    return node.value;
-  }
-  max(node = this.root): number | undefined {
-    if (node === null) return undefined;
-    while (node.right !== null) node = node.right;
-    return node.value;
-  }
-
-  height(node = this.root): number {
-    return node === null ? 0 : 1 + Math.max(this.height(node.left), this.height(node.right));
-  }
-
-  // видалення: три випадки
-  delete(value: number): boolean {
-    let removed = false;
-    const go = (node: TreeNode<number> | null, v: number): TreeNode<number> | null => {
-      if (node === null) return null;
-      if (v < node.value) node.left = go(node.left, v);
-      else if (v > node.value) node.right = go(node.right, v);
-      else {
-        removed = true;
-        if (node.left === null) return node.right; // 0 або 1 дитина (правa)
-        if (node.right === null) return node.left; // 1 дитина (ліва)
-        // 2 дитини: заміняємо значенням найменшого з правого піддерева (наступник)
-        const succ = this.min(node.right)!;
-        node.value = succ;
-        node.right = go(node.right, succ);
-      }
-      return node;
-    };
-    this.root = go(this.root, value); // ← присвоїти корінь: інакше видалення кореня «не спрацює»
-    if (removed) this.size--;
-    return removed;
-  }
-
-  // обхід вшир (BFS): рівень за рівнем; черга з індексом — без O(n) shift
-  bfs(): number[] {
-    const out: number[] = [];
-    if (!this.root) return out;
-    const queue: TreeNode<number>[] = [this.root];
-    for (let head = 0; head < queue.length; head++) {
-      const n = queue[head];
-      out.push(n.value);
-      if (n.left) queue.push(n.left);
-      if (n.right) queue.push(n.right);
+      cur = cur[side];
     }
-    return out;
   }
 
-  // обходи вглиб (DFS) — рекурсивно
-  preOrder(): number[] {
-    const out: number[] = [];
-    const go = (n: TreeNode<number> | null) => {
-      if (!n) return;
-      out.push(n.value);
-      go(n.left);
-      go(n.right);
-    };
-    go(this.root);
-    return out;
-  }
-  inOrder(): number[] {
-    const out: number[] = [];
-    const go = (n: TreeNode<number> | null) => {
-      if (!n) return;
-      go(n.left);
-      out.push(n.value);
-      go(n.right);
-    };
-    go(this.root);
-    return out; // для BST — відсортований порядок
-  }
-  postOrder(): number[] {
-    const out: number[] = [];
-    const go = (n: TreeNode<number> | null) => {
-      if (!n) return;
-      go(n.left);
-      go(n.right);
-      out.push(n.value);
-    };
-    go(this.root);
-    return out;
-  }
-
-  // in-order без рекурсії: явний стек (не переповнить стек викликів)
-  inOrderIterative(): number[] {
-    const out: number[] = [];
-    const stack: TreeNode<number>[] = [];
+  find(key) {
     let cur = this.root;
-    while (cur !== null || stack.length) {
-      while (cur !== null) {
+    while (cur) {
+      const c = this.compare(key, cur.key);
+      if (c === 0) return cur;
+      cur = c < 0 ? cur.left : cur.right;
+    }
+    return null;
+  }
+
+  get(key) {
+    return this.find(key)?.value;
+  }
+
+  has(key) {
+    return this.find(key) !== null;
+  }
+
+  min(n = this.root) {
+    while (n?.left) n = n.left;
+    return n?.key;
+  }
+
+  max(n = this.root) {
+    while (n?.right) n = n.right;
+    return n?.key;
+  }
+
+  delete(key) {
+    const before = this.size;
+    this.root = this.#delete(this.root, key);
+    return this.size < before;
+  }
+
+  #delete(n, key) {
+    if (!n) return null;
+    const c = this.compare(key, n.key);
+    if (c < 0) n.left = this.#delete(n.left, key);
+    else if (c > 0) n.right = this.#delete(n.right, key);
+    else {
+      if (!n.left || !n.right) {
+        this.size--;
+        return n.left ?? n.right;
+      }
+      let succ = n.right;
+      while (succ.left) succ = succ.left;
+      n.key = succ.key;
+      n.value = succ.value;
+      n.right = this.#delete(n.right, succ.key);
+    }
+    return n;
+  }
+
+  *[Symbol.iterator]() {
+    const stack = [];
+    let cur = this.root;
+    while (cur || stack.length) {
+      while (cur) {
         stack.push(cur);
         cur = cur.left;
       }
-      cur = stack.pop()!;
-      out.push(cur.value);
+      cur = stack.pop();
+      yield cur.key;
       cur = cur.right;
     }
-    return out;
   }
 
-  // перевірка, що дерево справді є BST: кожен вузол в межах (lo, hi)
-  isValid(node = this.root, lo = -Infinity, hi = Infinity): boolean {
-    if (node === null) return true;
-    if (node.value <= lo || node.value >= hi) return false;
-    return this.isValid(node.left, lo, node.value) && this.isValid(node.right, node.value, hi);
+  get height() {
+    const h = (n) => (n ? 1 + Math.max(h(n.left), h(n.right)) : -1);
+    return h(this.root);
   }
 }
 ```
 
-
-## 5. Як це працює
-
-### `insert` / `contains`: спуск по дереву
-
-```
-вставляємо 25 у дерево 47 / 21 / 76 / 18 / 27 …
-
-47:  25 < 47 → ліворуч
-21:  25 > 21 → праворуч
-27:  25 < 27 → ліворуч → там null → новий вузол тут
-
-            47
-          ┌──┴──┐
-         21     76
-        ┌─┴─┐
-       18  27
-          ┌┘
-         25  ← новий листок
+```js
+const t = new BST();
+for (const k of [8, 3, 10, 1, 6, 14, 4, 7, 13]) t.insert(k);
+console.log([...t], t.size, t.height, t.min(), t.max(), t.has(6), t.has(5));
+console.log(t.delete(3), t.delete(3), [...t], t.root.left.key, t.size);
 ```
 
-Кожен крок відкидає півдерева → **O(h)**, де h — висота. У збалансованому дереві `h ≈ log₂ n` (мільйон елементів → ~20 кроків).
-
-### Рекурсивна вставка: «повернути новий корінь піддерева»
-
-Важливий шаблон: функція `go(node)` **повертає корінь піддерева** після змін, а викликач **присвоює** результат у відповідне поле:
-
-```
-node.left = go(node.left)
-```
-
-Ось чому `root = go(root)` обов'язково присвоюється — це і є виправлення багів 1 і 2.
-
-### `delete`: три випадки
-
-```
-1) Листок: просто прибрати (повернути null).
-
-2) Одна дитина: замінити вузол його дитиною (повернути дитину).
-
-3) Дві дитини: знайти НАСТУПНИКА — найменше значення в правому піддереві;
-   записати його значення в поточний вузол; видалити наступника з правого піддерева.
+```text
+▶ [
+▶   1,  3,  4,  6, 7,
+▶   8, 10, 13, 14
+▶ ] 9 3 1 14 true false
+▶ true false [
+▶   1,  4,  6,  7,
+▶   8, 10, 13, 14
+▶ ] 4 8
 ```
 
-Приклад видалення 76 (дві дитини: 52 і 82). Наступник — мінімум правого піддерева, тобто 82:
+### Видалення — три випадки
 
+1. **Лист** — просто прибрати.
+2. **Одна дитина** — дитина займає місце вузла.
+3. **Дві дитини** — замінити ключ вузла **наступником** (мінімумом правого піддерева) і видалити наступника з правого піддерева; наступник має не більше однієї дитини (лівої в нього немає), тож його видалення зводиться до випадків 1–2. Симетрично можна брати попередника — максимум лівого піддерева.
+
+У прикладі вище `3` мав двох дітей (`1` і `6`); його наступник — `4`, тому на місці `3` тепер `4`.
+
+### Впорядковані запити
+
+BST вміє те, чого не вміє хеш-таблиця:
+
+```js
+const t = new BST();
+for (const k of [20, 10, 30, 5, 15, 25, 35, 12, 17]) t.insert(k);
+const floor = (key) => {
+  let cur = t.root;
+  let best;
+  while (cur) {
+    if (cur.key === key) return key;
+    if (cur.key < key) {
+      best = cur.key;
+      cur = cur.right;
+    } else cur = cur.left;
+  }
+  return best;
+};
+const ceil = (key) => {
+  let cur = t.root;
+  let best;
+  while (cur) {
+    if (cur.key === key) return key;
+    if (cur.key > key) {
+      best = cur.key;
+      cur = cur.left;
+    } else cur = cur.right;
+  }
+  return best;
+};
+const range = (lo, hi, n = t.root, out = []) => {
+  if (!n) return out;
+  if (lo < n.key) range(lo, hi, n.left, out);
+  if (lo <= n.key && n.key <= hi) out.push(n.key);
+  if (n.key < hi) range(lo, hi, n.right, out);
+  return out;
+};
+const kth = (k) => {
+  let i = 0;
+  for (const key of t) if (++i === k) return key;
+};
+console.log(floor(16), ceil(16), floor(4), ceil(36), range(11, 26), kth(1), kth(5));
 ```
-        47                      47                      47
-      ┌──┴──┐                 ┌──┴──┐                 ┌──┴──┐
-     21     76               21     82               21     82
-    ┌─┴─┐  ┌─┴─┐     ──▶    ┌─┴─┐  ┌─┴─┐     ──▶    ┌─┴─┐  ┌┘
-   18  27 52  82            18  27 52  82           18  27 52
-                           (76 стало 82)         (старий листок 82 видалено)
+
+```text
+▶ 15 17 undefined undefined [ 12, 15, 17, 20, 25 ] 5 17
 ```
 
-Чому саме **наступник**? Він **найменший з тих, що більші** за видалений, тому, опинившись на його місці, не порушує властивості BST: усе ліворуч менше, усе праворуч більше.
+`range` заходить лише в ті піддерева, що можуть містити ключі діапазону: складність O(h + k), де k — кількість знайдених ключів.
 
-### Обходи дерева
+## 5. Виродження і баланс
 
-| Обхід | Порядок | Що дає |
+Порядок вставки визначає форму BST. Відсортовані ключі дають «паличку» висоти n − 1, і всі операції стають O(n) — дерево перетворюється на зв'язний список. Випадковий порядок дає середню висоту близько `2.99 · log₂ n`. Гарантію O(log n) дають **самобалансовані** дерева: AVL ([BinaryTree-AVL.md](BinaryTree-AVL.md)), червоно-чорні ([BinaryTree-RedBlack.md](BinaryTree-RedBlack.md)), декартові (treap), splay-дерева, B-дерева ([B-Tree.md](../B-Tree/B-Tree.md)).
+
+```js
+const sorted = new BST();
+const shuffled = new BST();
+const n = 1000;
+let seed = 1;
+const keys = Array.from({ length: n }, (_, i) => i);
+for (let i = n - 1; i > 0; i--) {
+  seed = (seed * 16807) % 2147483647;
+  const j = seed % (i + 1);
+  [keys[i], keys[j]] = [keys[j], keys[i]];
+}
+for (let i = 0; i < n; i++) sorted.insert(i);
+keys.forEach((k) => shuffled.insert(k));
+console.log(sorted.height, shuffled.height < 40, Math.floor(Math.log2(n)));
+```
+
+```text
+▶ 999 true 9
+```
+
+Якщо всі ключі відомі заздалегідь, ідеально збалансоване дерево будується з відсортованого масиву: корінь — середній елемент, ліве й праве піддерева — рекурсивно з половин.
+
+```js
+const build = (arr, lo = 0, hi = arr.length - 1) => {
+  if (lo > hi) return null;
+  const mid = (lo + hi) >> 1;
+  return { value: arr[mid], left: build(arr, lo, mid - 1), right: build(arr, mid + 1, hi) };
+};
+const height = (n) => (n ? 1 + Math.max(height(n.left), height(n.right)) : -1);
+const balanced = build(Array.from({ length: 1000 }, (_, i) => i));
+console.log(balanced.value, height(balanced));
+```
+
+```text
+▶ 499 9
+```
+
+## 6. Складність
+
+| Операція | BST, середня (випадковий порядок) | BST, найгірша | Збалансоване дерево |
+|---|---|---|---|
+| пошук, вставка, видалення | O(log n) | O(n) | O(log n) |
+| мінімум, максимум | O(log n) | O(n) | O(log n) |
+| наступник, floor, ceil | O(log n) | O(n) | O(log n) |
+| діапазон з k результатів | O(log n + k) | O(n) | O(log n + k) |
+| обхід | O(n) | O(n) | O(n) |
+| побудова з відсортованого масиву | O(n) | — | O(n) |
+
+## 7. Дерева в JavaScript-світі
+
+- **DOM** — дерево вузлів; `querySelector`, `closest`, обходи `TreeWalker` — обходи дерева.
+- **AST**: Babel, ESLint, TypeScript, Prettier розбирають код у дерево й обходять його відвідувачами (visitor) — зазвичай у прямому порядку з виходом (enter/exit).
+- **JSON** — дерево об'єктів і масивів; `JSON.stringify` — прямий обхід, `structuredClone` — копіювання дерева (і графа).
+- **Віртуальний DOM** у React — дерево, порівняння двох дерев (reconciliation).
+- **Файлові системи**, меню, коментарі з відповідями, організаційні структури — дерева з довільною кількістю дітей.
+
+```js
+const ast = { type: "Binary", op: "+", left: { type: "Num", value: 2 }, right: { type: "Binary", op: "*", left: { type: "Num", value: 3 }, right: { type: "Num", value: 4 } } };
+const evaluate = (n) => (n.type === "Num" ? n.value : n.op === "+" ? evaluate(n.left) + evaluate(n.right) : evaluate(n.left) * evaluate(n.right));
+const toInfix = (n) => (n.type === "Num" ? String(n.value) : `(${toInfix(n.left)} ${n.op} ${toInfix(n.right)})`);
+const toPostfix = (n) => (n.type === "Num" ? String(n.value) : `${toPostfix(n.left)} ${toPostfix(n.right)} ${n.op}`);
+console.log(evaluate(ast), toInfix(ast), toPostfix(ast));
+```
+
+```text
+▶ 14 (2 + (3 * 4)) 2 3 4 * +
+```
+
+## Кілька способів зрозуміти
+
+**1. Як рекурсивне визначення.** Дерево — це або порожнеча, або вузол з двома деревами. Тому функція над деревом — це відповідь для порожнечі плюс правило, як скласти відповідь вузла з відповідей піддерев. Розмір, висота, сума, перевірка BST, дзеркальне відображення — один шаблон.
+
+**2. Як бінарний пошук, застиглий у структурі.** Бінарний пошук у відсортованому масиві щоразу ділить діапазон навпіл; BST — це записані наперед усі можливі «середини»: корінь — середина всього діапазону, його діти — середини половин. На відміну від масиву, дерево дозволяє вставляти й видаляти без зсуву елементів.
+
+**3. Як ієрархія рішень.** Кожен вузол BST відповідає на питання «менше чи більше?», і шлях від кореня — послідовність відповідей. Висота — кількість питань у найгіршому випадку. Збалансованість означає, що кожне питання відсікає приблизно половину кандидатів.
+
+**4. Як граф без циклів.** Дерево з n вузлів — зв'язний граф з n − 1 ребром без циклів; між будь-якими двома вузлами рівно один шлях. Тому обходи дерева — окремі випадки DFS і BFS, але без масиву відвіданих: повторно в той самий вузол не потрапити ([Graph.md](../Graph/Graph.md)).
+
+## Типові помилки
+
+| Помилка | Що відбувається | Як правильно |
 |---|---|---|
-| **in-order** | ліве → вузол → праве | для BST — **відсортований** список |
-| **pre-order** | вузол → ліве → праве | «копіювання» дерева, серіалізація |
-| **post-order** | ліве → праве → вузол | видалення дерева, обчислення знизу вгору |
-| **BFS** (вшир) | рівень за рівнем | найкоротші шляхи, рівні |
+| перевіряти BST лише порівнянням з безпосередніми дітьми | «правильне» локально дерево порушує інваріант глибше | передавати межі `(min, max)` або перевіряти inorder |
+| видаляти вузол з двома дітьми, просто «підвісивши» одне піддерево | порядок порушено або вузли втрачено | замінити наступником і видалити наступника |
+| вставляти відсортовані дані в простий BST | висота n, усі операції O(n) | збалансоване дерево або побудова з середини |
+| рекурсія на глибокому дереві | `RangeError: Maximum call stack size exceeded` | ітеративні обходи з явним стеком |
+| висота порожнього дерева 0 замість −1 (або плутати вузли й ребра) | зсув на 1 у формулах балансу | обрати одну конвенцію |
+| змінювати ключ вузла на місці | дерево перестає бути BST | видалити й вставити заново |
+| дублікати без чіткої політики | ключ «губиться» в будь-якому з піддерев | оновлювати значення або зберігати лічильник |
+| порівнювати рядки-числа | `"10" < "9"` | компаратор, що порівнює числа |
+| плутати «завершене» і «повне» дерево | неправильні оцінки | завершене — як купа, повне — 0 або 2 дітей |
 
-Для дерева `47 / 21 / 76 / 18 / 27 / 52 / 82` (перевірено запуском):
+## Шпаргалка
 
+```js
+size(n) = n ? 1 + size(l) + size(r) : 0;  height(n) = n ? 1 + max(h(l), h(r)) : -1
+preorder: вузол, ліве, праве; inorder: ліве, вузол, праве; postorder: ліве, праве, вузол
+level order: level = level.flatMap(n => [n.left, n.right].filter(Boolean))
+BST пошук: while (cur) cur = key < cur.key ? cur.left : cur.right
+BST видалення: лист → null; одна дитина → дитина; дві → ключ наступника + видалити наступника справа
+isBST: check(n, lo, hi) = !n || (lo < n.key && n.key < hi && check(l, lo, n.key) && check(r, n.key, hi))
+floor/ceil: йти вниз, запам'ятовуючи найкращого кандидата
+збалансоване з відсортованого: mid = (lo + hi) >> 1, рекурсивно половини
 ```
-BFS:        47, 21, 76, 18, 27, 52, 82
-pre-order:  47, 21, 18, 27, 76, 52, 82
-in-order:   18, 21, 27, 47, 52, 76, 82   ← відсортовано
-post-order: 18, 27, 21, 52, 82, 76, 47
-```
-
-**BFS** використовує **чергу**; **DFS** — **стек** (явний або стек викликів рекурсії). Ітеративний in-order зі стеком не переповнює стек викликів на дуже глибоких деревах.
-
-## 6. Проблема: виродження в список
-
-Якщо вставляти відсортовані значення `1, 2, 3, …, n`, кожен новий вузол іде **праворуч**:
-
-```
-1
- └─2
-    └─3
-       └─4        висота = n  →  пошук O(n), як у списку
-```
-
-Перевірено: після вставки 1…100 висота BST дорівнює **100**. Рішення — **самобалансівні** дерева (AVL, червоно-чорне): вони перебудовуються при вставці. Див. [BinaryTree-AVL.md](BinaryTree-AVL.md).
-
-## 7. Складність
-
-| Операція | Збалансоване | Вироджене |
-|---|---|---|
-| `insert`, `contains`, `delete` | **O(log n)** | O(n) |
-| `min`, `max` | O(log n) | O(n) |
-| обходи (BFS, DFS) | O(n) | O(n) |
-| пам'ять | O(n) | O(n) |
-| стек рекурсії | O(log n) | O(n) |
-
-## 8. Типові помилки
-
-1. Не присвоїти результат рекурсії (`root = go(root)`).
-2. Видалення кореня без оновлення `root`.
-3. Порушити BST при видаленні (замінити не наступником/попередником).
-4. `if … if` замість `if … else if` у циклі спуску.
-5. Не продумати **дублікати** (відхиляти, рахувати лічильник або класти в одну сторону — але послідовно).
-6. `queue.shift()` у BFS.
-7. Перевіряти BST лише порівнянням із батьком — треба передавати **межі** `(lo, hi)` (`isValid`).
-8. Глибока рекурсія на виродженому дереві → переповнення стека.
-9. Вставляти відсортовані дані в простий BST.
-
-## 9. Алгоритм
-
-1. **Пошук/вставка:** порівняй зі значенням вузла → ліворуч або праворуч → повторюй до `null`.
-2. **Видалення:** листок → прибрати; одна дитина → замінити дитиною; дві → наступник.
-3. **Рекурсія:** `node.left = go(node.left)` — функція повертає корінь піддерева.
-4. **Відсортований вивід** → in-order.
-5. **По рівнях** → BFS з чергою.
-6. **Боїшся виродження** → самобалансівне дерево або хеш-таблиця.
 
 ## Задачі для закріплення
 
-31 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
+У задачах доступні `node(value, left, right)`, `fromLevels(array)` (дерево за рівнями, `null` — відсутній вузол) і `inorder(root)` (масив значень у симетричному порядку).
 
-### Рівень 1. Основи
+### Рівень 1. Будова і обходи
 
-**1.** Яку властивість має бінарне дерево пошуку (BST)?
-
-**2.** Яка складність пошуку, вставки й видалення в збалансованому та в виродженому BST?
-
-**3.** Чим відрізняються обходи preorder, inorder, postorder?
-
-**4.** Чим BFS-обхід (по рівнях) відрізняється від DFS і яку структуру використовує?
-
-**5.** Коли вузол видаляється з BST, які три випадки розглядають?
-
-**6.** Реалізуйте `BST` із `insert`, `has`, `inorder`. Що дасть вставка `5, 3, 8, 1, 4, 9` і перевірки?
+**1.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
+const root = fromLevels([1, 2, 3, null, 4]);
+console.log(root.left.right.value, root.right.left, inorder(root));
 ```
 
-**7.** Які порядки обходів дає дерево з вставки `5, 3, 8, 1, 4, 9`?
+**2.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
+const root = fromLevels([1, 2, 3, 4, 5, 6, 7]);
+const pre = (n) => (n ? [n.value, ...pre(n.left), ...pre(n.right)] : []);
+const post = (n) => (n ? [...post(n.left), ...post(n.right), n.value] : []);
+console.log(pre(root).join(""), inorder(root).join(""), post(root).join(""));
 ```
 
-**8.** Яка висота дерева зі вставки `1, 2, 3, 4, 5` і зі вставки `3, 1, 5, 2, 4`?
+**3.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
+const height = (n) => (n ? 1 + Math.max(height(n.left), height(n.right)) : -1);
+const size = (n) => (n ? 1 + size(n.left) + size(n.right) : 0);
+console.log(height(null), height(node(1)), height(fromLevels([1, 2, null, 3, null, 4])), size(fromLevels([1, 2, 3, null, null, 4, 5])));
 ```
 
-### Рівень 2. Методи й поведінка
-
-**9.** Що поверне `min` і `max` для порожнього дерева і для `[5, 3, 8]`?
+**4.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
+const root = fromLevels([3, 9, 20, null, null, 15, 7]);
+const levels = [];
+let level = [root];
+while (level.length) {
+  levels.push(level.map((n) => n.value));
+  level = level.flatMap((n) => [n.left, n.right].filter(Boolean));
 }
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
+console.log(levels, levels.map((l) => l.at(-1)), levels.map((l) => l.reduce((a, b) => a + b, 0) / l.length));
 ```
 
-**10.** Напишіть `size(node)` — кількість вузлів.
+**5.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-const size = n => (n ? 1 + size(n.l) + size(n.r) : 0)
+const minDepth = (n) => {
+  if (!n) return 0;
+  if (!n.left) return 1 + minDepth(n.right);
+  if (!n.right) return 1 + minDepth(n.left);
+  return 1 + Math.min(minDepth(n.left), minDepth(n.right));
+};
+const naive = (n) => (n ? 1 + Math.min(naive(n.left), naive(n.right)) : 0);
+const t = fromLevels([1, 2, null, 3]);
+console.log(minDepth(t), naive(t), minDepth(fromLevels([3, 9, 20, null, null, 15, 7])));
 ```
 
-**11.** Напишіть `leaves(root)` — значення листків.
+**6.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-const leaves = n => (!n ? [] : !n.l && !n.r ? [n.v] : [...leaves(n.l), ...leaves(n.r)])
+const mirror = (n) => (n ? node(n.value, mirror(n.right), mirror(n.left)) : null);
+const t = fromLevels([4, 2, 7, 1, 3, 6, 9]);
+console.log(inorder(mirror(t)), inorder(t));
 ```
 
-**12.** Напишіть `levelOrder(root)` — BFS по рівнях.
+**7.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-function levelOrder(root) {
-  const out = []; if (!root) return out
-  let level = [root]
-  while (level.length) { out.push(level.map(n => n.v)); level = level.flatMap(n => [n.l, n.r].filter(Boolean)) }
-  return out
-}
+const same = (a, b) => (!a || !b ? a === b : a.value === b.value && same(a.left, b.left) && same(a.right, b.right));
+const symmetric = (t) => {
+  const mirrorEq = (a, b) => (!a || !b ? a === b : a.value === b.value && mirrorEq(a.left, b.right) && mirrorEq(a.right, b.left));
+  return !t || mirrorEq(t.left, t.right);
+};
+console.log(same(fromLevels([1, 2, 3]), fromLevels([1, 2, 3])), same(fromLevels([1, 2]), fromLevels([1, null, 2])), symmetric(fromLevels([1, 2, 2, 3, 4, 4, 3])), symmetric(fromLevels([1, 2, 2, null, 3, null, 3])));
 ```
 
-**13.** Напишіть `isValidBST(root)`.
+**8.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-function isValidBST(n, lo = -Infinity, hi = Infinity) {
-  if (!n) return true
-  return n.v > lo && n.v < hi && isValidBST(n.l, lo, n.v) && isValidBST(n.r, n.v, hi)
-}
+let best = 0;
+const depth = (n) => {
+  if (!n) return 0;
+  const l = depth(n.left);
+  const r = depth(n.right);
+  best = Math.max(best, l + r);
+  return 1 + Math.max(l, r);
+};
+depth(fromLevels([1, 2, 3, 4, 5]));
+const d1 = best;
+best = 0;
+depth(fromLevels([1, 2, null, 3, 4, 5, null, null, 6]));
+console.log(d1, best);
 ```
 
-**14.** Напишіть `lca(root, p, q)` — найближчий спільний предок у BST.
+**9.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-function lca(root, p, q) {
-  let c = root
-  while (c) { if (p < c.v && q < c.v) c = c.l; else if (p > c.v && q > c.v) c = c.r; else return c.v }
-}
+const paths = (n, prefix = []) => {
+  if (!n) return [];
+  const here = [...prefix, n.value];
+  if (!n.left && !n.right) return [here.join("->")];
+  return [...paths(n.left, here), ...paths(n.right, here)];
+};
+const hasPathSum = (n, target) => !!n && (!n.left && !n.right ? n.value === target : hasPathSum(n.left, target - n.value) || hasPathSum(n.right, target - n.value));
+const t = fromLevels([5, 4, 8, 11, null, 13, 4, 7, 2]);
+console.log(paths(t), hasPathSum(t, 22), hasPathSum(t, 26), hasPathSum(t, 18));
 ```
 
-**15.** Напишіть `remove(root, v)` — видалення з BST. Результат inorder після видалення `3` із `[5, 3, 8, 1, 4, 9]` і `5`?
+**10.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
+const t = fromLevels([1, 2, 3, 4, 5, 6, 7]);
+const zigzag = [];
+let level = [t];
+let leftToRight = true;
+while (level.length) {
+  const values = level.map((n) => n.value);
+  zigzag.push(leftToRight ? values : values.reverse());
+  leftToRight = !leftToRight;
+  level = level.flatMap((n) => [n.left, n.right].filter(Boolean));
 }
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-function remove(n, v) {
-  if (!n) return null
-  if (v < n.v) n.l = remove(n.l, v)
-  else if (v > n.v) n.r = remove(n.r, v)
+console.log(zigzag);
+```
+
+**11.** Що виведе код?
+
+```js
+const build = (pre, ino) => {
+  if (!pre.length) return null;
+  const rootVal = pre[0];
+  const k = ino.indexOf(rootVal);
+  return node(rootVal, build(pre.slice(1, k + 1), ino.slice(0, k)), build(pre.slice(k + 1), ino.slice(k + 1)));
+};
+const t = build([3, 9, 20, 15, 7], [9, 3, 15, 20, 7]);
+const post = (n) => (n ? [...post(n.left), ...post(n.right), n.value] : []);
+console.log(post(t), t.right.left.value);
+```
+
+**12.** Що виведе код?
+
+```js
+const serialize = (n) => (n ? `${n.value},${serialize(n.left)},${serialize(n.right)}` : "#");
+const deserialize = (str) => {
+  const tokens = str.split(",");
+  let i = 0;
+  const read = () => {
+    const t = tokens[i++];
+    return t === "#" ? null : node(Number(t), read(), read());
+  };
+  return read();
+};
+const s = serialize(fromLevels([1, 2, 3, null, null, 4, 5]));
+console.log(s, inorder(deserialize(s)), serialize(deserialize(s)) === s);
+```
+
+**13.** Що виведе код?
+
+```js
+const lca = (n, a, b) => {
+  if (!n || n.value === a || n.value === b) return n;
+  const l = lca(n.left, a, b);
+  const r = lca(n.right, a, b);
+  return l && r ? n : l ?? r;
+};
+const t = fromLevels([3, 5, 1, 6, 2, 0, 8, null, null, 7, 4]);
+console.log(lca(t, 5, 1).value, lca(t, 7, 4).value, lca(t, 5, 4).value, lca(t, 6, 8).value);
+```
+
+### Рівень 2. Двійкові дерева пошуку
+
+**14.** Що виведе код?
+
+```js
+const insert = (n, v) => (!n ? node(v) : v < n.value ? ((n.left = insert(n.left, v)), n) : ((n.right = insert(n.right, v)), n));
+let root = null;
+for (const v of [5, 3, 8, 1, 4, 9]) root = insert(root, v);
+console.log(inorder(root), root.left.right.value, root.right.left);
+```
+
+**15.** Що виведе код?
+
+```js
+const insert = (n, v) => (!n ? node(v) : v < n.value ? ((n.left = insert(n.left, v)), n) : ((n.right = insert(n.right, v)), n));
+const height = (n) => (n ? 1 + Math.max(height(n.left), height(n.right)) : -1);
+const shapes = [[1, 2, 3, 4, 5], [3, 1, 4, 2, 5], [3, 2, 4, 1, 5], [5, 4, 3, 2, 1]].map((order) => {
+  let root = null;
+  for (const v of order) root = insert(root, v);
+  return height(root);
+});
+console.log(shapes);
+```
+
+**16.** Що виведе код?
+
+```js
+const t = fromLevels([5, 1, 7, null, null, 4, 8]);
+const naiveCheck = (n) => !n || ((!n.left || n.left.value < n.value) && (!n.right || n.right.value > n.value) && naiveCheck(n.left) && naiveCheck(n.right));
+const check = (n, lo = -Infinity, hi = Infinity) => !n || (lo < n.value && n.value < hi && check(n.left, lo, n.value) && check(n.right, n.value, hi));
+console.log(naiveCheck(t), check(t), inorder(t));
+```
+
+**17.** Що виведе код?
+
+```js
+const search = (n, v, path = []) => {
+  if (!n) return [false, path];
+  path.push(n.value);
+  if (v === n.value) return [true, path];
+  return search(v < n.value ? n.left : n.right, v, path);
+};
+const t = fromLevels([8, 3, 10, 1, 6, null, 14, null, null, 4, 7, 13]);
+console.log(search(t, 7), search(t, 13), search(t, 5));
+```
+
+**18.** Що виведе код?
+
+```js
+const t = fromLevels([20, 10, 30, 5, 15, 25, 35]);
+const successor = (root, v) => {
+  let cur = root;
+  let best = null;
+  while (cur) {
+    if (cur.value > v) {
+      best = cur.value;
+      cur = cur.left;
+    } else cur = cur.right;
+  }
+  return best;
+};
+console.log(successor(t, 15), successor(t, 20), successor(t, 35), successor(t, 0), successor(t, 22));
+```
+
+**19.** Що виведе код?
+
+```js
+const del = (n, v) => {
+  if (!n) return null;
+  if (v < n.value) n.left = del(n.left, v);
+  else if (v > n.value) n.right = del(n.right, v);
   else {
-    if (!n.l) return n.r
-    if (!n.r) return n.l
-    let m = n.r; while (m.l) m = m.l
-    n.v = m.v; n.r = remove(n.r, m.v)
+    if (!n.left) return n.right;
+    if (!n.right) return n.left;
+    let s = n.right;
+    while (s.left) s = s.left;
+    n.value = s.value;
+    n.right = del(n.right, s.value);
   }
-  return n
-}
+  return n;
+};
+let t = fromLevels([50, 30, 70, 20, 40, 60, 80]);
+t = del(t, 20);
+t = del(t, 30);
+t = del(t, 50);
+console.log(t.value, t.left.value, t.right.left, inorder(t));
 ```
 
-**16.** Напишіть `kthSmallest(root, k)`.
+**20.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
+const kthSmallest = (root, k) => {
+  const stack = [];
+  let cur = root;
+  while (cur || stack.length) {
+    while (cur) {
+      stack.push(cur);
+      cur = cur.left;
     }
-    return this
+    cur = stack.pop();
+    if (--k === 0) return cur.value;
+    cur = cur.right;
   }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-const kthSmallest = (root, k) => { const t = new BST(); t.root = root; return t.inorder()[k - 1] }
+};
+const t = fromLevels([5, 3, 6, 2, 4, null, null, 1]);
+console.log(kthSmallest(t, 1), kthSmallest(t, 3), kthSmallest(t, 6), kthSmallest(t, 7));
 ```
 
-### Рівень 3. Нюанси та пастки
-
-**17.** Напишіть `floor(root, x)` — найбільше значення, що не перевищує `x`.
+**21.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-function floor(root, x) {
-  let c = root, best = null
-  while (c) { if (c.v === x) return x; if (c.v < x) { best = c.v; c = c.r } else c = c.l }
-  return best
-}
+const rangeSum = (n, lo, hi) => {
+  if (!n) return 0;
+  if (n.value < lo) return rangeSum(n.right, lo, hi);
+  if (n.value > hi) return rangeSum(n.left, lo, hi);
+  return n.value + rangeSum(n.left, lo, hi) + rangeSum(n.right, lo, hi);
+};
+const t = fromLevels([10, 5, 15, 3, 7, null, 18]);
+console.log(rangeSum(t, 7, 15), rangeSum(t, 0, 100), rangeSum(t, 16, 17));
 ```
 
-**18.** Напишіть `sortedArrayToBST(arr)` — збалансоване дерево зі відсортованого масиву. Висота для 7 елементів?
+**22.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
+const lcaBST = (n, a, b) => {
+  while (n) {
+    if (a < n.value && b < n.value) n = n.left;
+    else if (a > n.value && b > n.value) n = n.right;
+    else return n.value;
   }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-function sortedArrayToBST(a) {
-  if (!a.length) return null
-  const m = a.length >> 1, n = new TreeNode(a[m])
-  n.l = sortedArrayToBST(a.slice(0, m)); n.r = sortedArrayToBST(a.slice(m + 1))
-  return n
-}
+  return null;
+};
+const t = fromLevels([6, 2, 8, 0, 4, 7, 9, null, null, 3, 5]);
+console.log(lcaBST(t, 2, 8), lcaBST(t, 2, 4), lcaBST(t, 3, 5), lcaBST(t, 7, 9), lcaBST(t, 0, 5));
 ```
 
-**19.** Напишіть `maxDepth(root)` і `minDepth(root)`.
+**23.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
+const fromSorted = (a, lo = 0, hi = a.length - 1) => {
+  if (lo > hi) return null;
+  const mid = (lo + hi) >> 1;
+  return node(a[mid], fromSorted(a, lo, mid - 1), fromSorted(a, mid + 1, hi));
+};
+const t = fromSorted([1, 2, 3, 4, 5, 6, 7]);
+const levels = [];
+let level = [t];
+while (level.length) {
+  levels.push(level.map((n) => n.value));
+  level = level.flatMap((n) => [n.left, n.right].filter(Boolean));
 }
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-const maxDepth = n => (n ? 1 + Math.max(maxDepth(n.l), maxDepth(n.r)) : 0)
-const minDepth = n => (!n ? 0 : !n.l ? 1 + minDepth(n.r) : !n.r ? 1 + minDepth(n.l) : 1 + Math.min(minDepth(n.l), minDepth(n.r)))
+console.log(levels, fromSorted([]), fromSorted([1, 2]).value);
 ```
 
-**20.** Напишіть `isSymmetric(root)` для бінарного дерева.
+**24.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-const mirror = (a, b) => (!a && !b) || (a && b && a.v === b.v && mirror(a.l, b.r) && mirror(a.r, b.l))
-const isSymmetric = r => !r || mirror(r.l, r.r)
+const insert = (n, v) => (!n ? node(v) : v < n.value ? ((n.left = insert(n.left, v)), n) : ((n.right = insert(n.right, v)), n));
+let strings = null;
+for (const v of ["10", "9", "100", "2"]) strings = insert(strings, v);
+let numbers = null;
+for (const v of [10, 9, 100, 2]) numbers = insert(numbers, v);
+console.log(inorder(strings), inorder(numbers));
 ```
 
-**21.** Напишіть `pathSum(root, target)` — чи є шлях від кореня до листка із сумою.
+**25.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
+const twoSumBST = (root, target) => {
+  const seen = new Set();
+  const stack = [root];
+  while (stack.length) {
+    const n = stack.pop();
+    if (!n) continue;
+    if (seen.has(target - n.value)) return [target - n.value, n.value];
+    seen.add(n.value);
+    stack.push(n.left, n.right);
   }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-const pathSum = (n, t) => (!n ? false : !n.l && !n.r ? n.v === t : pathSum(n.l, t - n.v) || pathSum(n.r, t - n.v))
+  return null;
+};
+const t = fromLevels([5, 3, 6, 2, 4, null, 7]);
+console.log(twoSumBST(t, 9), twoSumBST(t, 28), twoSumBST(t, 13));
 ```
 
-**22.** Напишіть `invert(root)` — дзеркальне відображення дерева.
+**26.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-function invert(n) { if (!n) return null; [n.l, n.r] = [invert(n.r), invert(n.l)]; return n }
+const t = fromLevels([4, 2, 6, 1, 3]);
+const minDiff = () => {
+  const vals = inorder(t);
+  return Math.min(...vals.slice(1).map((v, i) => v - vals[i]));
+};
+const recoverSwapped = (vals) => {
+  const bad = vals.map((v, i) => i).filter((i) => i > 0 && vals[i - 1] > vals[i]);
+  return bad.length === 1 ? [vals[bad[0] - 1], vals[bad[0]]] : [vals[bad[0] - 1], vals[bad[1]]];
+};
+console.log(minDiff(), recoverSwapped([1, 6, 3, 4, 5, 2]), recoverSwapped([1, 3, 2, 4]));
 ```
 
-**23.** Напишіть `rightSideView(root)` — що видно справа (останній вузол кожного рівня).
+### Рівень 3. Ітеративні обходи й глибокі дерева
+
+**27.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
+const preorderIter = (root) => {
+  const out = [];
+  const stack = root ? [root] : [];
+  while (stack.length) {
+    const n = stack.pop();
+    out.push(n.value);
+    if (n.right) stack.push(n.right);
+    if (n.left) stack.push(n.left);
   }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-function rightSideView(root) {
-  const out = []; let level = root ? [root] : []
-  while (level.length) { out.push(level.at(-1).v); level = level.flatMap(n => [n.l, n.r].filter(Boolean)) }
-  return out
-}
+  return out;
+};
+console.log(preorderIter(fromLevels([1, 2, 3, 4, 5, null, 6])), preorderIter(null));
 ```
 
-**24.** Напишіть `serialize(root)` і `deserialize(str)` для preorder зі `#` на місці null. Що дасть `serialize` для дерева `[5, 3, 8]`?
+**28.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
+let chain = null;
+for (let i = 0; i < 50_000; i++) chain = node(i, chain);
+const heightRec = (n) => (n ? 1 + Math.max(heightRec(n.left), heightRec(n.right)) : -1);
+const heightIter = (root) => {
+  let h = -1;
+  let level = root ? [root] : [];
+  while (level.length) {
+    h++;
+    level = level.flatMap((n) => [n.left, n.right].filter(Boolean));
   }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
+  return h;
+};
+try {
+  heightRec(chain);
+} catch (e) {
+  console.log(e.name);
 }
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-const serialize = n => (n ? `${n.v},${serialize(n.l)},${serialize(n.r)}` : '#')
-function deserialize(s) {
-  const t = s.split(','); let i = 0
-  const go = () => { const x = t[i++]; if (x === '#') return null; const n = new TreeNode(+x); n.l = go(); n.r = go(); return n }
-  return go()
-}
+console.log(heightIter(chain));
 ```
 
-### Рівень 4. Практика й реалізація
-
-**25.** Напишіть `diameter(root)` — найдовший шлях між двома вузлами (у ребрах).
+**29.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
+const morrisInorder = (root) => {
+  const out = [];
+  let cur = root;
+  while (cur) {
+    if (!cur.left) {
+      out.push(cur.value);
+      cur = cur.right;
+    } else {
+      let pre = cur.left;
+      while (pre.right && pre.right !== cur) pre = pre.right;
+      if (!pre.right) {
+        pre.right = cur;
+        cur = cur.left;
+      } else {
+        pre.right = null;
+        out.push(cur.value);
+        cur = cur.right;
+      }
     }
-    return this
   }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-function diameter(root) {
-  let best = 0
-  const h = n => { if (!n) return 0; const l = h(n.l), r = h(n.r); best = Math.max(best, l + r); return 1 + Math.max(l, r) }
-  h(root)
-  return best
-}
+  return out;
+};
+const t = fromLevels([4, 2, 6, 1, 3, 5, 7]);
+console.log(morrisInorder(t), inorder(t), t.left.right.right);
 ```
 
-**26.** Напишіть `buildFromTraversals(pre, ino)` — дерево з preorder та inorder. Postorder результату для `pre=[3,9,20,15,7]`, `in=[9,3,15,20,7]`?
+**30.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-function build(pre, ino) {
-  if (!pre.length) return null
-  const v = pre[0], i = ino.indexOf(v), n = new TreeNode(v)
-  n.l = build(pre.slice(1, 1 + i), ino.slice(0, i)); n.r = build(pre.slice(1 + i), ino.slice(i + 1))
-  return n
-}
+const t = fromLevels([1, 2, 3, null, 5, null, 4]);
+const rightView = [];
+const dfs = (n, depth) => {
+  if (!n) return;
+  if (depth === rightView.length) rightView.push(n.value);
+  dfs(n.right, depth + 1);
+  dfs(n.left, depth + 1);
+};
+dfs(t, 0);
+const leftView = [];
+const dfs2 = (n, depth) => {
+  if (!n) return;
+  if (depth === leftView.length) leftView.push(n.value);
+  dfs2(n.left, depth + 1);
+  dfs2(n.right, depth + 1);
+};
+dfs2(t, 0);
+console.log(rightView, leftView);
 ```
 
-**27.** Напишіть ітеративний `inorderIterative(root)` через стек.
+**31.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
+const flatten = (root) => {
+  let cur = root;
+  while (cur) {
+    if (cur.left) {
+      let pre = cur.left;
+      while (pre.right) pre = pre.right;
+      pre.right = cur.right;
+      cur.right = cur.left;
+      cur.left = null;
     }
-    return this
+    cur = cur.right;
   }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-function inorderIterative(root) {
-  const out = [], st = []; let c = root
-  while (c || st.length) { while (c) { st.push(c); c = c.l } c = st.pop(); out.push(c.v); c = c.r }
-  return out
-}
+  const out = [];
+  for (let n = root; n; n = n.right) out.push(n.value);
+  return out;
+};
+console.log(flatten(fromLevels([1, 2, 5, 3, 4, null, 6])));
 ```
 
-**28.** Напишіть `countNodesInRange(root, lo, hi)` для BST.
+**32.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
+const postorderIter = (root) => {
+  const out = [];
+  const stack = root ? [root] : [];
+  while (stack.length) {
+    const n = stack.pop();
+    out.push(n.value);
+    if (n.left) stack.push(n.left);
+    if (n.right) stack.push(n.right);
   }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-const countRange = (n, lo, hi) => (!n ? 0 : (n.v >= lo && n.v <= hi ? 1 : 0) + (n.v > lo ? countRange(n.l, lo, hi) : 0) + (n.v < hi ? countRange(n.r, lo, hi) : 0))
+  return out.reverse();
+};
+console.log(postorderIter(fromLevels([1, 2, 3, 4, 5, 6, 7])));
 ```
 
-**29.** Напишіть `isBalanced(root)` — різниця висот піддерев не більша за 1 для кожного вузла.
+**33.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-function isBalanced(root) {
-  const h = n => { if (!n) return 0; const l = h(n.l), r = h(n.r); return l < 0 || r < 0 || Math.abs(l - r) > 1 ? -1 : 1 + Math.max(l, r) }
-  return h(root) >= 0
-}
+const countNodesComplete = (root) => {
+  let calls = 0;
+  const count = (n) => {
+    calls++;
+    if (!n) return 0;
+    let lh = 0;
+    let rh = 0;
+    for (let x = n; x; x = x.left) lh++;
+    for (let x = n; x; x = x.right) rh++;
+    if (lh === rh) return 2 ** lh - 1;
+    return 1 + count(n.left) + count(n.right);
+  };
+  return [count(root), calls];
+};
+console.log(countNodesComplete(fromLevels(Array.from({ length: 12 }, (_, i) => i))), countNodesComplete(fromLevels(Array.from({ length: 15 }, (_, i) => i))));
 ```
 
-**30.** Напишіть `treeToSortedList(root)` — зв'язати inorder-значення в масив пар `[v, next]`. Для `[2, 1, 3]` результат?
+**34.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-const treeToSortedList = r => { const a = new BST(); a.root = r; return a.inorder().map((v, i, arr) => [v, arr[i + 1] ?? null]) }
+const isBalanced = (root) => {
+  const h = (n) => {
+    if (!n) return 0;
+    const l = h(n.left);
+    const r = h(n.right);
+    if (l < 0 || r < 0 || Math.abs(l - r) > 1) return -1;
+    return 1 + Math.max(l, r);
+  };
+  return h(root) >= 0;
+};
+console.log(isBalanced(fromLevels([3, 9, 20, null, null, 15, 7])), isBalanced(fromLevels([1, 2, 2, 3, 3, null, null, 4, 4])), isBalanced(null), isBalanced(fromLevels([1, 2, null, 3])));
 ```
 
-**31.** Напишіть `zigzagLevelOrder(root)`.
+**35.** Що виведе код?
 
 ```js
-class TreeNode { constructor(v) { this.v = v; this.l = null; this.r = null } }
-class BST {
-  root = null
-  insert(v) {
-    const n = new TreeNode(v)
-    if (!this.root) { this.root = n; return this }
-    let c = this.root
-    for (;;) {
-      if (v < c.v) { if (!c.l) { c.l = n; break } c = c.l }
-      else { if (!c.r) { c.r = n; break } c = c.r }
-    }
-    return this
-  }
-  has(v) { let c = this.root; while (c) { if (v === c.v) return true; c = v < c.v ? c.l : c.r } return false }
-  inorder(n = this.root, o = []) { if (n) { this.inorder(n.l, o); o.push(n.v); this.inorder(n.r, o) } return o }
-  preorder(n = this.root, o = []) { if (n) { o.push(n.v); this.preorder(n.l, o); this.preorder(n.r, o) } return o }
-  postorder(n = this.root, o = []) { if (n) { this.postorder(n.l, o); this.postorder(n.r, o); o.push(n.v) } return o }
-  height(n = this.root) { return n ? 1 + Math.max(this.height(n.l), this.height(n.r)) : 0 }
-  min() { let c = this.root; while (c?.l) c = c.l; return c?.v }
-  max() { let c = this.root; while (c?.r) c = c.r; return c?.v }
-}
-const fromArr = a => a.reduce((t, v) => t.insert(v), new BST())
-function zigzag(root) {
-  const out = []; let level = root ? [root] : [], rev = false
-  while (level.length) { const vals = level.map(n => n.v); out.push(rev ? vals.reverse() : vals); rev = !rev; level = level.flatMap(n => [n.l, n.r].filter(Boolean)) }
-  return out
-}
+const sumRootToLeaf = (n, acc = 0) => {
+  if (!n) return 0;
+  const v = acc * 10 + n.value;
+  return !n.left && !n.right ? v : sumRootToLeaf(n.left, v) + sumRootToLeaf(n.right, v);
+};
+console.log(sumRootToLeaf(fromLevels([1, 2, 3])), sumRootToLeaf(fromLevels([4, 9, 0, 5, 1])));
 ```
+
+**36.** Що виведе код?
+
+```js
+const widthOfLevels = (root) => {
+  let best = 0;
+  let level = root ? [[root, 0]] : [];
+  while (level.length) {
+    const base = level[0][1];
+    best = Math.max(best, level.at(-1)[1] - base + 1);
+    level = level.flatMap(([n, i]) => [n.left && [n.left, 2 * (i - base)], n.right && [n.right, 2 * (i - base) + 1]].filter(Boolean));
+  }
+  return best;
+};
+console.log(widthOfLevels(fromLevels([1, 3, 2, 5, 3, null, 9])), widthOfLevels(fromLevels([1, 3, 2, 5, null, null, 9, 6, null, 7])), widthOfLevels(fromLevels([1])));
+```
+
+**37.** Що виведе код?
+
+```js
+const goodNodes = (root) => {
+  let count = 0;
+  const stack = [[root, -Infinity]];
+  while (stack.length) {
+    const [n, maxSoFar] = stack.pop();
+    if (!n) continue;
+    if (n.value >= maxSoFar) count++;
+    const m = Math.max(maxSoFar, n.value);
+    stack.push([n.left, m], [n.right, m]);
+  }
+  return count;
+};
+console.log(goodNodes(fromLevels([3, 1, 4, 3, null, 1, 5])), goodNodes(fromLevels([3, 3, null, 4, 2])), goodNodes(fromLevels([1])));
+```
+
+### Рівень 4. Питання
+
+**38.** Чому симетричний обхід BST дає відсортовану послідовність і як це використовують?
+
+**39.** Як видалити вузол з BST і чому для вузла з двома дітьми беруть наступника?
+
+**40.** Як перевірити, що двійкове дерево є деревом пошуку, і чому порівняння з дітьми недостатньо?
+
+**41.** Чому простий BST може виродитися і як цьому запобігають?
+
+**42.** Коли обирати дерево пошуку, а коли хеш-таблицю?
+
+**43.** Чим відрізняються обходи в глибину й у ширину і коли який потрібен?
+
+### Рівень 5. Практика
+
+**44.** Реалізуйте `TreeMap` — словник на BST з компаратором: `set`, `get`, `has`, `delete`, `size`, `min`, `max`, `floorKey`, `ceilingKey`, `rangeKeys(lo, hi)`, ітератор пар у порядку ключів (без рекурсії) і `height`. Перевірте проти відсортованого масиву на 3 000 випадкових операцій.
+
+**45.** Напишіть `BSTIterator` з методами `next()` і `hasNext()`, що працює за O(1) амортизовано й O(h) пам'яті (лише стек лівого шляху), та функцію `mergeBSTs(a, b)`, що ліниво зливає два BST у відсортовану послідовність двома такими ітераторами.
+
+**46.** Реалізуйте серіалізацію двійкового дерева у формат за рівнями (`[1,2,3,null,null,4,5]` без зайвих `null` у кінці) і десеріалізацію назад, без рекурсії. Перевірте на кількох деревах, у тому числі виродженому з 10 000 вузлів.
+
+**47.** Напишіть `verticalOrder(root)` — групування вузлів за стовпцями (корінь — стовпець 0, лівий син — стовпець −1, правий — +1) зверху вниз; у межах одного рядка й стовпця — за зростанням значень. Поверніть масив стовпців зліва направо.
+
+**48.** Напишіть `maxPathSum(root)` — максимальна сума значень на шляху між будь-якими двома вузлами (шлях не обов'язково проходить через корінь, значення можуть бути від'ємними) — зворотним обходом без рекурсії.
+
+**49.** Реалізуйте BST з розмірами піддерев (`size` у кожному вузлі) з операціями `insert`, `rank(key)` (кількість ключів, менших за `key`) і `select(k)` (k-й найменший, з 0) за O(h). Перевірте проти відсортованого масиву.
+
+**50.** Напишіть `render(root)` — текстове зображення дерева «збоку» (корінь зліва, праве піддерево вгорі, з відступами й гілками `┌──`, `└──`, вертикальними лініями `│` між братами) і застосуйте його до BST, збудованого вставками.
 
 ### Відповіді
 
-1. Для кожного вузла всі значення в лівому піддереві менші, а в правому — більші (чи рівні, залежно від правила дублікатів).
-2. Збалансоване: `O(log n)`; вироджене (відсортований ввід): `O(n)`, дерево перетворюється на список.
-3. Preorder: корінь → ліве → праве; inorder: ліве → корінь → праве (для BST дає відсортований порядок); postorder: ліве → праве → корінь.
-4. BFS відвідує вузли рівень за рівнем і використовує чергу; DFS (pre/in/post) іде вглиб, використовуючи рекурсію або стек.
-5. Листок — просто видалити; один нащадок — замінити вузол нащадком; два нащадки — замінити значенням inorder-наступника (мінімум правого піддерева) і видалити його.
-6. Виклик `(() => { const t = fromArr([5, 3, 8, 1, 4, 9]); return [t.inorder(), t.has(4), t.has(7)]; })()` → `[[1, 3, 4, 5, 8, 9], true, false]`
-7. Виклик `(() => { const t = fromArr([5, 3, 8, 1, 4, 9]); return [t.preorder(), t.inorder(), t.postorder()]; })()` → `[[5, 3, 1, 4, 8, 9], [1, 3, 4, 5, 8, 9], [1, 4, 3, 9, 8, 5]]`
-8. Виклик `[fromArr([1, 2, 3, 4, 5]).height(), fromArr([3, 1, 5, 2, 4]).height()]` → `[5, 3]`
-9. Виклик `[new BST().min(), fromArr([5, 3, 8]).min(), fromArr([5, 3, 8]).max()]` → `[undefined, 3, 8]`
-10. Виклик `size(fromArr([5, 3, 8, 1, 4, 9]).root)` → `6`
-11. Виклик `leaves(fromArr([5, 3, 8, 1, 4, 9]).root)` → `[1, 4, 9]`
-12. Виклик `levelOrder(fromArr([5, 3, 8, 1, 4, 9]).root)` → `[[5], [3, 8], [1, 4, 9]]`
-13. Виклик `(() => { const t = fromArr([5, 3, 8]); const bad = fromArr([5, 3, 8]); bad.root.l.r = new TreeNode(7); return [isValidBST(t.root), isValidBST(bad.root)]; })()` → `[true, false]`
-14. Виклик `(() => { const r = fromArr([6, 2, 8, 0, 4, 7, 9, 3, 5]).root; return [lca(r, 2, 8), lca(r, 2, 4), lca(r, 3, 5)]; })()` → `[6, 2, 4]`
-15. Виклик `(() => { const t = fromArr([5, 3, 8, 1, 4, 9]); t.root = remove(t.root, 3); const a = t.inorder(); t.root = remove(t.root, 5); return [a, t.inorder(), t.root.v]; })()` → `[[1, 4, 5, 8, 9], [1, 4, 8, 9], 8]`
-16. Виклик `kthSmallest(fromArr([5, 3, 8, 1, 4, 9]).root, 3)` → `4`
-17. Виклик `[floor(fromArr([5, 3, 8, 1, 4, 9]).root, 6), floor(fromArr([5, 3, 8]).root, 2)]` → `[5, null]`
-18. Виклик `(() => { const t = new BST(); t.root = sortedArrayToBST([1, 2, 3, 4, 5, 6, 7]); return [t.height(), t.inorder(), t.preorder()]; })()` → `[3, [1, 2, 3, 4, 5, 6, 7], [4, 2, 1, 3, 6, 5, 7]]`
-19. Виклик `(() => { const r = fromArr([5, 3, 8, 1]).root; return [maxDepth(r), minDepth(r)]; })()` → `[3, 2]`
-20. Виклик `(() => { const n = (v, l = null, r = null) => Object.assign(new TreeNode(v), { l, r }); return [isSymmetric(n(1, n(2, n(3), n(4)), n(2, n(4), n(3)))), isSymmetric(n(1, n(2, null, n(3)), n(2, null, n(3))))]; })()` → `[true, null]`
-21. Виклик `[pathSum(fromArr([5, 3, 8, 1, 4, 9]).root, 9), pathSum(fromArr([5, 3, 8, 1, 4, 9]).root, 10)]` → `[true, false]`
-22. Виклик `(() => { const t = fromArr([5, 3, 8, 1, 4, 9]); t.root = invert(t.root); return t.inorder(); })()` → `[9, 8, 5, 4, 3, 1]`
-23. Виклик `rightSideView(fromArr([5, 3, 8, 1, 4, 9]).root)` → `[5, 8, 9]`
-24. Виклик `(() => { const s = serialize(fromArr([5, 3, 8]).root); return [s, serialize(deserialize(s)) === s]; })()` → `['5,3,#,#,8,#,#', true]`
-25. Виклик `[diameter(fromArr([5, 3, 8, 1, 4, 9]).root), diameter(fromArr([1, 2, 3, 4]).root)]` → `[4, 3]`
-26. Виклик `(() => { const t = new BST(); t.root = build([3, 9, 20, 15, 7], [9, 3, 15, 20, 7]); return t.postorder(); })()` → `[9, 15, 7, 20, 3]`
-27. Виклик `inorderIterative(fromArr([5, 3, 8, 1, 4, 9]).root)` → `[1, 3, 4, 5, 8, 9]`
-28. Виклик `countRange(fromArr([5, 3, 8, 1, 4, 9]).root, 3, 8)` → `4`
-29. Виклик `[isBalanced(fromArr([5, 3, 8, 1, 4, 9]).root), isBalanced(fromArr([1, 2, 3]).root)]` → `[true, false]`
-30. Виклик `treeToSortedList(fromArr([2, 1, 3]).root)` → `[[1, 2], [2, 3], [3, null]]`
-31. Виклик `zigzag(fromArr([5, 3, 8, 1, 4, 7, 9]).root)` → `[[5], [8, 3], [1, 4, 7, 9]]`
+1. `▶ 4 null [ 2, 4, 1, 3 ]`
+
+2. `▶ 1245367 4251637 4526731`
+
+3. `▶ -1 0 3 5`
+
+4. `▶ [ [ 3 ], [ 9, 20 ], [ 15, 7 ] ] [ 3, 20, 7 ] [ 3, 14.5, 11 ]`
+
+5. `▶ 3 1 2`
+
+6. Результат:
+
+   ```text
+   ▶ [
+   ▶   9, 7, 6, 4,
+   ▶   3, 2, 1
+   ▶ ] [
+   ▶   1, 2, 3, 4,
+   ▶   6, 7, 9
+   ▶ ]
+   ```
+
+7. `▶ true false true false`
+
+8. `▶ 3 4`
+
+9. `▶ [ '5->4->11->7', '5->4->11->2', '5->8->13', '5->8->4' ] true true false`
+
+10. `▶ [ [ 1 ], [ 3, 2 ], [ 4, 5, 6, 7 ] ]`
+
+11. `▶ [ 9, 15, 7, 20, 3 ] 15`
+
+12. `▶ 1,2,#,#,3,4,#,#,5,#,# [ 2, 1, 4, 3, 5 ] true`
+
+13. `▶ 3 2 5 3`
+
+14. `▶ [ 1, 3, 4, 5, 8, 9 ] 4 null`
+
+15. `▶ [ 4, 2, 2, 4 ]`
+
+16. `▶ true false [ 1, 5, 4, 7, 8 ]`
+
+17. `▶ [ true, [ 8, 3, 6, 7 ] ] [ true, [ 8, 10, 14, 13 ] ] [ false, [ 8, 3, 6, 4 ] ]`
+
+18. `▶ 20 25 null 5 25`
+
+19. `▶ 60 40 null [ 40, 60, 70, 80 ]`
+
+20. `▶ 1 3 6 undefined`
+
+21. `▶ 32 58 0`
+
+22. `▶ 6 2 4 8 2`
+
+23. `▶ [ [ 4 ], [ 2, 6 ], [ 1, 3, 5, 7 ] ] null 1`
+
+24. `▶ [ '10', '100', '2', '9' ] [ 2, 9, 10, 100 ]`
+
+25. `▶ [ 6, 3 ] null [ 6, 7 ]`
+
+26. `▶ 1 [ 6, 2 ] [ 3, 2 ]`
+
+27. `▶ [ 1, 2, 4, 5, 3, 6 ] []`
+
+28. Результат:
+
+   ```text
+   ▶ RangeError
+   ▶ 49999
+   ```
+
+29. Результат:
+
+   ```text
+   ▶ [
+   ▶   1, 2, 3, 4,
+   ▶   5, 6, 7
+   ▶ ] [
+   ▶   1, 2, 3, 4,
+   ▶   5, 6, 7
+   ▶ ] null
+   ```
+
+30. `▶ [ 1, 3, 4 ] [ 1, 2, 5 ]`
+
+31. `▶ [ 1, 2, 3, 4, 5, 6 ]`
+
+32. Результат:
+
+   ```text
+   ▶ [
+   ▶   4, 5, 2, 6,
+   ▶   7, 3, 1
+   ▶ ]
+   ```
+
+33. `▶ [ 12, 7 ] [ 15, 1 ]`
+
+34. `▶ true false true false`
+
+35. `▶ 25 1026`
+
+36. `▶ 4 7 1`
+
+37. `▶ 4 3 1`
+
+38. Симетричний обхід для кожного вузла спочатку повністю обходить ліве піддерево, потім вузол, потім праве. За інваріантом BST усі ключі лівого піддерева менші за ключ вузла, а правого — більші, тож вузол виводиться рівно між меншими й більшими за нього ключами; за індукцією по піддеревах уся послідовність зростає. Це дає кілька прийомів: перевірка, чи дерево є BST (послідовність має строго зростати), знаходження k-го найменшого (зупинитися на k-му кроці ітеративного обходу), мінімальна різниця між ключами (сусіди в обході), відновлення дерева з двома переставленими вузлами (знайти порушення порядку), злиття двох BST (злити дві відсортовані послідовності), ітератор `for...of` по BST у порядку ключів, перетворення BST у відсортований масив чи зв'язний список за O(n).
+
+39. Спочатку вузол знаходять звичайним пошуком. Якщо це лист — його просто прибирають, обнуливши посилання батька. Якщо в нього одна дитина — дитина займає його місце, і порядок не порушується, бо все піддерево дитини лежить по той самий бік від батька, що й видалений вузол. Якщо дітей двоє, на місце вузла потрібен ключ, більший за всі ключі лівого піддерева і менший за всі інші ключі правого. Таким ключем є наступник — мінімум правого піддерева (або симетрично попередник — максимум лівого). Ключ і значення наступника копіюють у вузол, а самого наступника видаляють з правого піддерева. Наступник не має лівої дитини (інакше він не був би мінімумом), тому його видалення зводиться до простого випадку з нулем або однією дитиною. Уся операція — O(h).
+
+40. Інваріант BST стосується всього піддерева: кожен ключ лівого піддерева має бути меншим за ключ вузла, кожен ключ правого — більшим. Порівняння вузла лише з безпосередніми дітьми пропускає порушення глибше: наприклад, у дереві з коренем 5, правим сином 7 і онуком 4 (лівим сином 7) кожна пара «батько — дитина» впорядкована, але 4 лежить у правому піддереві 5 і менший за 5. Правильні способи: рекурсивно передавати допустимий інтервал `(lo, hi)` — для лівого сина верхня межа стає ключем батька, для правого — нижня, і кожен вузол має лежати строго всередині свого інтервалу; або виконати симетричний обхід і перевірити, що послідовність строго зростає (досить пам'ятати попередній ключ). Обидва способи — O(n) часу; перший використовує O(h) стека.
+
+41. Форма простого BST повністю визначається порядком вставки: кожен новий ключ стає листом на шляху пошуку. Якщо ключі надходять відсортованими (а в реальних даних це часто: автоінкрементні id, часові мітки, алфавітні списки), кожен новий ключ більший за всі попередні й стає правим сином останнього — дерево перетворюється на «паличку» висоти n − 1, а пошук, вставка й видалення стають O(n), як у зв'язному списку. Запобігають цьому самобалансовані дерева, що після кожної вставки й видалення відновлюють обмеження на висоту обертаннями: AVL-дерева тримають різницю висот піддерев не більше 1 (висота ≤ 1.44 log n), червоно-чорні — правила кольорів (висота ≤ 2 log n), декартові дерева (treap) — випадкові пріоритети, splay-дерева — амортизовано, B-дерева — розщепленням вузлів. Якщо всі ключі відомі заздалегідь, ідеальне дерево можна побудувати з відсортованого масиву, беручи середину як корінь.
+
+42. Хеш-таблиця дає пошук, вставку й видалення за O(1) у середньому, але не знає порядку ключів. Дерево пошуку (збалансоване) дає ті самі операції за O(log n), зате підтримує все, що спирається на порядок: мінімум і максимум, наступник і попередник, floor і ceil (найближчий ключ знизу чи зверху), діапазонні запити за O(log n + k), k-й за порядком (з розмірами піддерев), ітерацію в порядку ключів без сортування, злиття впорядкованих множин. Крім того, дерево має гарантовану оцінку найгіршого випадку O(log n) без періодичних перехешувань і без залежності від якості хеш-функції, а ключам потрібне лише порівняння, а не хешування. Тому хеш-таблиця — для точного пошуку за ключем (словники, кеші, множини), дерево — для впорядкованих даних (індекси баз даних з діапазонними запитами, розклади, таблиці лідерів, інтервали, планувальники за часом).
+
+43. Обходи в глибину (прямий, симетричний, зворотний) ідуть гілкою до листа і повертаються; вони природно пишуться рекурсією або явним стеком і використовують O(h) пам'яті. Прямий обхід обробляє вузол до дітей — для копіювання, серіалізації, побудови шляхів від кореня; симетричний — для впорядкованого виведення BST; зворотний обробляє вузол після дітей — для обчислень «знизу вгору» (розміри, висоти, діаметр, видалення дерева, обчислення виразу). Обхід у ширину йде рівнями за допомогою черги і використовує O(w) пам'яті, де w — найбільша ширина рівня; він потрібен, коли важлива відстань від кореня: мінімальна глибина (можна зупинитися на першому листі), вигляд дерева справа чи зліва, середні значення рівнів, зигзаг-обхід, з'єднання сусідів на рівні, серіалізація за рівнями. Для глибоких вузьких дерев BFS економніший за пам'яттю, для широких неглибоких — DFS.
+
+44. Один з розв'язків:
+
+   ```js
+   class TreeMap {
+     #root = null;
+     #size = 0;
+
+     constructor(compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0)) {
+       this.cmp = compare;
+     }
+
+     set(key, value) {
+       let parent = null;
+       let cur = this.#root;
+       let c = 0;
+       while (cur) {
+         c = this.cmp(key, cur.key);
+         if (c === 0) {
+           cur.value = value;
+           return this;
+         }
+         parent = cur;
+         cur = c < 0 ? cur.left : cur.right;
+       }
+       const n = { key, value, left: null, right: null };
+       if (!parent) this.#root = n;
+       else if (c < 0) parent.left = n;
+       else parent.right = n;
+       this.#size++;
+       return this;
+     }
+
+     #node(key) {
+       let cur = this.#root;
+       while (cur) {
+         const c = this.cmp(key, cur.key);
+         if (c === 0) return cur;
+         cur = c < 0 ? cur.left : cur.right;
+       }
+       return null;
+     }
+
+     get(key) {
+       return this.#node(key)?.value;
+     }
+
+     has(key) {
+       return this.#node(key) !== null;
+     }
+
+     delete(key) {
+       let parent = null;
+       let cur = this.#root;
+       while (cur && this.cmp(key, cur.key) !== 0) {
+         parent = cur;
+         cur = this.cmp(key, cur.key) < 0 ? cur.left : cur.right;
+       }
+       if (!cur) return false;
+       if (cur.left && cur.right) {
+         let sp = cur;
+         let s = cur.right;
+         while (s.left) {
+           sp = s;
+           s = s.left;
+         }
+         cur.key = s.key;
+         cur.value = s.value;
+         parent = sp;
+         cur = s;
+       }
+       const child = cur.left ?? cur.right;
+       if (!parent) this.#root = child;
+       else if (parent.left === cur) parent.left = child;
+       else parent.right = child;
+       this.#size--;
+       return true;
+     }
+
+     get size() {
+       return this.#size;
+     }
+
+     min() {
+       let n = this.#root;
+       while (n?.left) n = n.left;
+       return n?.key;
+     }
+
+     max() {
+       let n = this.#root;
+       while (n?.right) n = n.right;
+       return n?.key;
+     }
+
+     floorKey(key) {
+       let cur = this.#root;
+       let best;
+       while (cur) {
+         const c = this.cmp(key, cur.key);
+         if (c === 0) return cur.key;
+         if (c > 0) {
+           best = cur.key;
+           cur = cur.right;
+         } else cur = cur.left;
+       }
+       return best;
+     }
+
+     ceilingKey(key) {
+       let cur = this.#root;
+       let best;
+       while (cur) {
+         const c = this.cmp(key, cur.key);
+         if (c === 0) return cur.key;
+         if (c < 0) {
+           best = cur.key;
+           cur = cur.left;
+         } else cur = cur.right;
+       }
+       return best;
+     }
+
+     rangeKeys(lo, hi) {
+       const out = [];
+       const stack = [];
+       let cur = this.#root;
+       while (cur || stack.length) {
+         while (cur) {
+           stack.push(cur);
+           cur = this.cmp(cur.key, lo) > 0 ? cur.left : null;
+         }
+         cur = stack.pop();
+         if (this.cmp(cur.key, hi) > 0) break;
+         if (this.cmp(cur.key, lo) >= 0) out.push(cur.key);
+         cur = cur.right;
+       }
+       return out;
+     }
+
+     *[Symbol.iterator]() {
+       const stack = [];
+       let cur = this.#root;
+       while (cur || stack.length) {
+         while (cur) {
+           stack.push(cur);
+           cur = cur.left;
+         }
+         cur = stack.pop();
+         yield [cur.key, cur.value];
+         cur = cur.right;
+       }
+     }
+
+     get height() {
+       let h = -1;
+       let level = this.#root ? [this.#root] : [];
+       while (level.length) {
+         h++;
+         level = level.flatMap((n) => [n.left, n.right].filter(Boolean));
+       }
+       return h;
+     }
+   }
+
+   let seed = 31;
+   const rand = (m) => (seed = (seed * 16807) % 2147483647) % m;
+   const tm = new TreeMap();
+   const ref = new Map();
+   let ok = true;
+   for (let i = 0; i < 3000; i++) {
+     const k = rand(500);
+     if (rand(3) === 0) ok &&= tm.delete(k) === ref.delete(k);
+     else {
+       tm.set(k, i);
+       ref.set(k, i);
+     }
+   }
+   const keys = [...ref.keys()].sort((a, b) => a - b);
+   ok &&= JSON.stringify([...tm].map(([k]) => k)) === JSON.stringify(keys);
+   ok &&= tm.min() === keys[0] && tm.max() === keys.at(-1) && tm.size === ref.size;
+   ok &&= tm.floorKey(250) === keys.filter((k) => k <= 250).at(-1) && tm.ceilingKey(250) === keys.find((k) => k >= 250);
+   ok &&= JSON.stringify(tm.rangeKeys(100, 140)) === JSON.stringify(keys.filter((k) => k >= 100 && k <= 140));
+   const words = new TreeMap((a, b) => a.localeCompare(b));
+   for (const w of ["pear", "Apple", "banana", "apple"]) words.set(w, w.length);
+   console.log(ok, tm.height < 30, [...words].map(([k]) => k), words.floorKey("c"), words.ceilingKey("c"));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true true [ 'apple', 'Apple', 'banana', 'pear' ] banana pear
+   ```
+
+45. Один з розв'язків:
+
+   ```js
+   class BSTIterator {
+     #stack = [];
+     constructor(root) {
+       this.#pushLeft(root);
+     }
+     #pushLeft(n) {
+       for (; n; n = n.left) this.#stack.push(n);
+     }
+     hasNext() {
+       return this.#stack.length > 0;
+     }
+     peek() {
+       return this.#stack.at(-1)?.value;
+     }
+     next() {
+       const n = this.#stack.pop();
+       this.#pushLeft(n.right);
+       return n.value;
+     }
+     get stackSize() {
+       return this.#stack.length;
+     }
+   }
+
+   function* mergeBSTs(a, b) {
+     const ia = new BSTIterator(a);
+     const ib = new BSTIterator(b);
+     while (ia.hasNext() || ib.hasNext()) {
+       if (!ib.hasNext() || (ia.hasNext() && ia.peek() <= ib.peek())) yield ia.next();
+       else yield ib.next();
+     }
+   }
+
+   const fromSorted = (arr, lo = 0, hi = arr.length - 1) => (lo > hi ? null : node(arr[(lo + hi) >> 1], fromSorted(arr, lo, ((lo + hi) >> 1) - 1), fromSorted(arr, ((lo + hi) >> 1) + 1, hi)));
+   const big = fromSorted(Array.from({ length: 1023 }, (_, i) => i));
+   const it = new BSTIterator(big);
+   let maxStack = 0;
+   let count = 0;
+   while (it.hasNext()) {
+     maxStack = Math.max(maxStack, it.stackSize);
+     it.next();
+     count++;
+   }
+   const merged = [...mergeBSTs(fromLevels([4, 2, 6, 1, 3]), fromLevels([5, 0, 8, null, null, 7]))];
+   console.log(count, maxStack, merged, [...mergeBSTs(null, fromLevels([1]))]);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 1023 10 [
+   ▶   0, 1, 2, 3, 4,
+   ▶   5, 6, 7, 8
+   ▶ ] [ 1 ]
+   ```
+
+46. Один з розв'язків:
+
+   ```js
+   function serialize(root) {
+     const out = [];
+     const queue = [root];
+     for (let h = 0; h < queue.length; h++) {
+       const n = queue[h];
+       if (n) {
+         out.push(n.value);
+         queue.push(n.left, n.right);
+       } else out.push(null);
+     }
+     while (out.length && out.at(-1) === null) out.pop();
+     return JSON.stringify(out);
+   }
+
+   function deserialize(str) {
+     return fromLevels(JSON.parse(str));
+   }
+
+   const cases = ["[1,2,3,null,null,4,5]", "[]", "[1]", "[5,4,8,11,null,13,4,7,2,null,null,null,1]"];
+   const roundTrips = cases.map((c) => serialize(deserialize(c)) === c);
+   let chain = null;
+   for (let i = 9999; i >= 0; i--) chain = node(i, null, chain);
+   const s = serialize(chain);
+   const back = deserialize(s);
+   let depth = 0;
+   for (let n = back; n; n = n.right) depth++;
+   console.log(roundTrips, s.length > 10000, depth, serialize(back) === s);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ true, true, true, true ] true 10000 true
+   ```
+
+47. Один з розв'язків:
+
+   ```js
+   function verticalOrder(root) {
+     if (!root) return [];
+     const entries = [];
+     const queue = [[root, 0, 0]];
+     for (let h = 0; h < queue.length; h++) {
+       const [n, row, col] = queue[h];
+       entries.push([col, row, n.value]);
+       if (n.left) queue.push([n.left, row + 1, col - 1]);
+       if (n.right) queue.push([n.right, row + 1, col + 1]);
+     }
+     entries.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+     const columns = new Map();
+     for (const [col, , value] of entries) {
+       if (!columns.has(col)) columns.set(col, []);
+       columns.get(col).push(value);
+     }
+     return [...columns.values()];
+   }
+
+   console.log(verticalOrder(fromLevels([3, 9, 20, null, null, 15, 7])), verticalOrder(fromLevels([1, 2, 3, 4, 6, 5, 7])), verticalOrder(null));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ [ 9 ], [ 3, 15 ], [ 20 ], [ 7 ] ] [ [ 4 ], [ 2 ], [ 1, 5, 6 ], [ 3 ], [ 7 ] ] []
+   ```
+
+48. Один з розв'язків:
+
+   ```js
+   function maxPathSum(root) {
+     const gain = new Map();
+     let best = -Infinity;
+     const stack = [[root, false]];
+     while (stack.length) {
+       const [n, visited] = stack.pop();
+       if (!n) continue;
+       if (!visited) {
+         stack.push([n, true], [n.right, false], [n.left, false]);
+         continue;
+       }
+       const l = Math.max(0, gain.get(n.left) ?? 0);
+       const r = Math.max(0, gain.get(n.right) ?? 0);
+       best = Math.max(best, n.value + l + r);
+       gain.set(n, n.value + Math.max(l, r));
+     }
+     return best;
+   }
+
+   console.log(maxPathSum(fromLevels([1, 2, 3])), maxPathSum(fromLevels([-10, 9, 20, null, null, 15, 7])), maxPathSum(fromLevels([-3])), maxPathSum(fromLevels([2, -1, -2])), maxPathSum(fromLevels([5, 4, 8, 11, null, 13, 4, 7, 2, null, null, null, 1])));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 6 42 -3 2 48
+   ```
+
+49. Один з розв'язків:
+
+   ```js
+   class OrderStatisticBST {
+     root = null;
+
+     static #size(n) {
+       return n ? n.size : 0;
+     }
+
+     insert(key) {
+       const path = [];
+       let cur = this.root;
+       while (cur) {
+         if (key === cur.key) return false;
+         path.push(cur);
+         cur = key < cur.key ? cur.left : cur.right;
+       }
+       const n = { key, left: null, right: null, size: 1 };
+       const parent = path.at(-1);
+       if (!parent) this.root = n;
+       else if (key < parent.key) parent.left = n;
+       else parent.right = n;
+       for (const p of path) p.size++;
+       return true;
+     }
+
+     rank(key) {
+       let r = 0;
+       let cur = this.root;
+       while (cur) {
+         if (key <= cur.key) cur = cur.left;
+         else {
+           r += OrderStatisticBST.#size(cur.left) + 1;
+           cur = cur.right;
+         }
+       }
+       return r;
+     }
+
+     select(k) {
+       let cur = this.root;
+       while (cur) {
+         const leftSize = OrderStatisticBST.#size(cur.left);
+         if (k < leftSize) cur = cur.left;
+         else if (k === leftSize) return cur.key;
+         else {
+           k -= leftSize + 1;
+           cur = cur.right;
+         }
+       }
+       return undefined;
+     }
+   }
+
+   let seed = 77;
+   const rand = (m) => (seed = (seed * 16807) % 2147483647) % m;
+   const t = new OrderStatisticBST();
+   const set = new Set();
+   for (let i = 0; i < 2000; i++) {
+     const k = rand(5000);
+     t.insert(k);
+     set.add(k);
+   }
+   const sorted = [...set].sort((a, b) => a - b);
+   const selectOk = sorted.every((k, i) => t.select(i) === k);
+   const rankOk = [0, 1, 2500, 4999, 5000].every((q) => t.rank(q) === sorted.filter((k) => k < q).length);
+   console.log(selectOk, rankOk, t.root.size === sorted.length, t.select(sorted.length), t.select(0) === sorted[0]);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true true true undefined true
+   ```
+
+50. Один з розв'язків:
+
+   ```js
+   function render(root) {
+     const out = [];
+     const walk = (n, prefix, side) => {
+       if (!n) return;
+       const isRoot = side === null;
+       walk(n.right, isRoot ? "" : prefix + (side === "right" ? "    " : "│   "), "right");
+       out.push(`${prefix}${isRoot ? "" : side === "right" ? "┌── " : "└── "}${n.value}`);
+       walk(n.left, isRoot ? "" : prefix + (side === "right" ? "│   " : "    "), "left");
+     };
+     walk(root, "", null);
+     return out.join("\n");
+   }
+
+   const insert = (n, v) => (!n ? node(v) : v < n.value ? ((n.left = insert(n.left, v)), n) : ((n.right = insert(n.right, v)), n));
+   let root = null;
+   for (const v of [8, 3, 10, 1, 6, 14, 4, 7, 13]) root = insert(root, v);
+   console.log(render(root));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶     ┌── 14
+   ▶     │   └── 13
+   ▶ ┌── 10
+   ▶ 8
+   ▶ │       ┌── 7
+   ▶ │   ┌── 6
+   ▶ │   │   └── 4
+   ▶ └── 3
+   ▶     └── 1
+   ```

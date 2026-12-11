@@ -1,560 +1,1388 @@
-# WeakMap — колекція ключ-значення зі «слабкими» ключами-об'єктами (ES6)
+# WeakMap — словник, що не тримає ключі
 
-## 1. Що таке WeakMap і чим він відрізняється від Map
+`WeakMap` — колекція пар «ключ → значення», де ключ — об'єкт (або незареєстрований символ), і мапа тримає його **слабко**: якщо на ключ більше ніхто не посилається, збирач сміття видаляє об'єкт разом із записом. Це інструмент для **метаданих про чужі об'єкти**: приватний стан, кеші обчислень, позначки, зв'язки, які мають жити рівно стільки, скільки живе сам об'єкт, — без ризику витоку пам'яті й без змін у самому об'єкті.
 
-`WeakMap` — це «родич» `Map`, який зберігає пари ключ-значення, але з трьома фундаментальними обмеженнями, що роблять його спеціальним інструментом, а не просто «полегшеною версією» `Map`:
+Пов'язані нотатки: [Map.md](../Map/Map.md), [WeakSet.md](../WeakSet/WeakSet.md), [WeakRef.md](../WeakRef/WeakRef.md), [Object.md](../Object/Object.md), [Symbol.md](../Symbol/Symbol.md), [Proxy.md](../Proxy/Proxy.md).
 
-1. ключами можуть бути лише об'єкти (і, з ES2023, **незареєстровані** symbol'и — створені через `Symbol()`, але **не** через `Symbol.for()`) — жодних рядків, чисел, boolean;
-2. посилання на ключ «слабке» (weak reference) — не заважає збирачу сміття (garbage collector) видалити цей об'єкт;
-3. `WeakMap` не iterable — немає `keys()`/`values()`/`entries()`/`forEach()`/`size` — вміст неможливо «перелічити».
+## 1. API
 
-```js
-const weakMap = new WeakMap();
-const keyObj1 = { id: 1 };
-weakMap.set(keyObj1, "private data for keyObj1");
-console.log(weakMap.get(keyObj1)); // "private data for keyObj1"
+У `WeakMap` лише чотири методи — усі за ключем:
 
-// weakMap.set("string", "value"); // TypeError: Invalid value used as weak map key
-```
-
-## 2. Створення WeakMap
-
-```js
-// а) порожній WeakMap
-const emptyWeakMap = new WeakMap();
-
-// б) WeakMap одразу з даними — приймає iterable з пар [об'єкт-ключ, значення]
-const objKey1 = {};
-const objKey2 = {};
-const filledWeakMap = new WeakMap([
-  [objKey1, "value 1"],
-  [objKey2, "value 2"],
-]);
-console.log(filledWeakMap.get(objKey1)); // "value 1"
-```
-
-На відміну від `Map`, `WeakMap` не можна створити «порожнім і подивитись», скільки в ньому елементів, чи скопіювати весь вміст — немає жодного способу отримати повний список записів (це навмисне обмеження).
-
-## 3. weakMap.set(keyObj, value) — додавання / оновлення
-
-```js
-const configWeakMap = new WeakMap();
-const configOwner = {};
-configWeakMap.set(configOwner, { theme: "dark" });
-configWeakMap.set(configOwner, { theme: "light" }); // оновлення — той самий ключ
-console.log(configWeakMap.get(configOwner)); // { theme: "light" }
-
-// set() повертає сам WeakMap — можна ланцюжком, як і в Map:
-const chainedWeakMap = new WeakMap().set(objKey1, 1).set(objKey2, 2);
-```
-
-## 4. weakMap.get(keyObj) — отримання значення
-
-```js
-console.log(configWeakMap.get(configOwner)); // { theme: "light" }
-console.log(configWeakMap.get({})); // undefined — це інший об'єкт у пам'яті!
-
-// важливо: пошук у WeakMap відбувається за посиланням на об'єкт,
-// а не за "вмістом" — навіть якщо два об'єкти виглядають однаково,
-// це різні ключі:
-const lookAlikeKey1 = { tag: "same shape" };
-const lookAlikeKey2 = { tag: "same shape" };
-const shapeWeakMap = new WeakMap();
-shapeWeakMap.set(lookAlikeKey1, "bound to the first object");
-console.log(shapeWeakMap.get(lookAlikeKey2)); // undefined — не той самий об'єкт
-```
-
-## 5. weakMap.has(keyObj) — перевірка наявності ключа
-
-```js
-console.log(configWeakMap.has(configOwner)); // true
-console.log(configWeakMap.has({})); // false — новий об'єкт, ключа нема
-```
-
-## 6. weakMap.delete(keyObj) — видалення запису
-
-```js
-console.log(configWeakMap.delete(configOwner)); // true — видалено
-console.log(configWeakMap.delete({})); // false — такого ключа й не було
-console.log(configWeakMap.has(configOwner)); // false
-```
-
-## 7. Чого в WeakMap немає — і чому саме
-
-Немає: `size`, `keys()`, `values()`, `entries()`, `forEach()`, `for...of`, `clear()`. Причина одна й та сама для всіх: об'єкт-ключ може бути видалений збирачем сміття в будь-який момент, непередбачувано для коду. Якби існував спосіб «перелічити» вміст `WeakMap`, результат залежав би від того, коли саме відпрацював garbage collector — а момент його роботи не визначений специфікацією й непередбачуваний. Тому будь-яка ітерованість `WeakMap` суперечила б самій ідеї «слабкості».
-
-```js
-// console.log(configWeakMap.size);      // undefined — властивості просто немає
-// for (const pair of configWeakMap) {}  // TypeError: configWeakMap is not iterable
-```
-
-## 8. Weak reference — що це означає на практиці
-
-«Звичайне» (сильне) посилання не дає збирачу сміття видалити об'єкт з пам'яті, поки на нього хтось посилається. `WeakMap` зберігає ключ інакше — це посилання не рахується під час пошуку «чи потрібен ще цей об'єкт комусь».
-
-```js
-let temporaryUser = { name: "temporary user" };
-const sessionDataWeakMap = new WeakMap();
-sessionDataWeakMap.set(temporaryUser, { lastLogin: "2026-09-04" });
-
-console.log(sessionDataWeakMap.get(temporaryUser)); // { lastLogin: "2026-09-04" }
-
-// коли єдине "звичайне" посилання на об'єкт зникає (обнуляється
-// або виходить зі scope) — об'єкт стає недосяжним для решти коду,
-// і при наступному циклі збирача сміття видаляється з пам'яті разом
-// із відповідним записом у WeakMap. Це відбувається автоматично,
-// без явного delete() з боку розробника:
-temporaryUser = null;
-// у майбутньому (непередбачувано коли саме) garbage collector звільнить
-// і сам об'єкт, і запис sessionDataWeakMap → { lastLogin: ... }
-```
-
-## 9. Головне застосування: «приватні» дані без витоку пам'яті
-
-Класичний патерн до появи приватних полів класу (`#field`) — зберігати «приватний» стан об'єкта окремо, в `WeakMap`, ключем до якого є сам публічний екземпляр:
-
-```js
-const _privateData = new WeakMap();
-
-class BankAccount {
-  constructor(owner, initialBalance) {
-    this.owner = owner; // публічне поле
-    _privateData.set(this, { balance: initialBalance }); // приватне — недоступне ззовні напряму
-  }
-
-  deposit(amount) {
-    const data = _privateData.get(this);
-    data.balance += amount;
-    return data.balance;
-  }
-
-  getBalance() {
-    return _privateData.get(this).balance;
-  }
-}
-
-const account = new BankAccount("Maria", 1000);
-console.log(account.deposit(500)); // 1500
-console.log(account.getBalance()); // 1500
-console.log(account.balance); // undefined — ззовні "приватні" дані недоступні
-console.log(Object.keys(account)); // ["owner"] — balance взагалі не видно на об'єкті
-```
-
-Коли `account` стане недосяжним (наприклад, вийде зі scope), і сам об'єкт, і його приватні дані в `_privateData` звільняться разом — на відміну від звичайного `Map`, де запис лишився б «висіти» назавжди, поки хтось явно не викличе `map.delete()`.
-
-Сучасна альтернатива для приватності — `#privateField` у класах:
-
-```js
-class ModernBankAccount {
-  #balance; // справжнє приватне поле, WeakMap для цього більше не обов'язковий
-  constructor(initialBalance) {
-    this.#balance = initialBalance;
-  }
-  getBalance() {
-    return this.#balance;
-  }
-}
-```
-
-`WeakMap` і сьогодні залишається корисним для метаданих про об'єкти, якими розробник не керує напряму (наприклад, DOM-елементи в браузері).
-
-## 10. Застосування: кешування результатів для об'єктів
-
-`WeakMap` ідеально підходить для кешу «результат обчислення для конкретного об'єкта» — коли об'єкт видаляється, кеш для нього звільняється сам, без ручного очищення й без ризику витоку пам'яті.
-
-```js
-const computationCache = new WeakMap();
-
-function expensiveComputation(dataObj) {
-  if (computationCache.has(dataObj)) {
-    console.log("from cache");
-    return computationCache.get(dataObj);
-  }
-  console.log("computing from scratch...");
-  const result = dataObj.values.reduce((sum, n) => sum + n, 0); // умовно "дорога" операція
-  computationCache.set(dataObj, result);
-  return result;
-}
-
-const dataset = { values: [1, 2, 3, 4, 5] };
-console.log(expensiveComputation(dataset)); // "computing from scratch..." → 15
-console.log(expensiveComputation(dataset)); // "from cache" → 15
-```
-
-## 11. Застосування: позначення DOM-елементів без витоку пам'яті (у браузері)
-
-Класичний приклад з реального світу: прив'язати метадані до DOM-елемента (наприклад, «чи вже ініціалізований обробник подій»), не боячись, що ці дані завадять елементу бути видаленим зі сторінки й звільненим з пам'яті, коли він видаляється з DOM.
-
-```js
-// const domElementMetadata = new WeakMap();
-// function initOnce(element) {
-//   if (domElementMetadata.has(element)) return; // вже ініціалізований
-//   domElementMetadata.set(element, { initialized: true });
-//   element.addEventListener("click", () => console.log("click!"));
-// }
-// коли element видаляється з DOM і на нього більше немає посилань,
-// запис у domElementMetadata теж автоматично зникає
-```
-
-## 12. WeakMap vs Map — коли що обирати
-
-| Критерій | Map | WeakMap |
+| Метод | Повертає | Складність |
 |---|---|---|
-| Тип ключа | будь-який | лише об'єкти (+ незареєстровані symbol) |
-| Керування пам'яттю | ручне (`map.delete()`/`clear()`) | автоматичне (garbage collection) |
-| Ітерованість | так (`keys`/`values`/`entries`/`forEach`) | ні — жодного способу перелічити |
-| `size` | є | немає |
-| Типове застосування | звичайні колекції даних | приватні/додаткові метадані для об'єктів, кеш «прив'язаний» до об'єкта |
+| `new WeakMap(iterable)` | мапу з пар `[key, value]` | O(n) |
+| `wm.set(key, value)` | саму мапу | O(1) в середньому |
+| `wm.get(key)` | значення або `undefined` | O(1) в середньому |
+| `wm.has(key)` | `boolean` | O(1) в середньому |
+| `wm.delete(key)` | `true`, якщо запис був | O(1) в середньому |
 
-Правило вибору: якщо потрібно зберігати дані, поки існує пов'язаний з ними об'єкт, і не думати про ручне очищення — `WeakMap`. Якщо потрібна повноцінна, передбачувана колекція з ітерацією — `Map` ([Map.md](../Map/Map.md)).
+Немає `size`, `clear`, `keys`, `values`, `entries`, `forEach` і `Symbol.iterator`.
 
-## 13. Основа: збирач сміття і «досяжність»
-
-Щоб зрозуміти `WeakMap`, потрібно розуміти, як JavaScript вирішує, що об'єкт можна видалити з пам'яті.
-
-**Досяжність (reachability).** Рушій має набір **коренів (roots)**: глобальні змінні, локальні змінні активних функцій, стек викликів. Об'єкт **досяжний**, якщо до нього можна дійти від якогось кореня **по ланцюжку посилань**. Недосяжні об'єкти — сміття.
-
-```
- корінь ──▶ A ──▶ B           A і B досяжні
-            │
-            └──▶ C            C досяжний
-
-            D ──▶ E           D і E недосяжні (на D ніхто не посилається) → сміття
+```js
+const meta = new WeakMap();
+const user = { name: "Ann" };
+meta.set(user, { visits: 1 }).set(globalThis, "global");
+console.log(meta.get(user), meta.has(user), meta.get({ name: "Ann" }));
+console.log(meta.size, typeof meta.keys, typeof meta[Symbol.iterator], meta.delete(user), meta.has(user));
+console.log(meta);
 ```
 
-Збирач сміття (mark-and-sweep) **позначає** усе досяжне від коренів, а решту **видаляє**. Звичайне посилання — **сильне**: воно робить об'єкт досяжним. **Слабке** посилання — ні: воно не продовжує життя об'єкта.
+```text
+▶ { visits: 1 } true undefined
+▶ undefined undefined undefined true false
+▶ WeakMap { <items unknown> }
+```
 
-Поведінка колекцій:
+### Що може бути ключем
 
-| Колекція | Посилання на ключ/значення |
-|---|---|
-| `Map`, `Set`, масив, об'єкт | **сильні** — утримують елементи в пам'яті |
-| `WeakMap` (ключ), `WeakSet` (елемент) | **слабкі** — не утримують |
-| `WeakRef` | слабке посилання на один об'єкт |
+Ключ має бути значенням, яке «можна тримати слабко», тобто має ідентичність і може бути зібране: будь-який об'єкт (включно з масивами, функціями, класами, проксі) або **незареєстрований символ** (`Symbol("x")`). Примітиви й символи з глобального реєстру (`Symbol.for`) — заборонені: вони або не мають ідентичності, або живуть вічно.
 
-## 14. Перевірка: `Map` утримує, `WeakMap` ні
+```js
+const wm = new WeakMap();
+for (const key of [1, "str", null, undefined, true, 10n, Symbol.for("registered")]) {
+  try {
+    wm.set(key, 1);
+  } catch (e) {
+    console.log(String(key), e.name, e.message);
+  }
+}
+const local = Symbol("local");
+wm.set(local, "ok").set([], "array").set(() => {}, "fn").set(new Proxy({}, {}), "proxy");
+console.log(wm.get(local), wm.has(Symbol("local")));
+```
 
-Запуск із `node --expose-gc` та `WeakRef` для спостереження дає (перевірено):
+```text
+▶ 1 TypeError Invalid value used as weak map key
+▶ str TypeError Invalid value used as weak map key
+▶ null TypeError Invalid value used as weak map key
+▶ undefined TypeError Invalid value used as weak map key
+▶ true TypeError Invalid value used as weak map key
+▶ 10 TypeError Invalid value used as weak map key
+▶ Symbol(registered) TypeError Invalid value used as weak map key
+▶ ok false
+```
+
+Значення може бути будь-яким — обмеження стосується лише ключів.
+
+## 2. Що означає «слабко»
+
+Звичайне посилання тримає об'єкт живим: поки хтось досяжний із коренів (глобальні змінні, стек викликів, замикання) посилається на об'єкт, збирач сміття його не чіпає. `Map` — звичайний власник посилань: її ключі живі, поки жива мапа. `WeakMap` посилається на ключі так, що це посилання **не враховується** при визначенні досяжності.
 
 ```js
 const strong = new Map();
 const weak = new WeakMap();
-let refStrong, refWeak;
+const probe = new FinalizationRegistry((label) => console.log("collected:", label));
 
-(function () {
-  const k1 = {};
-  const k2 = {};
-  strong.set(k1, "x");
-  weak.set(k2, "y");
-  refStrong = new WeakRef(k1);
-  refWeak = new WeakRef(k2);
-})();   // k1 і k2 вийшли зі scope: ніхто, крім колекцій, на них не посилається
+let a = { label: "in Map" };
+let b = { label: "in WeakMap" };
+strong.set(a, "data");
+weak.set(b, "data");
+probe.register(a, "a");
+probe.register(b, "b");
+a = null;
+b = null;
 
-gc();   // примусове збирання (лише з --expose-gc, для експерименту)
-
-refStrong.deref();  // { }       — Map утримує ключ: він живий (витік пам'яті)
-refWeak.deref();    // undefined — WeakMap не утримує: об'єкт зібрано
+await new Promise((resolve) => setTimeout(resolve, 0));
+globalThis.gc();
+await new Promise((resolve) => setTimeout(resolve, 0));
+console.log("Map still holds:", strong.size, [...strong.keys()][0].label);
 ```
 
-Саме це і є **витік пам'яті**: об'єкт у звичайному `Map` не зникне, доки хтось явно не викличе `delete`.
-
-## 15. Ефемерони: значення не утримує ключ
-
-Цікавий випадок: якщо **значення** посилається на власний **ключ**, чи не утримає воно ключ у пам'яті? Ні. `WeakMap` — це **ефемерон**: значення досяжне лише поки досяжний ключ. Перевірено:
-
-```js
-const wm = new WeakMap();
-(function () {
-  const key = {};
-  wm.set(key, { back: key });   // значення посилається на ключ
-  ref = new WeakRef(key);
-})();
-gc();
-ref.deref();   // undefined — зібрано разом із записом, цикл «ключ ↔ значення» не заважає
+```text
+▶ collected: b
+▶ Map still holds: 1 in Map
 ```
 
-Якби `WeakMap` був просто «слабкими ключами, сильними значеннями», такий цикл утримував би запис вічно.
+Об'єкт `b` зібрано, бо єдине посилання на нього — слабке. Об'єкт `a` живий: на нього посилається `Map`.
 
-## 16. Ключі-символи (ES2023)
+У прикладах `gc()` викликається після `await`: об'єкт, з якого щойно створили `WeakRef` чи викликали `deref()`, рушій зобов'язаний тримати живим до кінця поточного синхронного завдання. Детально — у [WeakRef.md](../WeakRef/WeakRef.md).
 
-Ключем може бути **незареєстрований** символ (створений через `Symbol()`), а також well-known символи (`Symbol.iterator`). Зареєстровані через `Symbol.for()` — **ні**, бо реєстр тримає їх назавжди (слабкість була б неможливою). Перевірено:
+### Ефемерони: значення живе, поки живий ключ
+
+Запис `WeakMap` — це **ефемерон**: значення досяжне через мапу, лише поки досяжний ключ. Тому значення може посилатися на свій ключ (навіть циклічно), і це не завадить зібрати обидва. Зі звичайним `Map` така пара ніколи б не звільнилась.
 
 ```js
-const wm = new WeakMap();
-wm.set(Symbol("local"), 1);     // ок
-wm.set(Symbol.for("shared"), 1); // TypeError: Invalid value used as weak map key
+const registry = new WeakMap();
+const watch = new FinalizationRegistry((label) => console.log("collected:", label));
+
+let node = { id: 1 };
+registry.set(node, { owner: node, payload: new Array(1000).fill(0) });
+watch.register(node, "node with self-referencing value");
+const valueRef = new WeakRef(registry.get(node));
+node = null;
+
+await new Promise((resolve) => setTimeout(resolve, 0));
+globalThis.gc();
+await new Promise((resolve) => setTimeout(resolve, 0));
+console.log("value collected too:", valueRef.deref() === undefined);
 ```
 
-## 17. `WeakRef` та `FinalizationRegistry`
-
-- **`WeakRef`** — слабке посилання на **один** об'єкт: `ref.deref()` повертає об'єкт або `undefined`, якщо його зібрано. Корисно для кешів, де запис можна «втратити».
-- **`FinalizationRegistry`** — реєструє callback, який викличеться **після** збирання об'єкта (для очищення зовнішніх ресурсів). Перевірено: після `gc()` callback спрацював.
-
-```js
-const registry = new FinalizationRegistry((token) => console.log("зібрано:", token));
-registry.register(someObject, "token-1");
+```text
+▶ collected: node with self-referencing value
+▶ value collected too: true
 ```
 
-**Важливо:** момент збирання сміття **не детермінований**. Ніколи не будуй логіку, яка залежить від того, **коли** саме зникне запис. `WeakRef`/`FinalizationRegistry` — інструменти для оптимізації та очищення, а не для бізнес-логіки.
+## 3. Чому немає `size` і ітерації
 
-## 18. `WeakMap` чи `#private` поля
+Момент збирання сміття недетермінований: він залежить від тиску на пам'ять, поколінь купи, внутрішніх евристик рушія. Якби `WeakMap` дозволяла перелічити ключі чи дізнатися їхню кількість, програма бачила б, коли саме відпрацював GC, і поводилася б по-різному на різних запусках і рушіях. Тому специфікація свідомо забороняє все, що дозволило б спостерігати збирання: дістати значення можна лише маючи ключ — а маючи ключ, ви його й тримаєте.
 
-Приватні поля класу (`#x`) — сучасний спосіб інкапсуляції: швидше, зручніше, є перевірка належності (**brand check**):
+Наслідки:
+
+- `WeakMap` не замінює `Map`, якщо потрібен перелік, підрахунок або серіалізація.
+- Немає `clear`: щоб «очистити» мапу, створюють нову.
+- Налагодження складніше: у DevTools вміст видно, а в коді — ні.
+- `structuredClone` і `JSON` не підтримують `WeakMap`.
 
 ```js
-class A {
-  #x = 1;
-  static isA(o) { return #x in o; }   // true лише для справжніх екземплярів A
+try {
+  structuredClone(new WeakMap());
+} catch (e) {
+  console.log(e.name);
 }
-A.isA(new A());  // true
-A.isA({});       // false
+console.log(JSON.stringify({ wm: new WeakMap() }), Object.prototype.toString.call(new WeakMap()));
 ```
 
-Перевірено запуском. Тому для нових класів — `#private`. `WeakMap` потрібен, коли:
+```text
+▶ DataCloneError
+▶ {"wm":{}} [object WeakMap]
+```
 
-- об'єкти **не твої** (DOM-елементи, об'єкти бібліотек, вбудовані типи) — не можна додати поле в клас;
-- метаданих багато/вони тимчасові й прив'язані до **довільних** об'єктів (кеш, лічильники, «вже оброблено»);
-- треба зберігати дані про об'єкт **поза** ним (не змінюючи форму об'єкта та не потрапляючи в його `Object.keys`/JSON).
+## 4. Застосування
 
-## 19. Типові помилки
+### Приватні дані екземплярів
 
-1. Використовувати рядки/числа як ключі → `TypeError`.
-2. Очікувати `size`, `keys`, `forEach`, `clear` (їх немає).
-3. Створювати «новий об'єкт-літерал» як ключ і шукати його (`get({})` → `undefined`: інше посилання).
-4. Покладатися на **момент** очищення запису.
-5. Зберігати в `WeakMap` значення, на які є **сильні** посилання ззовні, і дивуватись, що вони не зникають (зникає запис, лише коли недосяжний **ключ**).
-6. Використовувати `WeakMap` як «обмежений кеш» (він не обмежує розмір; для цього LRU на `Map`).
-7. Плутати `WeakMap` і `WeakRef`.
-8. Використовувати зареєстровані символи (`Symbol.for`) як ключі.
+До появи полів `#private` приватний стан класів зберігали у `WeakMap`, де ключ — екземпляр. Цей прийом досі корисний, коли треба приховати дані для об'єктів, які створює не ваш клас (функції-фабрики, проксі, чужі екземпляри), або поділити приватний стан між кількома класами модуля.
 
-## 20. Алгоритм: коли брати WeakMap
+```js
+const internals = new WeakMap();
 
-1. Дані **прив'язані до часу життя** конкретного об'єкта, і ти не хочеш про них турбуватися → `WeakMap`.
-2. Чужі об'єкти (DOM, бібліотеки) → `WeakMap`; свої класи → `#private`.
-3. Потрібні `size`, перебір, строкові ключі → `Map`.
-4. Потрібно обмежити розмір → LRU, а не `WeakMap`.
-5. Не залежи від моменту збирання сміття.
-6. Лише «є чи нема» для об'єкта → `WeakSet`.
+class Counter {
+  constructor(start) {
+    internals.set(this, { count: start });
+  }
+  increment() {
+    internals.get(this).count++;
+    return this;
+  }
+  get value() {
+    return internals.get(this).count;
+  }
+}
 
-## Підсумок
+const c = new Counter(5).increment().increment();
+console.log(c.value, Object.keys(c), JSON.stringify(c), c.count);
+```
 
-- `WeakMap`: пари ключ-значення, де ключ — обов'язково об'єкт, а посилання на нього «слабке» (не заважає garbage collection).
-- Методи: `set()`/`get()`/`has()`/`delete()` — той самий інтерфейс, що в `Map`.
-- Немає `size`, `keys`/`values`/`entries`/`forEach`, не ітерований — навмисно, бо вміст може непередбачувано зникати через збирач сміття.
-- Пошук за ключем — за посиланням, а не за вмістом об'єкта.
-- Коли об'єкт-ключ стає недосяжним, garbage collector автоматично звільняє і сам об'єкт, і відповідний запис у `WeakMap`.
-- Головні застосування: приватні дані об'єктів (до появи `#field`), кешування «прив'язане» до об'єкта, метадані для DOM-елементів.
-- Вибирай `WeakMap` замість `Map`, коли потрібне автоматичне «прибирання за собою» пам'яті, а не звичайна, ітерована колекція.
-- Модель: збирач сміття видаляє недосяжні об'єкти; `Map`/`Set` утримують елементи (сильні посилання), `WeakMap`/`WeakSet` — ні (перевірено з `gc()` і `WeakRef`).
-- Ефемерони: значення, що посилається на свій ключ, не утримує його.
-- Ключі-символи: незареєстровані (`Symbol()`), не `Symbol.for()`.
-- `WeakRef`/`FinalizationRegistry` — для оптимізації, момент збирання не детермінований.
-- Для власних класів краще `#private`; `WeakMap` — для чужих об'єктів і метаданих.
+```text
+▶ 7 [] {} undefined
+```
+
+| Критерій | `WeakMap` | `#private` |
+|---|---|---|
+| синтаксис | `internals.get(this).x` | `this.#x` |
+| доступ з різних класів модуля | так, через спільну мапу | лише в тілі класу |
+| перевірка «чи мій об'єкт» | `internals.has(obj)` | `#x in obj` |
+| приватні дані для чужих об'єктів | так | ні |
+| швидкість | пошук у хеш-таблиці | доступ як до звичайного поля |
+
+### Кеш обчислень, прив'язаний до об'єкта
+
+Якщо результат залежить лише від об'єкта і об'єкт незмінний, його кешують у `WeakMap`: повторний виклик — O(1), а коли об'єкт зникає, зникає і кеш. Так працюють мемоізовані селектори, кеші розміру DOM-вузлів, компільованих шаблонів, розібраних AST.
+
+```js
+const sizeCache = new WeakMap();
+let computations = 0;
+const deepSize = (obj) => {
+  if (sizeCache.has(obj)) return sizeCache.get(obj);
+  computations++;
+  const size = JSON.stringify(obj).length;
+  sizeCache.set(obj, size);
+  return size;
+};
+const doc = { title: "Report", rows: [1, 2, 3] };
+console.log(deepSize(doc), deepSize(doc), deepSize({ ...doc }), computations);
+```
+
+```text
+▶ 33 33 33 2
+```
+
+### Відвідані об'єкти в рекурсивних алгоритмах
+
+Глибоке клонування, порівняння, серіалізація графів з циклами — `WeakMap` «оригінал → копія» запобігає нескінченній рекурсії й зберігає спільні посилання. Слабкість тут не обов'язкова (мапа живе лише під час виклику), але `WeakMap` — ідіоматичний вибір: ключі завжди об'єкти, а ітерація не потрібна.
+
+```js
+function deepClone(value, seen = new WeakMap()) {
+  if (value === null || typeof value !== "object") return value;
+  if (seen.has(value)) return seen.get(value);
+  const copy = Array.isArray(value) ? [] : Object.create(Object.getPrototypeOf(value));
+  seen.set(value, copy);
+  for (const key of Reflect.ownKeys(value)) copy[key] = deepClone(value[key], seen);
+  return copy;
+}
+const shared = { n: 1 };
+const graph = { a: shared, b: shared };
+graph.self = graph;
+const cloned = deepClone(graph);
+console.log(cloned.self === cloned, cloned.a === cloned.b, cloned.a === shared);
+```
+
+```text
+▶ true true false
+```
+
+### Метадані бібліотек і фреймворків
+
+Реактивні системи (Vue, MobX) зберігають `WeakMap` «сирий об'єкт → проксі» і «об'єкт → залежності», щоб не створювати другий проксі для того самого об'єкта й не тримати покинуті об'єкти. Бібліотеки подій тримають `WeakMap` «DOM-вузол → обробники». Логери й трасувальники позначають запити id через `WeakMap` «запит → контекст».
+
+```js
+const proxies = new WeakMap();
+const reactive = (target) => {
+  if (proxies.has(target)) return proxies.get(target);
+  const proxy = new Proxy(target, {
+    set(t, key, value) {
+      console.log(`set ${String(key)} = ${value}`);
+      return Reflect.set(t, key, value);
+    },
+  });
+  proxies.set(target, proxy);
+  return proxy;
+};
+const raw = { count: 0 };
+const p1 = reactive(raw);
+const p2 = reactive(raw);
+p1.count++;
+console.log(p1 === p2, raw.count);
+```
+
+```text
+▶ set count = 1
+▶ true 1
+```
+
+## 5. Пам'ять: `Map` проти `WeakMap`
+
+Глобальний кеш на `Map` з об'єктами-ключами — класичний витік: об'єкти, які застосунок уже «викинув», продовжують жити в кеші. Той самий кеш на `WeakMap` звільняється сам.
+
+```js
+const heapMb = () => Math.round(process.memoryUsage().heapUsed / 1024 / 1024);
+const fill = (cache) => {
+  for (let i = 0; i < 200; i++) cache.set({ id: i }, new Array(50_000).fill(i));
+};
+
+globalThis.gc();
+const base = heapMb();
+const strongCache = new Map();
+fill(strongCache);
+globalThis.gc();
+console.log("Map retains ~MB:", Math.round((heapMb() - base) / 10) * 10);
+
+strongCache.clear();
+globalThis.gc();
+const weakCache = new WeakMap();
+fill(weakCache);
+globalThis.gc();
+console.log("WeakMap retains ~MB:", Math.round((heapMb() - base) / 10) * 10);
+```
+
+```text
+▶ Map retains ~MB: 80
+▶ WeakMap retains ~MB: 0
+```
+
+Важливо: `WeakMap` звільняє запис лише тоді, коли **ключ** став недосяжним. Якщо значення тримає ключ сильним посиланням **через щось інше** (наприклад, глобальний масив), або ключ лежить ще в якійсь `Map`, витік залишається.
+
+## 6. Як `WeakMap` влаштована
+
+V8 реалізує `WeakMap` як хеш-таблицю ефемеронів (EphemeronHashTable). Ключ хешується ідентифікаційним хешем об'єкта (той самий, що й для `Map`). Під час позначення досяжних об'єктів GC спочатку не проходить через значення ефемеронів; значення позначається лише тоді, коли ключ уже виявився досяжним іншим шляхом. Це вимагає ітеративного доопрацювання (позначене значення може зробити досяжним ключ іншого ефемерона), тому велика кількість записів у `WeakMap` робить збирання сміття дорожчим. Після позначення записи з мертвими ключами видаляються з таблиці.
+
+Практичні наслідки:
+
+- операції `get`/`set`/`has` — O(1) в середньому, але трохи повільніші за `Map`;
+- мільйони записів у `WeakMap` збільшують паузи GC;
+- записи зникають не одразу після втрати посилань, а при наступному збиранні відповідного покоління.
+
+## 7. Обмеження й альтернативи
+
+| Потреба | Інструмент |
+|---|---|
+| метадані про об'єкт без впливу на його життя | `WeakMap` |
+| позначка «об'єкт належить множині» | [WeakSet.md](../WeakSet/WeakSet.md) |
+| слабке посилання на значення (а не ключ), кеш з переліком | `WeakRef` + `FinalizationRegistry` ([WeakRef.md](../WeakRef/WeakRef.md)) |
+| ключі-примітиви, перелік, розмір | `Map` з явним видаленням або LRU |
+| приватні поля власного класу | `#private` |
+| прив'язати дані до об'єкта без зміни форми | `WeakMap` (а не символьна властивість) |
+
+Ключі-рядки в `WeakMap` неможливі за визначенням: рядок `"user:1"` не має ідентичності й ніколи не «зникає». Кеш за рядковими id з автоматичним звільненням будують інакше: `Map` id → `WeakRef` на об'єкт.
+
+## Кілька способів зрозуміти
+
+**1. Як стікер на чужій речі.** `WeakMap` клеїть стікер з нотатками на об'єкт, не змінюючи сам об'єкт. Коли річ викидають, стікер іде на смітник разом з нею. Знайти стікер можна, лише тримаючи саму річ у руках.
+
+**2. Як приховане поле.** `wm.set(obj, v)` поводиться як `obj[secret] = v`, де `secret` — ключ, якого ніхто, крім власника мапи, не знає: дані невидимі для `Object.keys`, JSON, проксі й не змінюють форму об'єкта.
+
+**3. Як граф досяжності з особливими ребрами.** Для збирача сміття запис `WeakMap` — ребро «ключ → значення», яке діє лише тоді, коли ключ досяжний з іншого місця. Ця модель пояснює ефемерони, цикли між ключем і значенням і те, чому немає ітерації.
+
+**4. Як `Map`, в якої відібрали все, що залежить від часу GC.** Залишилися лише операції за відомим ключем; усе, що дозволило б побачити зникнення записів (`size`, `keys`, `clear`, ітерація), прибрано. Звідси правило вибору: якщо вам потрібна хоча б одна з цих операцій, вам потрібна не `WeakMap`.
+
+## Типові помилки
+
+| Помилка | Що відбувається | Як правильно |
+|---|---|---|
+| ключ-рядок чи число | `TypeError: Invalid value used as weak map key` | `Map` або об'єкт-ключ |
+| `Symbol.for("x")` як ключ | `TypeError`: зареєстровані символи живуть вічно | `Symbol("x")` |
+| очікувати `wm.size` чи `for...of` | `undefined` / `TypeError` | `Map` або окремий лічильник |
+| розраховувати на миттєве видалення | запис зникне лише після GC | не будувати логіку на моменті збирання |
+| значення тримає ключ через глобальну структуру | витік не зникає | перевірити всі шляхи до ключа |
+| той самий об'єкт-ключ ще й у `Map` | ключ ніколи не звільниться | прибрати сильне посилання |
+| кешувати результат для змінюваного об'єкта | застарілий кеш після мутації | інвалідація чи незмінні об'єкти |
+| `WeakMap` для мільйонів короткоживучих записів | дорогі паузи GC | переглянути архітектуру, інколи `Map` з явним видаленням |
+| тести, що перевіряють збирання без `--expose-gc` | нестабільні результати | явний `gc()` і `FinalizationRegistry` лише в тестах |
+
+## Шпаргалка
+
+```js
+new WeakMap([[obj, value]])  wm.set(obj, v)  wm.get(obj)  wm.has(obj)  wm.delete(obj)
+ключі: об'єкти, функції, масиви, проксі, Symbol("x")   не можна: примітиви, Symbol.for("x")
+немає: size, clear, keys, values, entries, forEach, for...of, JSON, structuredClone
+запис живе, поки досяжний ключ; значення не тримає ключ (ефемерон)
+приватні дані: internals.set(this, {...})  кеш: cache.get(obj) ?? compute(obj)  клон: seen = new WeakMap()
+```
 
 ## Задачі для закріплення
 
-26 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
-
 ### Рівень 1. Основи
 
-**1.** Що станеться при `new WeakMap().set(1, 'x')`?
+**1.** Що виведе код?
 
 ```js
-(() => { try { new WeakMap().set(1, 'x'); } catch (e) { return e.name + ': ' + e.message; } })()
+const wm = new WeakMap();
+const k = {};
+console.log(wm.set(k, 1) === wm, wm.get(k), wm.has(k), wm.get({}), wm.size);
 ```
 
-**2.** Які типи можуть бути ключами `WeakMap`?
+**2.** Що виведе код?
 
 ```js
-(() => { const w = new WeakMap(); const ok = []; for (const k of [{}, [], () => {}, Symbol('s'), Symbol.for('g'), 'str', 1, null]) { try { w.set(k, 1); ok.push(true); } catch { ok.push(false); } } return ok; })()
+const wm = new WeakMap();
+wm.set([], "array").set(function () {}, "fn").set(Symbol("s"), "symbol");
+console.log("ok");
+wm.set("key", 1);
 ```
 
-**3.** Що поверне `get` для відсутнього ключа і `has`?
+**3.** Що виведе код?
 
 ```js
-(() => { const w = new WeakMap(); const k = {}; w.set(k, 'v'); return [w.get(k), w.get({}), w.has(k), w.has({})]; })()
+const wm = new WeakMap();
+console.log(wm.has(1), wm.get("x"), wm.delete(null));
+wm.set(Symbol.for("app"), 1);
 ```
 
-**4.** Що повертає `set` і чи працює ланцюжок?
+**4.** Що виведе код?
 
 ```js
-(() => { const w = new WeakMap(); const a = {}, b = {}; return w.set(a, 1).set(b, 2) === w; })()
+const a = {};
+const b = a;
+const wm = new WeakMap([[a, "first"]]);
+wm.set(b, "second");
+console.log(wm.get(a), wm.get(b), a === b);
 ```
 
-**5.** Що повертає `delete` для існуючого й відсутнього ключа?
+**5.** Що виведе код?
 
 ```js
-(() => { const w = new WeakMap(); const k = {}; w.set(k, 1); return [w.delete(k), w.delete(k)]; })()
+const wm = new WeakMap();
+const key = { id: 1 };
+wm.set(key, "v");
+key.id = 2;
+console.log(wm.get(key), wm.has({ id: 2 }));
 ```
 
-**6.** Чи має `WeakMap` `size`, `keys`, `forEach`, `clear`?
+**6.** Що виведе код?
 
 ```js
-(() => { const w = new WeakMap(); return [w.size, typeof w.keys, typeof w.forEach, typeof w.clear, typeof w[Symbol.iterator]]; })()
+const wm = new WeakMap();
+const k = {};
+wm.set(k, "x");
+console.log(wm.delete(k), wm.delete(k), wm.has(k), typeof wm.clear, typeof wm.forEach);
 ```
 
-**7.** Що дасть `get(undefined)` і `has(null)`?
+**7.** Що виведе код?
 
 ```js
-(() => { const w = new WeakMap(); return [w.get(undefined), w.has(null), w.delete(1)]; })()
+const wm = new WeakMap([[{}, 1]]);
+console.log(Object.keys(wm), JSON.stringify(wm), String(wm));
+for (const entry of wm) console.log(entry);
 ```
 
-### Рівень 2. Методи й поведінка
-
-**8.** Що буде, якщо ключ-об'єкт `{}` створити в `set` і спробувати прочитати новим `{}`?
+**8.** Що виведе код?
 
 ```js
-(() => { const w = new WeakMap(); w.set({}, 1); return w.get({}); })()
+new WeakMap([[{}, 1], [2, 3]]);
 ```
 
-**9.** Що поверне `typeof` `WeakMap` і `Object.prototype.toString.call`?
+**9.** Що виведе код?
 
 ```js
-[typeof new WeakMap(), Object.prototype.toString.call(new WeakMap())]
+const sym = Symbol("token");
+const wm = new WeakMap([[sym, "secret"]]);
+console.log(wm.get(sym), wm.get(Symbol("token")), wm.has(sym), sym.description);
 ```
 
-**10.** Чи можна ініціалізувати `WeakMap` масивом пар?
+**10.** Що виведе код?
 
 ```js
-(() => { const a = {}, b = {}; const w = new WeakMap([[a, 1], [b, 2]]); return [w.get(a), w.get(b)]; })()
+const wm = new WeakMap();
+const k = {};
+wm.set(k, undefined);
+console.log(wm.has(k), wm.get(k), wm.get(k) ?? "default", wm.has({}));
 ```
 
-**11.** Що станеться при ініціалізації `new WeakMap([[1, 'x']])`?
+### Рівень 2. Слабкі посилання і GC
+
+**11.** Що виведе код?
 
 ```js
-(() => { try { new WeakMap([[1, 'x']]); } catch (e) { return e.name; } })()
+let key = { name: "temp" };
+const wm = new WeakMap([[key, "meta"]]);
+const ref = new WeakRef(key);
+key = null;
+await new Promise((r) => setTimeout(r, 0));
+globalThis.gc();
+await new Promise((r) => setTimeout(r, 0));
+console.log(ref.deref());
 ```
 
-**12.** Чи зберігає `WeakMap` ключ-символ (ES2023)? Глобальний `Symbol.for`?
+**12.** Що виведе код?
 
 ```js
-(() => { const w = new WeakMap(); const r = []; for (const s of [Symbol('a'), Symbol.for('b')]) { try { w.set(s, 1); r.push('ok'); } catch (e) { r.push(e.name); } } return r; })()
+let key = { name: "temp" };
+const m = new Map([[key, "meta"]]);
+const ref = new WeakRef(key);
+key = null;
+await new Promise((r) => setTimeout(r, 0));
+globalThis.gc();
+await new Promise((r) => setTimeout(r, 0));
+console.log(ref.deref(), m.size);
 ```
 
-**13.** Що дасть `WeakMap` над функцією-ключем?
+**13.** Що виведе код?
 
 ```js
-(() => { const w = new WeakMap(); const f = () => 1; w.set(f, 'meta'); return w.get(f); })()
+let key = { name: "k" };
+const wm = new WeakMap();
+wm.set(key, { back: key });
+const valueRef = new WeakRef(wm.get(key));
+key = null;
+await new Promise((r) => setTimeout(r, 0));
+globalThis.gc();
+await new Promise((r) => setTimeout(r, 0));
+console.log(valueRef.deref());
 ```
 
-**14.** Зробіть «приватні» дані об'єкта через `WeakMap`. Що поверне `getAge` і чи видно `age` в `Object.keys`?
+**14.** Що виведе код?
 
 ```js
-const priv = new WeakMap()
-class Person { constructor(name, age) { this.name = name; priv.set(this, { age }) } getAge() { return priv.get(this).age } }
+let key = { name: "k" };
+const keepAlive = [];
+const wm = new WeakMap();
+wm.set(key, "v");
+keepAlive.push(key);
+const ref = new WeakRef(key);
+key = null;
+await new Promise((r) => setTimeout(r, 0));
+globalThis.gc();
+await new Promise((r) => setTimeout(r, 0));
+console.log(ref.deref()?.name, wm.get(keepAlive[0]));
 ```
 
-### Рівень 3. Нюанси та пастки
-
-**15.** Напишіть мемоізацію результатів для об'єктів через `WeakMap`. Скільки обчислень для двох викликів з тим самим об'єктом?
+**15.** Що виведе код?
 
 ```js
-const cache = new WeakMap()
-let computed = 0
-function heavy(o) { if (!cache.has(o)) { computed++; cache.set(o, Object.keys(o).length) } return cache.get(o) }
+const wm = new WeakMap();
+let value = { payload: "big" };
+const key = {};
+wm.set(key, value);
+const ref = new WeakRef(value);
+value = null;
+await new Promise((r) => setTimeout(r, 0));
+globalThis.gc();
+await new Promise((r) => setTimeout(r, 0));
+console.log(ref.deref()?.payload, wm.get(key).payload);
 ```
 
-**16.** Напишіть `tag(obj, meta)` і `getTag(obj)` — позначки без зміни об'єкта.
+**16.** Що виведе код?
 
 ```js
-const tags = new WeakMap()
-const tag = (o, m) => tags.set(o, m)
-const getTag = o => tags.get(o)
+const log = [];
+const registry = new FinalizationRegistry((label) => log.push(label));
+const wm = new WeakMap();
+let a = {};
+let b = {};
+wm.set(a, b);
+wm.set(b, a);
+registry.register(a, "a");
+registry.register(b, "b");
+a = b = null;
+await new Promise((r) => setTimeout(r, 0));
+globalThis.gc();
+await new Promise((r) => setTimeout(r, 0));
+console.log(log.sort());
 ```
 
-**17.** Напишіть клас, що рахує кількість викликів методу на кожному екземплярі через `WeakMap`.
+**17.** Що виведе код?
 
 ```js
-const calls = new WeakMap()
-class Counter { hit() { calls.set(this, (calls.get(this) ?? 0) + 1); return calls.get(this) } }
+const outer = new WeakMap();
+let k1 = {};
+let k2 = {};
+outer.set(k1, k2);
+const inner = new WeakMap([[k2, "deep"]]);
+const ref2 = new WeakRef(k2);
+k2 = null;
+await new Promise((r) => setTimeout(r, 0));
+globalThis.gc();
+await new Promise((r) => setTimeout(r, 0));
+console.log(inner.get(ref2.deref()), ref2.deref() === outer.get(k1));
+k1 = null;
+await new Promise((r) => setTimeout(r, 0));
+globalThis.gc();
+await new Promise((r) => setTimeout(r, 0));
+console.log(ref2.deref());
 ```
 
-**18.** Напишіть `memoizeObjectFn(fn)` для функції від одного об'єкта.
+**18.** Що виведе код?
 
 ```js
-function memoizeObjectFn(fn) { const c = new WeakMap(); return o => { if (!c.has(o)) c.set(o, fn(o)); return c.get(o) } }
+const cache = new WeakMap();
+const fn = () => {};
+cache.set(fn, "fn meta");
+let closure = (() => {
+  const local = {};
+  cache.set(local, "local meta");
+  return () => local;
+})();
+const ref = new WeakRef(closure());
+await new Promise((r) => setTimeout(r, 0));
+globalThis.gc();
+await new Promise((r) => setTimeout(r, 0));
+console.log(cache.get(ref.deref()));
+closure = null;
+await new Promise((r) => setTimeout(r, 0));
+globalThis.gc();
+await new Promise((r) => setTimeout(r, 0));
+console.log(ref.deref(), cache.get(fn));
 ```
 
-**19.** Напишіть `nodeData(el)` — додаткові дані для DOM-подібних вузлів без витоку.
+### Рівень 3. Застосування
+
+**19.** Що виведе код?
 
 ```js
-const data = new WeakMap()
-function nodeData(el) { if (!data.has(el)) data.set(el, { clicks: 0 }); return data.get(el) }
+const priv = new WeakMap();
+class Account {
+  constructor(balance) {
+    priv.set(this, { balance });
+  }
+  get balance() {
+    return priv.get(this).balance;
+  }
+}
+const acc = new Account(100);
+console.log(acc.balance, acc, JSON.stringify(acc), Object.getOwnPropertyNames(acc));
 ```
 
-**20.** Напишіть `once(obj, fn)`: виконати `fn` лише раз для кожного об'єкта.
+**20.** Що виведе код?
 
 ```js
-const done = new WeakMap()
-function once(o, fn) { if (done.has(o)) return done.get(o); const r = fn(o); done.set(o, r); return r }
+const priv = new WeakMap();
+class Box {
+  constructor(v) {
+    priv.set(this, v);
+  }
+  static unwrap(box) {
+    return priv.get(box);
+  }
+}
+console.log(Box.unwrap(new Box(5)), Box.unwrap({}));
+const fake = Object.create(Box.prototype);
+console.log(fake instanceof Box, priv.has(fake));
+Box.prototype.valueOf = function () {
+  return priv.get(this).toFixed(1);
+};
+console.log(new Box(2) + "");
+fake.valueOf();
 ```
 
-**21.** Порівняйте `Map` і `WeakMap` за API: скільки спільних методів із `get/set/has/delete`?
+**21.** Що виведе код?
 
 ```js
-const shared = ['get', 'set', 'has', 'delete'].filter(m => m in Map.prototype && m in WeakMap.prototype)
+const memo = new WeakMap();
+let calls = 0;
+const total = (cart) => {
+  if (!memo.has(cart)) {
+    calls++;
+    memo.set(cart, cart.items.reduce((s, i) => s + i, 0));
+  }
+  return memo.get(cart);
+};
+const cart = { items: [1, 2, 3] };
+console.log(total(cart), total(cart));
+cart.items.push(4);
+console.log(total(cart), total({ items: cart.items }), calls);
 ```
 
-### Рівень 4. Практика й реалізація
-
-**22.** Напишіть `linkParent(child, parent)` і `parentOf(child)` без властивості на об'єкті.
+**22.** Що виведе код?
 
 ```js
-const parents = new WeakMap()
-const linkParent = (c, p) => parents.set(c, p)
-const parentOf = c => parents.get(c)
+const seen = new WeakMap();
+const stamp = (obj) => {
+  if (!seen.has(obj)) seen.set(obj, seen.counter = (seen.counter ?? 0) + 1);
+  return seen.get(obj);
+};
+const x = {};
+const y = {};
+console.log(stamp(x), stamp(y), stamp(x), seen.counter, Object.keys(seen));
 ```
 
-**23.** Напишіть `weakRefDemo`: `WeakRef` повертає значення через `deref()`. Що поверне `new WeakRef(obj).deref() === obj`?
+**23.** Що виведе код?
 
 ```js
-const ref = o => new WeakRef(o)
+const listeners = new WeakMap();
+const on = (target, fn) => {
+  if (!listeners.has(target)) listeners.set(target, []);
+  listeners.get(target).push(fn);
+};
+const emit = (target, e) => (listeners.get(target) ?? []).map((fn) => fn(e));
+const button = { id: "btn" };
+on(button, (e) => `a:${e}`);
+on(button, (e) => `b:${e}`);
+console.log(emit(button, "click"), emit({ id: "btn" }, "click"));
 ```
 
-**24.** Напишіть `privateCounter()` — лічильник із приватним станом у `WeakMap` та методами `inc`/`value`.
+**24.** Що виведе код?
 
 ```js
-const state = new WeakMap()
-class PC { constructor() { state.set(this, 0) } inc() { state.set(this, state.get(this) + 1); return this } value() { return state.get(this) } }
+const parents = new WeakMap();
+const makeChild = (parent, name) => {
+  const child = { name };
+  parents.set(child, parent);
+  return child;
+};
+const root = { name: "root" };
+const a = makeChild(root, "a");
+const b = makeChild(a, "b");
+const path = [];
+for (let n = b; n; n = parents.get(n)) path.push(n.name);
+console.log(path.join(" > "), "parent" in b);
 ```
 
-**25.** Чому `Object.freeze` не заважає запису в `WeakMap` для замороженого ключа?
+**25.** Що виведе код?
 
 ```js
-const w = new WeakMap()
+const cloneSeen = (value, seen = new WeakMap()) => {
+  if (typeof value !== "object" || value === null) return value;
+  if (seen.has(value)) return seen.get(value);
+  const copy = {};
+  seen.set(value, copy);
+  for (const k of Object.keys(value)) copy[k] = cloneSeen(value[k], seen);
+  return copy;
+};
+const a = { name: "a" };
+a.me = a;
+const c = cloneSeen(a);
+console.log(c.me === c, c === a, c.me.me.name);
 ```
 
-**26.** Напишіть `extendedInfo`: додайте метадані до вбудованого об'єкта (масив) без зміни прототипу.
+**26.** Що виведе код?
 
 ```js
-const info = new WeakMap()
+const wm = new WeakMap();
+const frozen = Object.freeze({ v: 1 });
+wm.set(frozen, "allowed");
+const sealed = Object.preventExtensions({});
+wm.set(sealed, "also allowed");
+console.log(wm.get(frozen), wm.get(sealed), Object.isFrozen(frozen));
 ```
+
+**27.** Що виведе код?
+
+```js
+const wm = new WeakMap();
+const k = {};
+wm.set(k, 1);
+const copy = new WeakMap();
+copy.set(k, wm.get(k) + 1);
+wm.delete(k);
+console.log(wm.has(k), copy.get(k), wm instanceof WeakMap, Object.getPrototypeOf(wm) === WeakMap.prototype);
+```
+
+**28.** Що виведе код?
+
+```js
+class TaggedMap extends WeakMap {
+  set(key, value) {
+    return super.set(key, `[${value}]`);
+  }
+}
+const k1 = {};
+const k2 = {};
+const t = new TaggedMap([[k1, "a"]]);
+t.set(k2, "b");
+console.log(t.get(k1), t.get(k2), t instanceof WeakMap);
+```
+
+**29.** Що виведе код?
+
+```js
+const visited = new WeakMap();
+const countVisits = (obj) => visited.set(obj, (visited.get(obj) ?? 0) + 1).get(obj);
+const page = {};
+countVisits(page);
+countVisits(page);
+console.log(countVisits(page), countVisits({}), visited.get(page));
+```
+
+**30.** Що виведе код?
+
+```js
+const cache = new WeakMap();
+const keyFor = (a, b) => [a, b];
+const a = {};
+const b = {};
+cache.set(keyFor(a, b), "result");
+console.log(cache.get(keyFor(a, b)));
+const pair = keyFor(a, b);
+cache.set(pair, "result");
+console.log(cache.get(pair));
+```
+
+### Рівень 4. Питання
+
+**31.** Чим `WeakMap` відрізняється від `Map` і чому в неї немає `size`, `clear` та ітерації?
+
+**32.** Що таке ефемерон і чому значення в `WeakMap`, що посилається на свій ключ, не заважає збиранню?
+
+**33.** Які значення можуть бути ключами `WeakMap` і чому примітиви та `Symbol.for` заборонені?
+
+**34.** Коли використовувати `WeakMap` для приватних даних, а коли поля `#private`?
+
+**35.** Чому кеш на `Map` з об'єктами-ключами може спричинити витік пам'яті і коли `WeakMap` його не врятує?
+
+**36.** Чому не можна покладатися на момент, коли запис зникає з `WeakMap`, і як тоді це тестувати?
+
+### Рівень 5. Практика
+
+**37.** Напишіть `memoizeByObject(fn)`, що кешує результат однопараметричної функції від об'єкта у `WeakMap`, а для примітивних аргументів — у `Map`. Виведіть кількість реальних викликів.
+
+**38.** Реалізуйте клас `Person` з приватними полями `name` і `age` через модульну `WeakMap`, методом `birthday()` і статичним `isPerson(obj)`, що відрізняє справжні екземпляри від підробок через `Object.create(Person.prototype)`.
+
+**39.** Напишіть `deepEqual(a, b)` для об'єктів з циклічними посиланнями: використайте `WeakMap` «об'єкт з `a` → об'єкт з `b`», щоб не зациклитися й перевірити, що цикли мають однакову структуру.
+
+**40.** Напишіть `assignIds()` — функцію, що повертає `idOf(obj)`: стабільний числовий id для кожного об'єкта (на кшталт `id()` у Python), без додавання властивостей до об'єкта.
+
+**41.** Напишіть `once(fn)` для методів: функція-обгортка, що для **кожного** `this` викликає `fn` лише раз і повертає збережений результат. Стан тримайте у `WeakMap` за `this`.
+
+**42.** Напишіть `createStore()` для «підписки на об'єкти»: `watch(obj, fn)` реєструє колбек, `notify(obj)` викликає всі колбеки об'єкта, `unwatch(obj, fn)` видаляє. Зберігайте `WeakMap` об'єкт → `Set` колбеків.
+
+**43.** Перевірте за допомогою `--expose-gc` і `FinalizationRegistry`, що після видалення DOM-подібного «вузла» з дерева його метадані у `WeakMap` більше не тримають вузол. Модель дерева — масив дітей у батька.
+
+**44.** Напишіть `ObjectPool`-подібний реєстр `lazy(obj, key, compute)`: обчислює значення для пари «об'єкт + рядковий ключ» лише раз і кешує його у `WeakMap` об'єкт → `Map` ключ → значення.
+
+**45.** Порівняйте утримання пам'яті: створіть 300 тимчасових об'єктів-ключів зі значеннями-масивами по 50 000 дробових чисел у `Map` і у `WeakMap`, втратьте посилання на ключі, викличте `gc()` і виведіть, скільки мегабайт (округлено до десятків) утримує кожна структура.
+
+**46.** Реалізуйте `reactive(target)` з кешем проксі у `WeakMap`: повторний виклик для того самого об'єкта повертає той самий проксі, виклик з уже-проксі повертає його ж (використайте другу `WeakMap` проксі → ціль), а вкладені об'єкти обгортаються ліниво при читанні.
+
+**47.** Напишіть `trackRequests()` для серверного коду: `begin(req)` прив'язує до об'єкта запиту контекст `{ id, start }`, `end(req, now)` повертає тривалість і видаляє контекст, `active(req)` перевіряє, чи запит у роботі. Час передається явно.
+
+**48.** Напишіть `serialize(value)`, що перетворює граф об'єктів з циклами й спільними посиланнями на JSON із посиланнями `{ "$ref": n }`, використовуючи `WeakMap` об'єкт → номер, і `deserialize`, що відновлює ті самі зв'язки.
+
+**49.** Напишіть `validateOnce(schema)`, що повертає функцію валідації об'єкта з кешем результатів у `WeakMap`, але інвалідує кеш, якщо об'єкт змінився: зберігайте разом з результатом «відбиток» `JSON.stringify(obj)`.
+
+**50.** Напишіть `weakMemo2(fn)` для функцій двох об'єктних аргументів через вкладені `WeakMap` (перший аргумент → `WeakMap` другого аргументу → результат). Перевірте з `gc()`, що втрата першого аргументу звільняє всю гілку кешу разом зі значенням.
 
 ### Відповіді
 
-1. `'TypeError: Invalid value used as weak map key'`
-2. `[true, true, true, true, false, false, false, false]`
-3. `['v', undefined, true, false]`
-4. `true`
-5. `[true, false]`
-6. `[undefined, 'undefined', 'undefined', 'undefined', 'undefined']`
-7. `[undefined, false, false]`
-8. `undefined`
-9. `['object', '[object WeakMap]']`
-10. `[1, 2]`
-11. `'TypeError'`
-12. `['ok', 'TypeError']`
-13. `'meta'`
-14. Виклик `(() => { const p = new Person('Ann', 30); return [p.getAge(), Object.keys(p), JSON.stringify(p)]; })()` → `[30, ['name'], '{"name":"Ann"}']`
-15. Виклик `(() => { const o = { a: 1, b: 2 }; heavy(o); heavy(o); heavy({ a: 1 }); return [heavy(o), computed]; })()` → `[2, 2]`
-16. Виклик `(() => { const o = {}; tag(o, 'important'); return [getTag(o), Object.keys(o), getTag({})]; })()` → `['important', [], undefined]`
-17. Виклик `(() => { const a = new Counter(), b = new Counter(); a.hit(); a.hit(); return [a.hit(), b.hit()]; })()` → `[3, 1]`
-18. Виклик `(() => { let n = 0; const f = memoizeObjectFn(o => (n++, o.x * 2)); const a = { x: 2 }; return [f(a), f(a), n, f({ x: 5 }), n]; })()` → `[4, 4, 1, 10, 2]`
-19. Виклик `(() => { const el = {}; nodeData(el).clicks++; nodeData(el).clicks++; return nodeData(el).clicks; })()` → `2`
-20. Виклик `(() => { let n = 0; const o = {}; once(o, () => ++n); once(o, () => ++n); return n; })()` → `1`
-21. Виклик `shared` → `['get', 'set', 'has', 'delete']`
-22. Виклик `(() => { const p = { name: 'p' }, c = {}; linkParent(c, p); return [parentOf(c).name, 'parent' in c]; })()` → `['p', false]`
-23. Виклик `(() => { const o = { a: 1 }; return ref(o).deref() === o; })()` → `true`
-24. Виклик `new PC().inc().inc().inc().value()` → `3`
-25. Виклик `(() => { const k = Object.freeze({}); w.set(k, 'ok'); return w.get(k); })()` → `'ok'`
-26. Виклик `(() => { const arr = [1, 2]; info.set(arr, { source: 'api' }); return [info.get(arr).source, Object.keys(arr)]; })()` → `['api', ['0', '1']]`
+1. `▶ true 1 true undefined undefined`
+
+2. Результат:
+
+   ```text
+   ▶ ok
+   💥 TypeError: Invalid value used as weak map key
+   ```
+
+3. Результат:
+
+   ```text
+   ▶ false undefined false
+   💥 TypeError: Invalid value used as weak map key
+   ```
+
+4. `▶ second second true`
+
+5. `▶ v false`
+
+6. `▶ true false false undefined undefined`
+
+7. Результат:
+
+   ```text
+   ▶ [] {} [object WeakMap]
+   💥 TypeError: wm is not iterable
+   ```
+
+8. `💥 TypeError: Invalid value used as weak map key`
+
+9. `▶ secret undefined true token`
+
+10. `▶ true undefined default false`
+
+11. `▶ undefined`
+
+12. `▶ { name: 'temp' } 1`
+
+13. `▶ undefined`
+
+14. `▶ k v`
+
+15. `▶ big big`
+
+16. `▶ [ 'a', 'b' ]`
+
+17. Результат:
+
+   ```text
+   ▶ deep true
+   ▶ undefined
+   ```
+
+18. Результат:
+
+   ```text
+   ▶ local meta
+   ▶ undefined fn meta
+   ```
+
+19. `▶ 100 Account {} {} []`
+
+20. Результат:
+
+   ```text
+   ▶ 5 undefined
+   ▶ true false
+   ▶ 2.0
+   💥 TypeError: Cannot read properties of undefined (reading 'toFixed')
+   ```
+
+21. Результат:
+
+   ```text
+   ▶ 6 6
+   ▶ 6 10 2
+   ```
+
+22. `▶ 1 2 1 2 [ 'counter' ]`
+
+23. `▶ [ 'a:click', 'b:click' ] []`
+
+24. `▶ b > a > root false`
+
+25. `▶ true false a`
+
+26. `▶ allowed also allowed true`
+
+27. `▶ false 2 true true`
+
+28. `▶ [a] [b] true`
+
+29. `▶ 3 1 3`
+
+30. Результат:
+
+   ```text
+   ▶ undefined
+   ▶ result
+   ```
+
+31. `Map` тримає ключі сильними посиланнями, приймає будь-які ключі, вміє рахувати й перелічувати записи. `WeakMap` приймає лише об'єкти й незареєстровані символи і тримає ключі слабко: якщо на ключ більше ніхто не посилається, GC збирає його разом із записом. Момент збирання недетермінований і залежить від рушія та тиску на пам'ять; якби можна було перелічити ключі чи дізнатися `size`, програма бачила б, коли відпрацював GC, і поводилася б непередбачувано. Тому специфікація залишила лише операції за відомим ключем (`get`, `set`, `has`, `delete`) — а маючи ключ, ви його й тримаєте, тож запис гарантовано живий. `clear` прибрали з тієї ж причини: замість нього створюють нову мапу.
+
+32. Ефемерон — пара «ключ → значення», у якій значення вважається досяжним через цю пару лише тоді, коли ключ досяжний якимось іншим шляхом. Збирач сміття спочатку позначає все досяжне без проходу через значення ефемеронів, потім для кожного ефемерона з уже позначеним ключем позначає значення, і повторює, поки з'являються нові позначені об'єкти. Якщо значення посилається на ключ (`wm.set(node, { owner: node })`), це посилання не допоможе ключу, бо саме значення стає досяжним лише через живий ключ. Якщо ключ не позначено ніде більше, обидва збираються. У `Map` така пара жила б вічно, поки жива мапа.
+
+33. Ключем може бути будь-яке значення з ідентичністю, яке можна зібрати: об'єкти, масиви, функції, класи, проксі, а з ES2023 — незареєстровані символи (`Symbol("x")`). Примітиви (числа, рядки, `boolean`, `null`, `undefined`, `bigint`) не мають ідентичності: рядок `"a"` можна створити знову будь-коли, тому неможливо сказати, коли він «став недосяжним», і запис жив би вічно. Символи з глобального реєстру (`Symbol.for("x")`) теж живуть вічно: той самий символ можна отримати знову за назвою. Спроба використати такий ключ кидає `TypeError: Invalid value used as weak map key`. Значення ж `WeakMap` можуть бути будь-якими.
+
+34. Для власного класу поля `#private` кращі: короткий синтаксис, швидкий доступ як до звичайного поля, перевірка бренду через `#x in obj`, а рушій гарантує, що поле неможливо прочитати ззовні. `WeakMap` потрібна, коли приватні дані належать об'єктам, створеним не вашим класом (фабричні функції, проксі, чужі екземпляри, DOM-вузли), коли кілька класів чи функцій модуля мають ділити той самий приватний стан, або коли код мусить працювати в середовищах без `#private`. Ціна `WeakMap` — пошук у хеш-таблиці на кожен доступ і громіздкий синтаксис `internals.get(this).x`. В обох випадках дані невидимі для `Object.keys`, JSON і проксі.
+
+35. `Map` тримає ключі сильно: об'єкти, які застосунок уже не використовує (відписані компоненти, завершені запити, видалені DOM-вузли), залишаються живими як ключі кешу разом із прив'язаними до них значеннями, і кеш росте без обмежень. `WeakMap` вирішує це для випадку, коли записи мають жити рівно стільки, скільки ключ. Вона не допоможе, якщо ключ досі тримає щось інше (той самий об'єкт лежить у глобальному масиві, іншій `Map`, замиканні обробника подій), якщо кеш за природою потребує ключів-рядків чи чисел (id, URL), або якщо ключі живуть довго, а значення великі й рідко потрібні — тоді треба обмежувати розмір кешу (LRU) або тримати значення через `WeakRef`.
+
+36. Специфікація не гарантує, коли (і чи взагалі) буде зібрано недосяжний об'єкт: рушій може відкласти збирання, зібрати лише молоде покоління, тримати об'єкт довше через оптимізації, а при достатній пам'яті ніколи не запустити повне збирання. Тому логіка програми не повинна залежати від зникнення записів — `WeakMap` гарантує лише, що вона сама не завадить збиранню. У тестах і для діагностики витоків запускають Node з `--expose-gc`, явно викликають `gc()`, дають циклу подій відпрацювати (`await` таймера), а факт збирання перевіряють через `WeakRef.deref()` чи `FinalizationRegistry`. Для пошуку витоків у застосунку використовують знімки купи в DevTools і порівнюють кількість об'єктів до й після сценарію.
+
+37. Один з розв'язків:
+
+   ```js
+   function memoizeByObject(fn) {
+     const weak = new WeakMap();
+     const strong = new Map();
+     return (arg) => {
+       const isWeakKey = (typeof arg === "object" && arg !== null) || typeof arg === "function";
+       const cache = isWeakKey ? weak : strong;
+       if (!cache.has(arg)) cache.set(arg, fn(arg));
+       return cache.get(arg);
+     };
+   }
+
+   let calls = 0;
+   const describe = memoizeByObject((x) => {
+     calls++;
+     return typeof x === "object" ? Object.keys(x).length : String(x).length;
+   });
+   const config = { a: 1, b: 2 };
+   console.log(describe(config), describe(config), describe("hello"), describe("hello"), describe({ a: 1, b: 2 }), calls);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 2 2 5 5 2 3
+   ```
+
+38. Один з розв'язків:
+
+   ```js
+   const state = new WeakMap();
+
+   class Person {
+     constructor(name, age) {
+       state.set(this, { name, age });
+     }
+
+     birthday() {
+       state.get(this).age++;
+       return this;
+     }
+
+     toString() {
+       const { name, age } = state.get(this);
+       return `${name} (${age})`;
+     }
+
+     static isPerson(obj) {
+       return state.has(obj);
+     }
+   }
+
+   const ann = new Person("Ann", 30).birthday();
+   const fake = Object.create(Person.prototype);
+   console.log(`${ann}`, Person.isPerson(ann), Person.isPerson(fake), fake instanceof Person, Object.keys(ann));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ Ann (31) true false true []
+   ```
+
+39. Один з розв'язків:
+
+   ```js
+   function deepEqual(a, b, pairs = new WeakMap()) {
+     if (Object.is(a, b)) return true;
+     if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+     if (pairs.has(a)) return pairs.get(a) === b;
+     pairs.set(a, b);
+     const ka = Object.keys(a);
+     const kb = Object.keys(b);
+     return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && deepEqual(a[k], b[k], pairs));
+   }
+
+   const x = { v: 1 };
+   x.self = x;
+   const y = { v: 1 };
+   y.self = y;
+   const z = { v: 1, self: { v: 1 } };
+   z.self.self = z;
+   console.log(deepEqual(x, y), deepEqual(x, z), deepEqual({ a: [1, 2] }, { a: [1, 2] }));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true false true
+   ```
+
+40. Один з розв'язків:
+
+   ```js
+   function assignIds() {
+     const ids = new WeakMap();
+     let next = 1;
+     return (obj) => {
+       if (!ids.has(obj)) ids.set(obj, next++);
+       return ids.get(obj);
+     };
+   }
+
+   const idOf = assignIds();
+   const a = {};
+   const b = [];
+   const frozen = Object.freeze({});
+   console.log(idOf(a), idOf(b), idOf(a), idOf(frozen), idOf(frozen), Object.keys(a).length);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 1 2 1 3 3 0
+   ```
+
+41. Один з розв'язків:
+
+   ```js
+   function oncePerInstance(fn) {
+     const results = new WeakMap();
+     return function (...args) {
+       if (!results.has(this)) results.set(this, fn.apply(this, args));
+       return results.get(this);
+     };
+   }
+
+   let inits = 0;
+   class Service {
+     constructor(name) {
+       this.name = name;
+     }
+     init = oncePerInstance(function () {
+       inits++;
+       return `${this.name} ready`;
+     });
+   }
+   const shared = oncePerInstance(function () {
+     inits++;
+     return this.name;
+   });
+   const s1 = new Service("db");
+   const s2 = new Service("cache");
+   console.log(s1.init(), s1.init(), s2.init(), shared.call(s1), shared.call(s1), inits);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ db ready db ready cache ready db db 3
+   ```
+
+42. Один з розв'язків:
+
+   ```js
+   function createStore() {
+     const watchers = new WeakMap();
+     return {
+       watch(obj, fn) {
+         if (!watchers.has(obj)) watchers.set(obj, new Set());
+         watchers.get(obj).add(fn);
+       },
+       unwatch(obj, fn) {
+         return watchers.get(obj)?.delete(fn) ?? false;
+       },
+       notify(obj) {
+         let count = 0;
+         for (const fn of watchers.get(obj) ?? []) {
+           fn(obj);
+           count++;
+         }
+         return count;
+       },
+     };
+   }
+
+   const store = createStore();
+   const doc = { title: "Draft" };
+   const log = [];
+   const logger = (o) => log.push(`saved ${o.title}`);
+   store.watch(doc, logger);
+   store.watch(doc, logger);
+   store.watch(doc, (o) => log.push(`indexed ${o.title}`));
+   console.log(store.notify(doc), store.unwatch(doc, logger), store.notify(doc), store.notify({}), log);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 2 true 1 0 [ 'saved Draft', 'indexed Draft', 'indexed Draft' ]
+   ```
+
+43. Один з розв'язків:
+
+   ```js
+   const meta = new WeakMap();
+   const collected = [];
+   const registry = new FinalizationRegistry((name) => collected.push(name));
+
+   const tree = { children: [] };
+   for (const name of ["header", "main", "footer"]) {
+     const node = { name };
+     tree.children.push(node);
+     meta.set(node, { listeners: [() => node.name], bytes: new Array(1000).fill(0) });
+     registry.register(node, name);
+   }
+
+   tree.children.splice(1, 1);
+   await new Promise((r) => setTimeout(r, 0));
+   globalThis.gc();
+   await new Promise((r) => setTimeout(r, 0));
+   console.log(collected, tree.children.map((n) => meta.get(n).listeners[0]()));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 'main' ] [ 'header', 'footer' ]
+   ```
+
+44. Один з розв'язків:
+
+   ```js
+   const lazyCache = new WeakMap();
+   let computed = 0;
+
+   function lazy(obj, key, compute) {
+     let perObject = lazyCache.get(obj);
+     if (!perObject) lazyCache.set(obj, (perObject = new Map()));
+     if (!perObject.has(key)) {
+       computed++;
+       perObject.set(key, compute(obj));
+     }
+     return perObject.get(key);
+   }
+
+   const article = { text: "the quick brown fox jumps over the lazy dog" };
+   const words = () => lazy(article, "words", (a) => a.text.split(" ").length);
+   const chars = () => lazy(article, "chars", (a) => a.text.length);
+   console.log(words(), words(), chars(), chars(), computed);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 9 9 43 43 2
+   ```
+
+45. Один з розв'язків:
+
+   ```js
+   const heapMb = () => process.memoryUsage().heapUsed / 1024 / 1024;
+   const fill = (cache) => {
+     for (let i = 0; i < 300; i++) cache.set({ i }, new Array(50_000).fill(0.5));
+   };
+   const measure = (make) => {
+     globalThis.gc();
+     const before = heapMb();
+     const cache = make();
+     fill(cache);
+     globalThis.gc();
+     const retained = Math.round((heapMb() - before) / 10) * 10;
+     return { cache, retained };
+   };
+
+   const strong = measure(() => new Map());
+   console.log("Map:", strong.retained >= 100, strong.cache.size);
+   strong.cache.clear();
+   const weak = measure(() => new WeakMap());
+   console.log("WeakMap:", weak.retained);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ Map: true 300
+   ▶ WeakMap: 0
+   ```
+
+46. Один з розв'язків:
+
+   ```js
+   const toProxy = new WeakMap();
+   const toRaw = new WeakMap();
+   const changes = [];
+
+   function reactive(target) {
+     if (toRaw.has(target)) return target;
+     if (toProxy.has(target)) return toProxy.get(target);
+     const proxy = new Proxy(target, {
+       get(t, key, receiver) {
+         const value = Reflect.get(t, key, receiver);
+         return typeof value === "object" && value !== null ? reactive(value) : value;
+       },
+       set(t, key, value, receiver) {
+         changes.push(String(key));
+         return Reflect.set(t, key, value, receiver);
+       },
+     });
+     toProxy.set(target, proxy);
+     toRaw.set(proxy, target);
+     return proxy;
+   }
+
+   const raw = { user: { name: "Ann" }, count: 0 };
+   const state = reactive(raw);
+   state.count++;
+   state.user.name = "Bob";
+   console.log(reactive(raw) === state, reactive(state) === state, state.user === state.user, toRaw.get(state) === raw, changes);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true true true true [ 'count', 'name' ]
+   ```
+
+47. Один з розв'язків:
+
+   ```js
+   function trackRequests() {
+     const contexts = new WeakMap();
+     let nextId = 1;
+     return {
+       begin(req, now) {
+         contexts.set(req, { id: nextId++, start: now });
+         return contexts.get(req).id;
+       },
+       active(req) {
+         return contexts.has(req);
+       },
+       end(req, now) {
+         const ctx = contexts.get(req);
+         if (!ctx) return null;
+         contexts.delete(req);
+         return { id: ctx.id, ms: now - ctx.start };
+       },
+     };
+   }
+
+   const tracker = trackRequests();
+   const r1 = { url: "/a" };
+   const r2 = { url: "/b" };
+   tracker.begin(r1, 100);
+   tracker.begin(r2, 120);
+   console.log(tracker.end(r2, 150), tracker.active(r1), tracker.active(r2), tracker.end(r2, 200), tracker.end(r1, 400));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ { id: 2, ms: 30 } true false null { id: 1, ms: 300 }
+   ```
+
+48. Один з розв'язків:
+
+   ```js
+   function serialize(root) {
+     const ids = new WeakMap();
+     const nodes = [];
+     const encode = (value) => {
+       if (typeof value !== "object" || value === null) return value;
+       if (ids.has(value)) return { $ref: ids.get(value) };
+       const id = nodes.length;
+       ids.set(value, id);
+       const out = Array.isArray(value) ? [] : {};
+       nodes.push(out);
+       for (const [k, v] of Object.entries(value)) out[k] = encode(v);
+       return { $ref: id };
+     };
+     encode(root);
+     return JSON.stringify(nodes);
+   }
+
+   function deserialize(json) {
+     const nodes = JSON.parse(json);
+     const resolve = (v) => (v && typeof v === "object" && "$ref" in v ? nodes[v.$ref] : v);
+     for (const node of nodes) for (const k of Object.keys(node)) node[k] = resolve(node[k]);
+     return nodes[0];
+   }
+
+   const shared = { tag: "shared" };
+   const root = { a: shared, b: [shared, 1] };
+   root.self = root;
+   const text = serialize(root);
+   const back = deserialize(text);
+   console.log(text);
+   console.log(back.self === back, back.a === back.b[0], back.b[1]);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [{"a":{"$ref":1},"b":{"$ref":2},"self":{"$ref":0}},{"tag":"shared"},[{"$ref":1},1]]
+   ▶ true true 1
+   ```
+
+49. Один з розв'язків:
+
+   ```js
+   function validateOnce(schema) {
+     const cache = new WeakMap();
+     let runs = 0;
+     const validate = (obj) => {
+       const fingerprint = JSON.stringify(obj);
+       const hit = cache.get(obj);
+       if (hit && hit.fingerprint === fingerprint) return hit.errors;
+       runs++;
+       const errors = Object.entries(schema)
+         .filter(([key, type]) => typeof obj[key] !== type)
+         .map(([key, type]) => `${key} must be ${type}`);
+       cache.set(obj, { fingerprint, errors });
+       return errors;
+     };
+     validate.runs = () => runs;
+     return validate;
+   }
+
+   const check = validateOnce({ name: "string", age: "number" });
+   const form = { name: "Ann", age: "30" };
+   console.log(check(form), check(form));
+   form.age = 30;
+   console.log(check(form), check(form), check.runs());
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 'age must be number' ] [ 'age must be number' ]
+   ▶ [] [] 2
+   ```
+
+50. Один з розв'язків:
+
+   ```js
+   function weakMemo2(fn) {
+     const root = new WeakMap();
+     return (a, b) => {
+       let level = root.get(a);
+       if (!level) root.set(a, (level = new WeakMap()));
+       if (!level.has(b)) level.set(b, fn(a, b));
+       return level.get(b);
+     };
+   }
+
+   let calls = 0;
+   const combine = weakMemo2((a, b) => {
+     calls++;
+     return { merged: { ...a, ...b } };
+   });
+   let left = { x: 1 };
+   const right = { y: 2 };
+   const resultRef = new WeakRef(combine(left, right));
+   console.log(combine(left, right) === resultRef.deref(), calls);
+   left = null;
+   await new Promise((r) => setTimeout(r, 0));
+   globalThis.gc();
+   await new Promise((r) => setTimeout(r, 0));
+   console.log(resultRef.deref());
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true 1
+   ▶ undefined
+   ```

@@ -1,829 +1,1217 @@
-# String — примітивний, незмінний (immutable) тип для тексту
+# String — незмінна послідовність кодів UTF-16
 
-## 1. Що таке String, і чому у нього є методи, якщо це примітив
+Рядок — найчастіша структура даних у будь-якій програмі: імена, URL, JSON, HTML, повідомлення, ключі. У JavaScript рядок — **примітив**: незмінна послідовність 16-бітних кодових одиниць UTF-16. З цього визначення випливає все важливе: чому `"😀".length === 2`, чому рядок не можна змінити «на місці», чому розвернути рядок через `split("")` небезпечно і чому порівняння рядків «за алфавітом» потребує `Intl`. Ця нотатка розбирає рядок як структуру даних: представлення, операції, їхню складність і пастки Unicode.
 
-Рядок — примітивний тип (`typeof "abc" === "string"`), а не об'єкт. Але при виклику методу (наприклад, `"abc".toUpperCase()`) рушій автоматично й тимчасово «обгортає» примітив в об'єкт-обгортку (Wrapper) — `new String("abc")` — викликає метод, і одразу відкидає цю тимчасову обгортку. Саме тому `"abc".length` працює, хоча `"abc"` — не об'єкт.
+Пов'язані нотатки: [Array.md](../Array/Array.md), [TypedArray.md](../Array/TypedArray.md), [regexp.md](../../regexp.md), [type-coercion.md](../../type-coercion.md), [11-string-concatenation.md](../../../performance/11-string-concatenation.md), [Symbol.md](../Symbol/Symbol.md).
 
-```js
-const str = "hello";
-console.log(typeof str); // "string" — примітив
-console.log(str.toUpperCase()); // "HELLO" — метод все одно спрацював
-console.log(str instanceof String); // false — сам примітив не є екземпляром String
+## 1. Примітив і обгортка
 
-// new String() створює справжній об'єкт-обгортку — так робити не варто:
-const wrappedStr = new String("hello");
-console.log(typeof wrappedStr); // "object" — вже не примітив!
-console.log(wrappedStr instanceof String); // true
-console.log(wrappedStr == "hello"); // true — == приводить типи
-console.log(wrappedStr === "hello"); // false — різні типи, === їх не зрівняє
-```
-
-## 2. Рядки незмінні (immutable) — ключова відмінність від масивів
-
-Жоден метод `String` не змінює оригінальний рядок — усі повертають новий рядок. Навіть пряме звернення до «індексу» рядка на запис мовчки ігнорується (у нестрогому режимі).
+`typeof "abc"` — `"string"`. Методи на кшталт `"abc".toUpperCase()` працюють, бо при зверненні до властивості рушій тимчасово «загортає» примітив в об'єкт `String` (autoboxing), викликає метод з `String.prototype` і викидає обгортку. Записати властивість у примітив не можна: вона потрапляє в тимчасову обгортку й зникає (а в суворому режимі — `TypeError`).
 
 ```js
-const immutableStr = "hello";
-immutableStr[0] = "H"; // мовчки ігнорується — рядки не можна мутувати "на місці"
-console.log(immutableStr); // "hello" — без змін
-
-const upper = immutableStr.toUpperCase();
-console.log(immutableStr, upper); // "hello" "HELLO" — оригінал незмінний, повернено новий рядок
-
-// саме тому "накопичення" рядка в циклі через += створює багато
-// проміжних рядків у пам'яті — для великих обсягів даних ефективніше
-// збирати масив шматків і робити join() в кінці
-// (детально, з реальними вимірами — performance/11-string-concatenation.md):
-const parts = [];
-for (let i = 0; i < 5; i++) {
-  parts.push(`part${i}`);
-}
-console.log(parts.join(" ")); // "part0 part1 part2 part3 part4"
-```
-
-## 3. Створення рядків
-
-```js
-// а) string literal — одинарні / подвійні лапки (функціонально ідентичні)
-const single = "text";
-const double = "text";
-
-// б) template literal (шаблонні рядки, ES6) — зворотні лапки:
-// підтримують інтерполяцію ${...} і багаторядковість без \n
-const name = "Oleg";
-const age = 25;
-const templateStr = `My name is ${name}, I am ${age} years old. Total: ${age + 1}`;
-console.log(templateStr);
-
-const multilineStr = `line 1
-line 2
-line 3`;
-console.log(multilineStr); // зберігає реальні переноси рядків
-
-// в) String(value) — приведення будь-якого значення до рядка
-console.log(String(123)); // "123"
-console.log(String(true)); // "true"
-console.log(String(null)); // "null"
-console.log(String(undefined)); // "undefined"
-console.log(String([1, 2, 3])); // "1,2,3"
-
-// г) tagged template — функція перед `` обробляє шаблонний рядок вручну
-function highlight(strings, ...values) {
-  return strings.reduce((result, str, i) => `${result}${str}${values[i] ? `[${values[i]}]` : ""}`, "");
-}
-console.log(highlight`Hello, ${name}! You are ${age} years old.`);
-// "Hello, [Oleg]! You are [25] years old."
-```
-
-## 4. Доступ до символів: str[index] / str.charAt(index) / str.at(index)
-
-```js
-const accessStr = "JavaScript";
-console.log(accessStr[0]); // "J"
-console.log(accessStr.charAt(0)); // "J" — старіший спосіб, той самий результат
-console.log(accessStr[100]); // undefined — індекс поза межами
-console.log(accessStr.charAt(100)); // "" — charAt() повертає порожній рядок, а не undefined
-
-console.log(accessStr.at(-1)); // "t" — негативні індекси (ES2022), як і в масивів
-console.log(accessStr[-1]); // undefined — звичайний доступ через [] так не вміє
-```
-
-## 5. str.length — довжина рядка (у UTF-16 code units, не завжди «символах»!)
-
-```js
-console.log("hello".length); // 5
-
-// пастка: емодзі та деякі інші символи займають два "code units"
-// (сурогатна пара) — length рахує саме code units, а не "видимі символи":
-console.log("😀".length); // 2 — хоча це один видимий символ!
-console.log([..."😀"].length); // 1 — а через ітерацію (spread) — коректно
-console.log(Array.from("a😀b").length); // 3 — Array.from теж рахує коректно
-```
-
-## 6. Методи пошуку й перевірки
-
-```js
-// includes(substring) — чи містить рядок підрядок
-console.log("Hello World".includes("World")); // true
-console.log("Hello World".includes("world")); // false — регістрозалежно
-
-// startsWith(substring) / endsWith(substring)
-console.log("Hello World".startsWith("Hello")); // true
-console.log("Hello World".endsWith("World")); // true
-console.log("Hello World".startsWith("World", 6)); // true — з позиції 6
-
-// indexOf(substring) / lastIndexOf(substring)
-const searchStr = "one two one three";
-console.log(searchStr.indexOf("one")); // 0 — перше входження
-console.log(searchStr.lastIndexOf("one")); // 8 — останнє входження
-console.log(searchStr.indexOf("nothing")); // -1 — не знайдено
-
-// search(regexpOrString) — пошук за регулярним виразом
-console.log("Hello World 2026".search(/\d+/)); // 12 — індекс першого збігу з числом
-
-// match(regexp) / matchAll(regexp) — витягнути збіги за regex
-const dateStr = "Dates: 2026-01-01 and 2026-12-31";
-console.log(dateStr.match(/\d{4}-\d{2}-\d{2}/)); // масив: перший збіг + метадані (index, input тощо)
-console.log(dateStr.match(/\d{4}-\d{2}-\d{2}/g)); // ["2026-01-01", "2026-12-31"] — з флагом g: усі збіги
-
-// matchAll() — повертає ітератор з деталями кожного збігу (обов'язково з флагом /g):
-for (const m of dateStr.matchAll(/\d{4}-\d{2}-\d{2}/g)) {
-  console.log(m[0], "at position", m.index);
+const s = "hello";
+console.log(typeof s, typeof new String(s), typeof String(42));
+console.log(s.toUpperCase(), Object.getPrototypeOf(s) === String.prototype);
+console.log(new String("a") === new String("a"), "a" === "a", new String("a") == "a");
+try {
+  s.custom = 1;
+} catch (e) {
+  console.log(e.name, e.message);
 }
 ```
 
-## 7. Методи видобування частини рядка
-
-```js
-// slice(start, end) — вирізає підрядок, підтримує негативні індекси
-const sliceStr = "JavaScript";
-console.log(sliceStr.slice(0, 4)); // "Java"
-console.log(sliceStr.slice(-6)); // "Script" — з кінця
-console.log(sliceStr.slice(4)); // "Script" — до кінця
-
-// substring(start, end) — схожий на slice(), але не підтримує негативні індекси
-console.log(sliceStr.substring(0, 4)); // "Java" — так само, як slice()
-console.log(sliceStr.substring(-6)); // "JavaScript" — негативний трактується як 0!
-// substring() ще й міняє місцями start/end, якщо start > end:
-console.log(sliceStr.substring(4, 0)); // "Java" — те саме, що substring(0, 4)
-// рекомендація: у сучасному коді використовуй slice() — substring()
-// залишений здебільшого для сумісності зі старим кодом
-
-// substr(start, length) — застарілий (deprecated), уникай у новому коді
-console.log(sliceStr.substr(4, 6)); // "Script" — start + кількість символів (не end!)
-// офіційно позначений як legacy у специфікації — замість нього slice()
+```text
+▶ string object string
+▶ HELLO true
+▶ false true true
+▶ TypeError Cannot create property 'custom' on string 'hello'
 ```
 
-## 8. Методи трансформації регістру й пробілів
+`new String(...)` створює об'єкт, а не рядок: він truthy навіть для `""`, порівнюється за посиланням і майже ніколи не потрібен. `String(value)` без `new` — перетворення на рядок.
+
+## 2. Незмінність
+
+Жоден метод не змінює рядок — кожен повертає новий. Запис за індексом мовчки ігнорується (у суворому режимі модулів — `TypeError`).
 
 ```js
-// toUpperCase() / toLowerCase()
-console.log("Hello".toUpperCase()); // "HELLO"
-console.log("Hello".toLowerCase()); // "hello"
-
-// локалізовані версії — важливі для мов зі спецсимволами регістру
-// (наприклад, турецька "İ"/"i"):
-console.log("İstanbul".toLocaleLowerCase("tr")); // "istanbul" — коректно для турецької локалі
-
-// trim() / trimStart() / trimEnd()
-const paddedStr = "   spaces around   ";
-console.log(`"${paddedStr.trim()}"`); // "spaces around" — з обох боків
-console.log(`"${paddedStr.trimStart()}"`); // "spaces around   " — лише зліва
-console.log(`"${paddedStr.trimEnd()}"`); // "   spaces around" — лише справа
-
-// padStart(targetLength, padString) / padEnd(targetLength, padString)
-console.log("5".padStart(3, "0")); // "005" — типове застосування: форматування чисел
-console.log("5".padEnd(3, "0")); // "500"
-console.log("abc".padStart(6, "12")); // "121abc" — заповнювач повторюється й обрізається
-```
-
-> ⚠️ Оригінальний файл стверджував, що `"abc".padStart(6, "12")` дає `"123abc"`. Насправді `padStart` бере заповнювач `"12"`, повторює його стільки, скільки потрібно для нестачі довжини (тут — 3 символи: `"12"+"12"` → `"1212"`), і обрізає до потрібної довжини зліва — тобто перші 3 символи `"121"`, а не `"123"`. Результат — `"121abc"`. Класична пастка: заповнювач саме повторюється циклічно, а не рахується як послідовність цифр.
-
-## 9. Методи зміни вмісту (повертають новий рядок)
-
-```js
-// replace(searchValue, replacement) — замінює перше входження
-console.log("one two one".replace("one", "1")); // "1 two one" — лише перше входження
-console.log("one two one".replace(/one/g, "1")); // "1 two 1" — з флагом /g — усі входження
-
-// replacement може бути функцією — обчислюється для кожного збігу:
-console.log("john SMITH".replace(/\b\w/g, (char) => char.toUpperCase()));
-// "John SMITH" — велика перша буква кожного слова (перше слово)
-
-// replaceAll(searchValue, replacement) — замінює усі входження (ES2021)
-console.log("one two one".replaceAll("one", "1")); // "1 two 1" — без потреби у /g
-// replaceAll() з рядковим searchValue (не regex) завжди замінює всі
-// входження — на відміну від replace(), якому для цього обов'язково
-// потрібен regex з флагом /g:
-// "one two one".replaceAll(/one/, "1"); // TypeError: без /g кине помилку для regex
-
-// concat(...strings) — об'єднання рядків (рідко використовують, є +)
-console.log("Hello".concat(" ", "World")); // "Hello World"
-console.log("Hello" + " " + "World"); // "Hello World" — ідіоматичніше
-
-// repeat(count) — повторює рядок N разів
-console.log("ab".repeat(3)); // "ababab"
-console.log("-".repeat(20)); // роздільник для консольного виводу
-// "x".repeat(-1); // RangeError: Invalid count value — від'ємне число заборонено
-```
-
-## 10. Розбиття та з'єднання
-
-```js
-// split(separator, limit) — розбиває рядок у масив
-console.log("a,b,c".split(",")); // ["a", "b", "c"]
-console.log("a,b,c".split(",", 2)); // ["a", "b"] — limit обмежує кількість елементів
-console.log("hello".split("")); // ["h", "e", "l", "l", "o"] — по кожному символу
-console.log("one   two three".split(/\s+/)); // ["one", "two", "three"] — regex-роздільник
-
-// зворотна операція — Array.prototype.join():
-console.log(["a", "b", "c"].join("-")); // "a-b-c"
-```
-
-## 11. Порівняння рядків
-
-Звичайні оператори `<`/`>` порівнюють рядки посимвольно за кодами символів (як у ASCII/Unicode) — це може давати «неправильний» з точки зору людини порядок для не-англійських алфавітів. `localeCompare()` порівнює коректно, з урахуванням локалі/алфавіту.
-
-```js
-console.log("а" < "Б"); // true чи false залежно від кодів символів — ненадійно для кирилиці
-console.log("apple".localeCompare("banana")); // від'ємне число — "apple" перед "banana"
-console.log(["cherry", "apple", "banana"].sort((a, b) => a.localeCompare(b)));
-// ["apple", "banana", "cherry"] — коректний алфавітний порядок
-```
-
-## 12. Unicode та кодування
-
-```js
-// charCodeAt(index) / codePointAt(index) — код символу
-console.log("A".charCodeAt(0)); // 65 — UTF-16 code unit
-console.log("😀".charCodeAt(0)); // 55357 — лише половина сурогатної пари, "зламано"
-console.log("😀".codePointAt(0)); // 128512 — повний, коректний код символу (ES6)
-
-// String.fromCharCode() / String.fromCodePoint() — код → символ
-console.log(String.fromCharCode(65, 66, 67)); // "ABC"
-console.log(String.fromCodePoint(128512)); // "😀" — коректно для символів поза BMP
-
-// normalize() — нормалізація Unicode-форми (важливо для порівняння)
-// один і той самий видимий символ можна закодувати різними послідовностями
-// code points (наприклад, "é" як один символ або як "e" + окремий діакритичний знак):
-const composed = "\u00e9"; // "é" як U+00E9, один code point
-const decomposed = "e\u0301"; // "e" + U+0301 (комбінований діакритичний знак)
-console.log(composed === decomposed); // false — виглядають однаково, а не рівні!
-console.log(composed.normalize() === decomposed.normalize()); // true — після нормалізації рівні
-```
-
-## 13. Рядок є iterable — працює for...of / spread
-
-Ітерація по символах коректно враховує Unicode, на відміну від `length`/`str[i]`.
-
-```js
-for (const char of "hi😀") {
-  console.log(char); // "h", "i", "😀" — емодзі як один символ, а не дві "половинки"
+const word = "cat";
+const upper = word.toUpperCase();
+console.log(word, upper);
+try {
+  word[0] = "b";
+} catch (e) {
+  console.log(e.name);
 }
-console.log([..."hi😀"]); // ["h", "i", "😀"]
+let built = word;
+built += "s";
+console.log(word, built);
+```
 
-// класичний трюк для розвороту рядка з коректною Unicode-підтримкою:
-function reverseString(s) {
-  return [...s].reverse().join("");
+```text
+▶ cat CAT
+▶ TypeError
+▶ cat cats
+```
+
+`built += "s"` не змінює рядок `"cat"` — воно створює новий рядок і переприв'язує змінну. Незмінність робить рядки безпечними як ключі `Map`, `Set` і об'єктів, дозволяє рушію ділити їх між змінними без копіювання й інтернувати (тримати одну копію однакових літералів).
+
+## 3. Як рядок зберігається: UTF-16
+
+`length` — це кількість **кодових одиниць** UTF-16, а не символів. Символи з кодом до `U+FFFF` (Basic Multilingual Plane: латиниця, кирилиця, більшість ієрогліфів) займають одну одиницю. Решта (емодзі, рідкісні ієрогліфи, математичні символи) — **сурогатну пару**: дві одиниці з діапазонів `D800–DBFF` і `DC00–DFFF`.
+
+```js
+const text = "Ї😀";
+console.log(text.length);
+console.log(text.charCodeAt(0).toString(16), text.charCodeAt(1).toString(16), text.charCodeAt(2).toString(16));
+console.log(text.codePointAt(1).toString(16), text.codePointAt(2).toString(16));
+console.log([...text], text.split(""));
+console.log(String.fromCodePoint(0x1f600), String.fromCharCode(0xd83d, 0xde00), "\u{1F600}" === "\uD83D\uDE00");
+```
+
+```text
+▶ 3
+▶ 407 d83d de00
+▶ 1f600 de00
+▶ [ 'Ї', '😀' ] [ 'Ї', '\ud83d', '\ude00' ]
+▶ 😀 😀 true
+```
+
+Три рівні «символа»:
+
+| Рівень | Що це | Як отримати | `"e\u0301👍🏽"` |
+|---|---|---|---|
+| кодова одиниця UTF-16 | 16-бітне число | `length`, `s[i]`, `charCodeAt` | 5 |
+| кодова точка Unicode | номер символу в Unicode | `for...of`, `[...s]`, `codePointAt` | 4 |
+| графема | те, що людина бачить як один знак | `Intl.Segmenter` | 2 |
+
+```js
+const tricky = "e\u0301👍🏽";
+const graphemes = [...new Intl.Segmenter("uk", { granularity: "grapheme" }).segment(tricky)].map((g) => g.segment);
+console.log(tricky, tricky.length, [...tricky].length, graphemes.length, graphemes);
+```
+
+```text
+▶ é👍🏽 6 4 2 [ 'é', '👍🏽' ]
+```
+
+`"e\u0301"` — літера `e` плюс комбінований наголос: дві кодові точки, один видимий знак. `👍🏽` — емодзі плюс модифікатор тону шкіри. Сім'я `👨‍👩‍👧` — п'ять кодових точок, з'єднаних невидимим `ZWJ`. Для лічильників символів у полях вводу, обрізання тексту й курсорів потрібні графеми.
+
+### Неповні сурогати
+
+Рядок може містити «самотній» сурогат — половину пари. Такий рядок некоректний (not well-formed): `TextEncoder` замінить сурогат на `\uFFFD`, а `encodeURIComponent` кине `URIError`. Неповні сурогати виникають, коли рядок ріжуть за кодовими одиницями.
+
+```js
+const cut = "😀abc".slice(1);
+console.log(cut.length, cut.isWellFormed(), cut.toWellFormed() === "\uFFFDabc");
+try {
+  encodeURIComponent(cut);
+} catch (e) {
+  console.log(e.name, e.message);
 }
-console.log(reverseString("hello")); // "olleh"
-console.log(reverseString("a😀b")); // "b😀a" — емодзі не "розбилось" на половинки
 ```
 
-## 14. Пастки й важливі нюанси
+```text
+▶ 4 false true
+▶ URIError URI malformed
+```
+
+### Нормалізація
+
+Той самий видимий текст можна записати різними послідовностями кодових точок: `"é"` як одну точку `U+00E9` або як `e` + `U+0301`. Такі рядки не рівні через `===`. `normalize("NFC")` складає комбіновані знаки в готові, `"NFD"` — розкладає. Перед порівнянням введеного користувачем тексту, пошуком і збереженням ключів нормалізують.
 
 ```js
-// == vs === для String-обгорток
-console.log("abc" === "abc"); // true — примітиви порівнюються за значенням
-console.log(new String("abc") === "abc"); // false — обгортка це об'єкт, інший тип
-console.log(new String("abc") === new String("abc")); // false — різні об'єкти в пам'яті
-// тому: ніколи не створюй рядки через new String() — лише через
-// літерали ("...") чи String(value) для приведення типів.
-
-// порівняння через < > — лексикографічне, не "за довжиною"
-console.log("10" < "9"); // true — порівнюються посимвольно: "1" < "9"
-console.log(10 < 9); // false — а для чисел усе навпаки
-// та сама пастка, що й у Array.prototype.sort() без компаратора
-// (common/data-structures/Array/Array.md)
-
-// порожній рядок — falsy значення
-console.log(Boolean("")); // false
-console.log(Boolean(" ")); // true — рядок із пробілом не порожній!
-if ("") console.log("not printed");
-if (" ") console.log("printed — string with a space is truthy");
+const composed = "caf\u00e9";
+const decomposed = "cafe\u0301";
+console.log(composed === decomposed, composed.length, decomposed.length);
+console.log(composed.normalize("NFD") === decomposed, decomposed.normalize("NFC") === composed);
+console.log("ﬁ".normalize("NFKC"), "①".normalize("NFKC"));
 ```
 
-## 15. Рівні «символа» в Unicode: code unit, code point, grapheme
-
-Слово «символ» неоднозначне. У JavaScript є **три рівні**:
-
-| Рівень | Що це | Як отримати |
-|---|---|---|
-| **UTF-16 code unit** | 16-бітна одиниця, у якій рядок зберігається | `str.length`, `str[i]`, `charCodeAt` |
-| **Code point** | абстрактний номер символа Unicode (до `U+10FFFF`) | `[...str]`, `for…of`, `codePointAt`, `fromCodePoint` |
-| **Grapheme cluster** | те, що людина бачить як ОДИН символ (може складатися з кількох code points) | `Intl.Segmenter` |
-
-```js
-"A".length;            // 1   (1 code unit, 1 code point, 1 grapheme)
-"😀".length;           // 2   (2 code units — сурогатна пара)
-[..."😀"].length;      // 1   (1 code point)
-
-"🇺🇦".length;          // 4   (прапор = 2 code points × 2 code units)
-[..."🇺🇦"].length;     // 2   (2 code points: регіональні індикатори U+1F1FA U+1F1E6)
-
-"👨‍👩‍👧".length;        // 8   (сім'я: 3 емодзі, зв'язані «склеювачем» ZWJ)
-[..."👨‍👩‍👧"].length;   // 5   (3 емодзі + 2 ZWJ)
-// а видимий символ — один: 1 grapheme
+```text
+▶ false 4 5
+▶ true true
+▶ fi 1
 ```
 
-Перевірено запуском: `length` для сім'ї — 8, `[...str].length` — 5, а `Intl.Segmenter` дає **1** кластер.
+`NFKC` і `NFKD` додатково замінюють «сумісні» знаки (лігатури, обведені цифри, повноширинні літери) на звичайні — корисно для пошуку, але змінює зміст, тож для збереження тексту не підходить.
 
-**Як порахувати «видимі символи»:**
+## 4. Створення рядків
 
-```js
-const graphemes = (s) =>
-  [...new Intl.Segmenter("uk", { granularity: "grapheme" }).segment(s)].map((x) => x.segment);
-
-graphemes("a👨‍👩‍👧🇺🇦").length;   // 3 — «a», сім'я, прапор
-```
-
-Саме тому `[...str].reverse().join("")` **ламає** складні емодзі: розвертає code points і розриває склеєні послідовності (перевірено: розворот «сім'ї» не дорівнює оригіналу). Для безпечного розвороту/обрізання — працюй із grapheme-кластерами.
-
-Слова та речення: `granularity: "word"` / `"sentence"` теж доступні в `Intl.Segmenter`.
-
-**Скалярне значення (code point) vs половинка сурогатної пари:**
-
-```js
-"😀".codePointAt(0);   // 128512 (0x1F600) — повне значення
-"😀".codePointAt(1);   // 56832  (0xDE00)  — друга половина, «осиротіла»
-"😀".at(0);            // "\uD83D" — перша половина, а не емодзі
-```
-
-## 16. Well-formed рядки (ES2024)
-
-Рядок JavaScript — довільна послідовність code units, тому можливі **«самотні» сурогати** (половина пари без другої): `"a\uD800b"`. Вони призводять до помилок при кодуванні (`encodeURIComponent` кидає `URIError`).
-
-```js
-const bad = "a\uD800b";
-bad.isWellFormed();    // false
-bad.toWellFormed();    // "a\uFFFDb" — самотній сурогат замінено на U+FFFD (�)
-encodeURIComponent(bad);  // URIError: URI malformed
-```
-
-Перевірено запуском. Метод `toWellFormed()` корисний перед відправкою тексту в API/URL.
-
-## 17. Як рушій зберігає рядки та що це означає для швидкодії
-
-- Рядок — **імутабельний**, тому рушій має право **ділити** пам'ять: `slice` / `substring` можуть повертати «вікно» в той самий буфер, а не копію.
-- **Конкатенація** (`a + b`) у сучасних рушіях часто не копіює все одразу: створюється **«мотузка» (rope)** — дерево з двох частин, яке «розгортається» в суцільний рядок, коли потрібен доступ до символів. Тому `+=` у циклі в V8 **зазвичай швидший, ніж здається** — але все ж може створювати багато проміжних об'єктів.
-- **Інтернування (interning):** однакові рядкові літерали та імена властивостей можуть ділити один об'єкт у пам'яті; порівняння `===` для коротких інтернованих рядків швидке.
-- Практичний висновок: для збирання **великого** тексту з багатьох частин — `parts.push(...)` + `join("")`; для кількох конкатенацій у шаблонному рядку — звичайні `+` чи `` `${a}${b}` `` (читабельність важливіша).
-
-Перевірено: цикл із `big += "ab"` на 100 000 ітерацій дає коректний результат довжини 200 000. Не оптимізуй наосліп — вимірюй (`console.time`).
-
-## 18. Escape-послідовності та «сирі» рядки
-
-```js
-"\n"      // перенос рядка          "\t"  // табуляція        "\\"  // зворотна коса риска
-"\x41"    // "A" (2 hex-цифри)      "\u0041" // "A" (4 hex)     "\u{1F600}" // "😀" (будь-який code point)
-'It\'s'  // екранування лапки (у шаблонних рядках зручніше `It's`)
-
-String.raw`C:\new\table`;   // "C:\\new\\table" — escape-послідовності НЕ обробляються
-`C:\\new`.length;            // 6 — а у звичайному літералі `\\` — один символ
-```
-
-`String.raw` — тег шаблонного рядка, що повертає текст «як написано»: корисно для шляхів Windows, регулярних виразів у рядках, LaTeX.
-
-## 19. Спеціальні шаблони в `replace`
-
-Другий аргумент `replace`/`replaceAll` (**рядок**) може містити спеціальні послідовності:
-
-| Шаблон | Значення |
+| Форма | Особливості |
 |---|---|
-| `$&` | увесь знайдений збіг |
-| `` $` `` / `$'` | частина рядка до / після збігу |
-| `$1`, `$2`… | значення груп захоплення |
-| `$<name>` | іменована група |
-| `$$` | символ `$` |
+| `'...'`, `"..."` | однакові; екранування `\n`, `\t`, `\\`, `\'`, `\u00e9`, `\u{1F600}`, `\x41` |
+| `` `...` `` | шаблонний літерал: інтерполяція `${expr}`, багаторядковість |
+| ``tag`...` `` | теговий шаблон: функція отримує частини й значення |
+| ``String.raw`...` `` | рядок без обробки екранувань |
+| `String(x)` | перетворення будь-якого значення, включно із `Symbol` |
+| `` `${x}` ``, `x + ""` | перетворення, але для `Symbol` — `TypeError` |
 
 ```js
-"john smith".replace(/(\w+) (\w+)/, "$2, $1");     // "smith, john"
-"abc".replace("b", "[$&]");                          // "a[b]c"
-"abc".replace("b", "$$");                            // "a$c"
-"2026-05-01".replace(/(?<y>\d{4})-(?<m>\d{2})-(?<d>\d{2})/, "$<d>.$<m>.$<y>"); // "01.05.2026"
-"aaa".replace("a", () => "$&");                      // "$&aa" — функція повертає рядок ДОСЛІВНО
+const name = "Ann";
+const n = 3;
+console.log(`Hi, ${name}! You have ${n} new ${n === 1 ? "message" : "messages"}.`);
+console.log(`line 1
+line 2`.split("\n").length);
+console.log(String.raw`C:\new\table`, "C:\new\table".length);
+console.log(String(Symbol("id")), String(null), String([1, [2, 3]]), String({}));
+try {
+  `${Symbol("id")}`;
+} catch (e) {
+  console.log(e.name);
+}
 ```
 
-**Функція-заміна** отримує `(match, p1, p2, …, offset, string, groups)` і її результат вставляється **без** обробки `$`. Це безпечніше, коли заміна приходить від користувача: рядок із `$&` у другому аргументі інтерпретувався б.
+```text
+▶ Hi, Ann! You have 3 new messages.
+▶ 2
+▶ C:\new\table 10
+▶ Symbol(id) null 1,2,3 [object Object]
+▶ TypeError
+```
 
-**`split` з групою захоплення** додає роздільники в результат: `"a1b2c".split(/(\d)/)` → `["a","1","b","2","c"]`. Особливі випадки: `"".split(",")` → `[""]` (один порожній елемент), а `"".split("")` → `[]`.
-
-## 20. Порівняння та регістр: Unicode-нюанси
-
-- `localeCompare` приймає локаль і опції: `"a".localeCompare("A", undefined, { sensitivity: "base" })` → `0`.
-- **Числове** порівняння рядків із цифрами: `new Intl.Collator(undefined, { numeric: true })` — `["10","9","2"].sort(collator.compare)` → `["2","9","10"]` (перевірено).
-- Регістр у Unicode не завжди «1 до 1»: `"ß".toUpperCase()` → `"SS"` (довжина змінюється!), турецьке `i`/`İ` потребує `toLocaleUpperCase("tr")`.
-- Порівняння рядків із діакритикою — через `normalize()` (розділ 12): `"\u00e9"` (`é` одним code point) і `"e\u0301"` (`e` + комбінований акут) — різні рядки, але `normalize("NFC")` робить їх однаковими; `normalize("NFD")` розкладає на 2 code points.
-
-## 21. Рядок ↔ число
+Теговий шаблон викликає функцію з масивом статичних частин і значеннями виразів. Так будують безпечні SQL-запити, екранування HTML, i18n.
 
 ```js
-Number("42");       // 42      — суворо: весь рядок має бути числом
-Number("08px");     // NaN
-Number("");         // 0       !
-Number("  12 ");    // 12      — пробіли по краях ігноруються
-parseInt("08px");   // 8       — читає числовий префікс (друге аргумент — основа: завжди вказуй 10!)
-parseFloat("3.14abc");  // 3.14
-String(123);  (123).toString(2);  // "123"  "1111011" — двійкова система
-(5).toFixed(2);     // "5.00"  — результат рядок
+const escapeHtml = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+function html(strings, ...values) {
+  return strings.reduce((out, part, i) => out + part + (i < values.length ? escapeHtml(values[i]) : ""), "");
+}
+const comment = '<img src=x onerror="alert(1)">';
+console.log(html`<p class="c">${comment}</p>`);
+
+function inspect(strings, ...values) {
+  return [strings.length, values.length, strings.raw[0]];
+}
+console.log(inspect`a\n${1}b${2}`);
 ```
 
-`String(x)` безпечніше за `x.toString()`: працює для `null` та `undefined` (повертає `"null"`/`"undefined"`), тоді як `null.toString()` кидає `TypeError`. Символи: `String(Symbol("a"))` працює, але `` `${Symbol()}` `` і `"a" + Symbol()` — `TypeError`.
+```text
+▶ <p class="c">&#60;img src=x onerror=&#34;alert(1)&#34;&#62;</p>
+▶ [ 3, 2, 'a\\n' ]
+```
 
-## 22. Типові помилки
+## 5. Доступ до символів
 
-1. Мутувати рядок через `str[0] = "X"` (мовчки ігнорується).
-2. Покладатися на `length` для підрахунку «символів» (емодзі, прапори, діакритика).
-3. Розвертати/обрізати текст з емодзі через `split("")` / `slice` посеред пари.
-4. `new String(...)`.
-5. `replace("a", "b")` і очікування заміни **всіх** входжень.
-6. `replaceAll(/a/, …)` без `g` → `TypeError`; `includes(/regex/)` → `TypeError`.
-7. Підставляти ввід користувача в другий аргумент `replace` (спецпослідовності `$&`) — краще функція.
-8. Порівняння `<`/`>` для кирилиці та чисел-рядків (`"10" < "9"`).
-9. `Number("")` === 0 та `parseInt` без основи.
-10. `+=` у великому циклі без потреби — або вимірюй, або збирай через `join`.
-11. Плутати `substring` (від'ємні → 0, міняє аргументи) і `slice`.
-12. Забути, що `"0"` і `" "` — truthy, а `""` — falsy.
+| Спосіб | Від'ємний індекс | Поза межами | Повертає |
+|---|---|---|---|
+| `s[i]` | ні (`undefined`) | `undefined` | кодову одиницю як рядок |
+| `s.charAt(i)` | ні | `""` | кодову одиницю як рядок |
+| `s.at(i)` | так | `undefined` | кодову одиницю як рядок |
+| `s.charCodeAt(i)` | ні | `NaN` | число 0–65535 |
+| `s.codePointAt(i)` | ні | `undefined` | кодову точку (якщо `i` на початку пари) |
 
-## 23. Алгоритм: як працювати з текстом
+```js
+const s = "a😀";
+console.log(s[0], s[5], JSON.stringify(s.charAt(5)), s.at(-1) === "\uDE00", s.charCodeAt(5));
+console.log(s.codePointAt(1), s.codePointAt(2), s.codePointAt(9));
+```
 
-1. Рядок — значення: усі методи повертають **новий** рядок.
-2. Довжина «для людини» → `Intl.Segmenter`; code points → `[...str]`; code units → `length`.
-3. Шукати: `includes`/`startsWith`/`indexOf`; за шаблоном — regex (`match`, `matchAll`).
-4. Витягувати: `slice` (не `substring`/`substr`).
-5. Замінювати: `replaceAll` або `/g`; користувацькі значення — функція-заміна.
-6. Порівнювати для людини → `localeCompare`/`Intl.Collator`; еквівалентні форми → `normalize`.
-7. Збирати великий текст → масив + `join`.
-8. Перед відправкою в URL/API → `toWellFormed()` / `encodeURIComponent`.
+```text
+▶ a undefined "" true NaN
+▶ 128512 56832 undefined
+```
 
-## Підсумок
+## 6. Пошук
 
-- `String` — примітивний, імутабельний тип; методи повертають новий рядок, оригінал завжди залишається незмінним.
-- Ніколи не використовуй `new String()` — це об'єкт-обгортка, що поводиться інакше, ніж примітив, і ламає `===` порівняння.
-- `length` рахує UTF-16 code units, а не «видимі символи» — емодзі та подібні символи можуть зайняти `length === 2` при одному символі.
-- Для коректної роботи з Unicode: `[...str]` / `for...of` (посимвольно правильно), `codePointAt()`/`fromCodePoint()` (замість `charCodeAt`/`fromCharCode`), `normalize()` (для порівняння еквівалентних форм запису).
-- `slice()` — сучасний вибір для вирізання підрядка (на відміну від застарілих `substring()`/`substr()`).
-- `replace()` потребує `/g` для заміни всіх входжень, `replaceAll()` — замінює всі за замовчуванням (і не потребує `/g` для рядків).
-- Для локалізованого сортування використовуй `localeCompare()`, а не `<`/`>`, які порівнюють посимвольно за кодами.
-- Рядки ітеровані напряму (`for...of`/spread), і саме так найкраще Unicode-безпечно розвертати/перебирати текст.
-- `""` — falsy, будь-який непорожній рядок (навіть `" "`) — truthy.
-- `padStart`/`padEnd` циклічно повторюють і обрізають заповнювач до потрібної довжини — не плутай з «доповненням послідовністю символів по черзі» (розділ 8).
-- Три рівні «символа»: code unit (`length`), code point (`[...str]`), grapheme (`Intl.Segmenter`).
-- `isWellFormed()` / `toWellFormed()` (ES2024) виправляють самотні сурогати.
-- `String.raw` не обробляє escape-послідовності; у другому аргументі `replace` діють `$&`, `$1`, `$<name>`.
-- `Number("")` = 0, `parseInt` потребує основи; `String(x)` безпечніше за `x.toString()`.
+| Метод | Повертає | Примітки |
+|---|---|---|
+| `indexOf(sub, from)` / `lastIndexOf` | індекс або `-1` | порожній підрядок знаходиться в позиції `from` |
+| `includes(sub, from)` | `boolean` | регулярний вираз — `TypeError` |
+| `startsWith(sub, pos)` / `endsWith(sub, endPos)` | `boolean` | `endPos` обмежує рядок зправа |
+| `search(regexp)` | індекс або `-1` | ігнорує прапорець `g` |
+| `match(regexp)` | масив або `null` | з `g` — усі збіги без груп |
+| `matchAll(regexp)` | ітератор збігів з групами | вимагає `g` |
+
+```js
+const path = "/api/v2/users/42";
+console.log(path.indexOf("/"), path.lastIndexOf("/"), path.indexOf("/", 1), path.indexOf(""), path.indexOf("x"));
+console.log(path.startsWith("/api"), path.startsWith("v2", 5), path.endsWith("users", 13), path.includes("V2"));
+console.log(path.search(/\d+/), path.match(/\d+/g), path.match(/users\/(?<id>\d+)/).groups.id);
+for (const m of "a1b22c333".matchAll(/([a-z])(\d+)/g)) console.log(m.index, m[1], m[2]);
+try {
+  path.includes(/api/);
+} catch (e) {
+  console.log(e.name);
+}
+```
+
+```text
+▶ 0 13 4 0 -1
+▶ true true true false
+▶ 6 [ '2', '42' ] 42
+▶ 0 a 1
+▶ 2 b 22
+▶ 5 c 333
+▶ TypeError
+```
+
+Усі методи пошуку чутливі до регістру. Для пошуку без урахування регістру нормалізують обидва рядки (`toLowerCase` або `toLocaleLowerCase`) чи використовують регулярний вираз з прапорцем `i`. Регулярні вирази детально — у [regexp.md](../../regexp.md).
+
+## 7. Видобування частини
+
+| Метод | Від'ємні аргументи | Якщо `start > end` |
+|---|---|---|
+| `slice(start, end)` | рахуються з кінця | порожній рядок |
+| `substring(start, end)` | стають `0` | аргументи міняються місцями |
+| `substr(start, length)` | застарілий, не використовувати | — |
+
+```js
+const str = "JavaScript";
+console.log(str.slice(4), str.slice(-6, -3), str.slice(5, 2));
+console.log(str.substring(4), str.substring(-3, 4), str.substring(5, 2));
+console.log(str.slice(0, 0) === "", str.slice(), str.at(-1));
+```
+
+```text
+▶ Script Scr
+▶ Script Java vaS
+▶ true JavaScript t
+```
+
+`slice` — передбачуваний вибір: поводиться так само, як `Array.prototype.slice`.
+
+## 8. Регістр, пробіли, доповнення, повтор
+
+```js
+console.log("Straße".toUpperCase(), "İstanbul".toLowerCase().length, "TITLE".toLocaleLowerCase("tr"));
+console.log(JSON.stringify("  \t padded \n ".trim()), JSON.stringify("  x ".trimStart()), JSON.stringify("  x ".trimEnd()));
+console.log("7".padStart(3, "0"), "ab".padEnd(6, "12"), "abc".padStart(2), "-".repeat(5), "ab".repeat(0));
+try {
+  "x".repeat(-1);
+} catch (e) {
+  console.log(e.name);
+}
+```
+
+```text
+▶ STRASSE 9 tıtle
+▶ "padded" "x " "  x"
+▶ 007 ab1212 abc -----
+▶ RangeError
+```
+
+Перетворення регістру не завжди зберігає довжину (`ß` → `SS`, `İ` → `i̇`) і залежить від мови (турецьке `I` → `ı`). Для інтерфейсу використовують `toLocaleUpperCase(locale)`, для технічних ідентифікаторів (заголовки HTTP, ключі) — `toLowerCase()` без локалі. `trim` прибирає всі пробільні символи Unicode, включно з нерозривним пробілом і переведеннями рядків.
+
+## 9. Заміна
+
+`replace(pattern, replacement)` з рядком-шаблоном замінює лише **перше** входження. `replaceAll` — усі (з регулярним виразом вимагає прапорець `g`). У рядку заміни є спеціальні послідовності: `$&` — збіг, `` $` `` і `$'` — текст до й після, `$1` / `$<name>` — групи, `$$` — знак долара. Функція заміни отримує збіг, групи, позицію й повертає текст.
+
+```js
+console.log("a-b-c".replace("-", "+"), "a-b-c".replaceAll("-", "+"), "a-b-c".replace(/-/g, "+"));
+console.log("price: 10".replace("10", "$$&"), "price: 10".replace("10", "$&$&"));
+console.log("2026-12-11".replace(/(?<y>\d+)-(?<m>\d+)-(?<d>\d+)/, "$<d>.$<m>.$<y>"));
+console.log("hello world".replace(/\b\w/g, (ch) => ch.toUpperCase()));
+console.log("a.b.c".replaceAll(".", "/"), "a.b.c".replace(/./g, "/"));
+try {
+  "aaa".replaceAll(/a/, "b");
+} catch (e) {
+  console.log(e.name);
+}
+```
+
+```text
+▶ a+b-c a+b+c a+b+c
+▶ price: $& price: 1010
+▶ 11.12.2026
+▶ Hello World
+▶ a/b/c /////
+▶ TypeError
+```
+
+Коли замінний рядок приходить від користувача, `$` у ньому може зіграти несподівано: передавайте функцію `() => userText` — тоді спеціальні послідовності не обробляються.
+
+## 10. Розбиття й з'єднання
+
+`split(separator, limit)` повертає масив. Порожній роздільник ділить за **кодовими одиницями** (ламає емодзі). Регулярний роздільник з групою захоплення вставляє захоплене в результат. `limit` обрізає масив результатів. `join` — обернена операція.
+
+```js
+console.log("a,b,,c".split(","), "abc".split(""), "".split(","), "".split(""));
+console.log("a1b2c3".split(/\d/), "a1b2c3".split(/(\d)/), "a b  c".split(/\s+/));
+console.log("one two three".split(" ", 2), ["2026", "12", "11"].join("-"));
+console.log("😀😁".split(""), [..."😀😁"]);
+```
+
+```text
+▶ [ 'a', 'b', '', 'c' ] [ 'a', 'b', 'c' ] [ '' ] []
+▶ [ 'a', 'b', 'c', '' ] [
+▶   'a', '1', 'b',
+▶   '2', 'c', '3',
+▶   ''
+▶ ] [ 'a', 'b', 'c' ]
+▶ [ 'one', 'two' ] 2026-12-11
+▶ [ '\ud83d', '\ude00', '\ud83d', '\ude01' ] [ '😀', '😁' ]
+```
+
+## 11. Порівняння й сортування
+
+Оператори `<`, `>` порівнюють рядки поелементно за кодами UTF-16. Тому великі латинські літери йдуть раніше за малі, `"10"` < `"9"`, а кирилиця з `і`, `ї`, `є`, `ґ` сортується неправильно: їхні коди лежать поза основним діапазоном українського алфавіту.
+
+```js
+console.log("Z" < "a", "10" < "9", "яблуко" < "ґанок", "a" < "b");
+const words = ["їжак", "яблуко", "ґанок", "абрикос", "іграшка", "Борщ"];
+console.log(words.toSorted());
+console.log(words.toSorted((a, b) => a.localeCompare(b, "uk")));
+```
+
+```text
+▶ true true true true
+▶ [ 'Борщ', 'абрикос', 'яблуко', 'іграшка', 'їжак', 'ґанок' ]
+▶ [ 'абрикос', 'Борщ', 'ґанок', 'іграшка', 'їжак', 'яблуко' ]
+```
+
+`localeCompare` і `Intl.Collator` порівнюють за правилами мови. `Intl.Collator` варто створити один раз і передати його `compare` у `sort` — це швидше, ніж `localeCompare` на кожне порівняння. Опції: `numeric: true` — «природне» сортування чисел у рядках, `sensitivity: "base"` — без урахування регістру й діакритики.
+
+```js
+const collator = new Intl.Collator("uk", { numeric: true });
+console.log(["file10", "file2", "file1"].toSorted(collator.compare));
+const base = new Intl.Collator("en", { sensitivity: "base" });
+console.log(base.compare("resume", "Résumé"), "resume".localeCompare("Résumé"), "a".localeCompare("b"), "b".localeCompare("a"));
+```
+
+```text
+▶ [ 'file1', 'file2', 'file10' ]
+▶ 0 -1 -1 1
+```
+
+## 12. Перетворення значень на рядок і назад
+
+| Значення | `String(x)` | `JSON.stringify(x)` |
+|---|---|---|
+| `null` | `"null"` | `"null"` |
+| `undefined` | `"undefined"` | `undefined` (не рядок!) |
+| `[1, [2, 3]]` | `"1,2,3"` | `"[1,[2,3]]"` |
+| `{ a: 1 }` | `"[object Object]"` | `'{"a":1}'` |
+| `-0` | `"0"` | `"0"` |
+
+Рядок у число: `Number(s)` суворий (будь-яке «сміття» → `NaN`, порожній рядок → `0`), `parseInt` / `parseFloat` читають число з початку й зупиняються на першому зайвому символі.
+
+```js
+console.log(Number("42"), Number(" 42 "), Number(""), Number("42px"), Number("0x1f"), Number("1e3"));
+console.log(parseInt("42px"), parseInt("0x1f"), parseInt("08"), parseInt("1e3"), parseFloat("3.14.15"), parseInt("z", 36));
+console.log((255).toString(16), (255).toString(2), (0.1 + 0.2).toFixed(2), (1234567.891).toLocaleString("uk-UA"));
+```
+
+```text
+▶ 42 42 0 NaN 31 1000
+▶ 42 31 8 1 3.14 35
+▶ ff 11111111 0.30 1 234 567,891
+```
+
+## 13. Продуктивність і внутрішнє представлення
+
+Рядок незмінний, тож кожна «зміна» — новий рядок. Але V8 оптимізує типові випадки:
+
+- **Rope (ConsString)**: `a + b` для довгих рядків не копіює символи, а створює вузол з двома посиланнями. Копіювання відкладається до моменту, коли потрібен суцільний рядок (індексація, регулярний вираз, передача назовні). Тому накопичення через `+=` у циклі в сучасних рушіях працює за майже лінійний час.
+- **Sliced string**: `slice` і `substring` великого рядка можуть посилатися на оригінал замість копіювання — і, як `subarray`, тримати великий рядок у пам'яті.
+- **Однобайтові рядки**: якщо всі символи в діапазоні Latin-1, V8 зберігає один байт на символ; один символ кирилиці робить весь рядок двобайтовим.
+- **Інтернування**: однакові літерали й ключі властивостей зберігаються в одному екземплярі.
+
+Максимальна довжина рядка в V8 — `2^29 - 24` символів (близько 536 мільйонів); більший рядок кидає `RangeError: Invalid string length`.
+
+```js
+let acc = "";
+for (let i = 0; i < 100000; i++) acc += "x";
+console.log(acc.length);
+console.log(["a", "b", "c"].join(""), "a".concat("b", 1, null));
+try {
+  "x".repeat(2 ** 29);
+} catch (e) {
+  console.log(e.name, e.message);
+}
+```
+
+```text
+▶ 100000
+▶ abc ab1null
+▶ RangeError Invalid string length
+```
+
+| Операція | Складність |
+|---|---|
+| `length`, `s[i]`, `at`, `charCodeAt` | O(1) для плаского рядка |
+| `a + b` | O(1) створення rope, O(n) при першому «сплющенні» |
+| `indexOf`, `includes`, `startsWith` | O(n·m) у гіршому випадку, на практиці близько O(n) |
+| `slice`, `substring` | O(k) або O(1) для sliced string |
+| `split`, `replaceAll`, `toUpperCase`, `trim` | O(n) |
+| `===` | O(n) у гіршому випадку; O(1), якщо відрізняються довжини чи це той самий об'єкт |
+| `localeCompare` | O(n), але з великою константою |
+
+## Кілька способів зрозуміти
+
+**1. Як масив 16-бітних чисел, який не можна змінити.** `length`, індексація, `charCodeAt`, `slice`, `split("")` — усе працює з кодовими одиницями. Ця модель пояснює, чому емодзі мають довжину 2, чому `split("")` ламає їх і чому «змінити рядок» означає створити новий.
+
+**2. Як текст для людини.** Людина бачить графеми, а не кодові одиниці. Підрахунок символів для лімітів, обрізання з `…`, розворот рядка, рух курсору — усе це на рівні графем через `Intl.Segmenter`. Ця модель пояснює, навіщо `normalize`, `localeCompare` і `toLocaleUpperCase`.
+
+**3. Як значення.** Рядок — примітив: два однакові рядки рівні через `===`, рядок можна безпечно передати будь-куди, він ніколи не зміниться «за спиною». Ця модель пояснює, чому рядки ідеальні ключі для `Map`, `Set` і кешів і чому `new String()` — антипатерн.
+
+**4. Як дерево фрагментів усередині рушія.** Конкатенації утворюють rope, зрізи посилаються на оригінал, однакові літерали інтерновані. Ця модель пояснює, чому `+=` у циклі не катастрофа, але маленький `slice` від гігантського рядка може тримати весь рядок у пам'яті.
+
+## Типові помилки
+
+| Помилка | Що відбувається | Як правильно |
+|---|---|---|
+| `str.length` як кількість символів | емодзі й комбіновані знаки рахуються кілька разів | `[...str].length` або `Intl.Segmenter` |
+| `str.split("").reverse().join("")` | розірвані сурогатні пари | `[...str].reverse()` або сегментація на графеми |
+| `str.slice(0, n)` для обрізання тексту | самотній сурогат, `URIError` в `encodeURIComponent` | різати за графемами |
+| `replace("a", "b")` для всіх входжень | замінюється лише перше | `replaceAll` або `/a/g` |
+| `replaceAll(/a/, ...)` | `TypeError` | додати прапорець `g` |
+| `$` у рядку заміни з даних користувача | спеціальні послідовності `$&`, `$1` | функція заміни |
+| `arr.sort()` для українських слів | `і`, `ї`, `є`, `ґ` не на своїх місцях | `Intl.Collator("uk").compare` |
+| `"10" < "9"` | `true`: порівняння рядків, не чисел | перетворити на числа або `numeric: true` |
+| порівняння без нормалізації | `"é" !== "é"` | `normalize("NFC")` перед порівнянням |
+| `parseInt(x)` без основи | неочікувані результати для префіксів | `Number(x)` або `parseInt(x, 10)` |
+| `new String("x")` | об'єкт: truthy, порівняння за посиланням | рядковий літерал або `String(x)` |
+| `toUpperCase()` для порівняння без регістру в UI | неправильно для деяких мов | `Intl.Collator` з `sensitivity: "base"` |
+| вставка даних у HTML через шаблонний рядок | XSS | екранування або теговий шаблон |
+| `` `${sym}` `` для `Symbol` | `TypeError` | `String(sym)` або `sym.description` |
+
+## Шпаргалка
+
+```js
+"..."  `${x}`  tag`...`  String.raw`...`  String(x)  String.fromCodePoint(cp)
+s.length  s[i]  s.at(-1)  s.charCodeAt(i)  s.codePointAt(i)  [...s]  Intl.Segmenter(locale, { granularity: "grapheme" })
+indexOf lastIndexOf includes startsWith endsWith search match matchAll
+slice(a, b) substring(a, b)  toUpperCase toLowerCase toLocaleUpperCase(lang)  trim trimStart trimEnd
+padStart(n, ch) padEnd(n, ch) repeat(n)  replace(p, r) replaceAll(p, r)  $& $1 $<name> $$  (match, ...groups) => ...
+split(sep, limit)  arr.join(sep)  normalize("NFC")  isWellFormed() toWellFormed()
+a.localeCompare(b, "uk")  new Intl.Collator("uk", { numeric: true, sensitivity: "base" }).compare
+Number(s)  parseInt(s, 10)  parseFloat(s)  n.toString(16)  n.toFixed(2)  n.toLocaleString("uk-UA")
+new TextEncoder().encode(s)  new TextDecoder().decode(bytes)
+```
 
 ## Задачі для закріплення
 
-П'ятдесят задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
-
 ### Рівень 1. Основи
 
-**1.** Чи можна змінити символ рядка через `s[0] = 'X'`?
+**1.** Що виведе код у модулі (суворий режим)? А що вивів би той самий код у несуворому скрипті?
 
 ```js
-(() => { 'use strict'; const s = 'abc'; try { s[0] = 'X'; } catch (e) { return e.name; } })()
+const s = "hello";
+s[0] = "H";
+s.extra = 1;
+console.log(s, s.extra, s.length);
 ```
 
-**2.** Що поверне `'abc'.length` і `'😀'.length`?
+**2.** Що виведе код?
 
 ```js
-['abc'.length, '😀'.length]
+console.log(typeof "a", typeof new String("a"), typeof String("a"), Boolean(new String("")), Boolean(""));
 ```
 
-**3.** Що дасть `str[10]`, `charAt(10)` і `at(-1)`?
+**3.** Що виведе код?
 
 ```js
-['abc'[10], 'abc'.charAt(10), 'abc'.at(-1)]
+console.log("abc".at(-1), "abc"[-1], JSON.stringify("abc".charAt(9)), "abc"[9], "abc".charCodeAt(9));
 ```
 
-**4.** Що поверне `charCodeAt` і `codePointAt` для `'😀'`?
+**4.** Що виведе код?
 
 ```js
-['😀'.charCodeAt(0), '😀'.codePointAt(0)]
+const str = "JavaScript";
+console.log([str.slice(-6, -3), str.substring(-6, 3), str.slice(4, 1), str.substring(4, 1)]);
 ```
 
-**5.** Що дасть `String.fromCharCode(72, 105)` і `String.fromCodePoint(128512)`?
+**5.** Що виведе код?
 
 ```js
-[String.fromCharCode(72, 105), String.fromCodePoint(128512)]
+console.log("5".padStart(3, "0"), "ab".padEnd(5, "xy"), "abcdef".padStart(3, "*"), "na".repeat(3));
 ```
 
-**6.** Що повертає `indexOf` для відсутнього підрядка і `includes`?
+**6.** Що виведе код?
 
 ```js
-['hello'.indexOf('x'), 'hello'.includes('ell')]
+console.log("a-b-c".replace("-", "_"), "a-b-c".replaceAll("-", "_"), "a-b-c".split("-", 2));
 ```
 
-**7.** Що дасть `lastIndexOf('l')` і `indexOf('l', 3)`?
+**7.** Що виведе код?
 
 ```js
-['hello'.lastIndexOf('l'), 'hello'.indexOf('l', 3)]
+console.log("Hello".indexOf("l"), "Hello".lastIndexOf("l"), "Hello".indexOf("L"), "Hello".includes(""), "Hello".indexOf("", 99));
 ```
 
-**8.** Що поверне `startsWith` і `endsWith` з позицією?
+**8.** Що виведе код?
 
 ```js
-['hello'.startsWith('ell', 1), 'hello'.endsWith('ell', 4)]
+console.log(JSON.stringify(" \n\t text \u00a0".trim()), "  a  b  ".trim().split(" "));
 ```
 
-**9.** Що дасть `slice(-3)`, `substring(-3)` і `substr(-3, 2)`?
+**9.** Що виведе код?
 
 ```js
-['hello'.slice(-3), 'hello'.substring(-3), 'hello'.substr(-3, 2)]
+const user = { name: "Ann", toString() { return "User"; } };
+console.log(`${user}`, String(user), user + "", `${[1, [2]]}`, `${null} ${undefined}`);
 ```
 
-**10.** Чим відрізняється `slice(3, 1)` від `substring(3, 1)`?
+**10.** Що виведе код?
 
 ```js
-['hello'.slice(3, 1), 'hello'.substring(3, 1)]
+console.log(Number(""), Number(" 12 "), Number("12px"), parseInt("12px"), parseInt("px12"), parseFloat(".5e1"));
 ```
 
-**11.** Що дають `toUpperCase` і `toLowerCase` для `'Straße'`?
+### Рівень 2. Unicode
+
+**11.** Що виведе код?
 
 ```js
-['Straße'.toUpperCase(), 'İ'.toLowerCase().length]
+const s = "Ї😀";
+console.log(s.length, [...s].length, s.split("").length, s.codePointAt(1).toString(16), s.charCodeAt(1).toString(16));
 ```
 
-**12.** Що видаляють `trim`, `trimStart`, `trimEnd`?
+**12.** Що виведе код?
 
 ```js
-['  a  '.trim(), '  a  '.trimStart(), '  a  '.trimEnd()].map(s => '[' + s + ']')
+const s = "👨‍👩‍👧";
+const seg = [...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(s)];
+console.log(s.length, [...s].length, seg.length);
 ```
 
-**13.** Що дають `padStart` і `padEnd`?
+**13.** Що виведе код?
 
 ```js
-['5'.padStart(3, '0'), 'ab'.padEnd(5, 'xy')]
+const a = "\u00e9";
+const b = "e\u0301";
+console.log(a === b, a.length, b.length, a.normalize("NFD") === b, a.localeCompare(b));
 ```
 
-### Рівень 2. Методи й поведінка
-
-**14.** Що дасть `repeat` і що станеться для від'ємного числа?
+**14.** Що виведе код?
 
 ```js
-(() => { try { return ['ab'.repeat(3), 'a'.repeat(-1)]; } catch (e) { return e.name + ': ' + e.message; } })()
+console.log("abc😀".split("").reverse().join("").isWellFormed(), [..."abc😀"].reverse().join(""));
 ```
 
-**15.** Що поверне `replace` зі рядком і `replaceAll`?
+**15.** Що виведе код?
 
 ```js
-['a-b-c'.replace('-', '+'), 'a-b-c'.replaceAll('-', '+')]
+const cut = "😀".slice(0, 1);
+console.log(cut.length, cut.isWellFormed(), new TextEncoder().encode(cut), cut.toWellFormed().codePointAt(0).toString(16));
+encodeURIComponent(cut);
 ```
 
-**16.** Що дасть `split('')` для `'😀a'` і `[...'😀a']`?
+**16.** Що виведе код?
 
 ```js
-['😀a'.split('').length, [...'😀a'].length]
+console.log("Straße".toUpperCase(), "Straße".toUpperCase().length, "ǅ".toLowerCase(), "I".toLocaleLowerCase("tr"), "I".toLowerCase());
 ```
 
-**17.** Що поверне `split(',', 2)` і `split()` без аргументів?
+**17.** Що виведе код?
 
 ```js
-['a,b,c'.split(',', 2), 'a,b'.split()]
+console.log(String.fromCharCode(0x1f600) === "😀", String.fromCodePoint(0x1f600) === "😀", String.fromCharCode(65, 66), "\x41\u0042\u{43}");
 ```
 
-**18.** Що дасть `join` після `split` для заміни роздільника?
+**18.** Що виведе код?
 
 ```js
-'a-b-c'.split('-').join('+')
+for (const ch of "a😀") console.log(ch, ch.length);
+for (let i = 0; i < "a😀".length; i++) console.log(i, "a😀".charCodeAt(i));
 ```
 
-**19.** Як порівнюються рядки операторами `<` і `===`?
+**19.** Що виведе код?
 
 ```js
-['a' < 'b', 'a' < 'B', '10' < '9', '10' < 9]
+console.log("ﬁle".normalize("NFKC"), "ﬁle".normalize("NFC").length, "Ｈｅｌｌｏ".normalize("NFKC"));
 ```
 
-**20.** Що поверне `localeCompare` для `'a'` і `'b'`?
+**20.** Що виведе код?
 
 ```js
-[Math.sign('a'.localeCompare('b')), Math.sign('b'.localeCompare('a')), 'a'.localeCompare('a')]
+const words = ["яма", "їжа", "іній", "ґава", "Гора", "гора"];
+console.log(words.toSorted());
+console.log(words.toSorted(new Intl.Collator("uk").compare));
 ```
 
-**21.** Що дає `'résumé'.normalize('NFD').length` порівняно з `NFC`?
+### Рівень 3. Регулярні вирази, заміна, порівняння
+
+**21.** Що виведе код?
 
 ```js
-['résumé'.normalize('NFC').length, 'résumé'.normalize('NFD').length]
+console.log("cost: 5".replace("5", "$&$&"), "cost: 5".replace("5", "$$"), "cost: 5".replace("5", () => "$&"));
 ```
 
-**22.** Чи рівні `'é'` (один символ) і `'e\u0301'`, а після `normalize`?
+**22.** Що виведе код?
 
 ```js
-['\u00e9' === 'e\u0301', '\u00e9' === 'e\u0301'.normalize()]
+console.log("John Smith".replace(/(\w+) (\w+)/, "$2, $1"), "2026-12-11".replace(/(?<y>\d+)-(?<m>\d+)-(?<d>\d+)/, "$<d>/$<m>"));
 ```
 
-**23.** Що дасть `for...of` по `'a😀'`?
+**23.** Що виведе код?
 
 ```js
-(() => { const o = []; for (const ch of 'a😀') o.push(ch); return o; })()
+console.log("a1b22".split(/\d+/), "a1b22".split(/(\d+)/), "a,b;c".split(/[,;]/), "abc".split("", 2));
 ```
 
-**24.** Що поверне `'abc'.at(-1)` і `'abc'.at(5)`?
+**24.** Що виведе код?
 
 ```js
-['abc'.at(-1), 'abc'.at(5)]
+console.log("x1y2".match(/\d/), "x1y2".match(/\d/g), "xy".match(/\d/g), "x1y2".search(/y/));
+console.log([..."k1=v1;k2=v2".matchAll(/(\w+)=(\w+)/g)].map((m) => `${m[1]}:${m[2]}@${m.index}`));
 ```
 
-**25.** Що поверне шаблонний рядок із виразом?
+**25.** Що виведе код?
 
 ```js
-(() => { const n = 2; return `${n} + ${n} = ${n + n}`; })()
+console.log("B" < "a", "a" < "B", "100" < "20", 100 < "20", "abc" < "abd", "abc" < "ab");
 ```
 
-**26.** Що дає `String.raw`?
+**26.** Що виведе код?
 
 ```js
-String.raw`a\nb${1 + 1}`
+const c = new Intl.Collator("en", { numeric: true });
+console.log(["v10", "v9", "v1"].toSorted(), ["v10", "v9", "v1"].toSorted(c.compare));
+const ci = new Intl.Collator("en", { sensitivity: "base" });
+console.log(ci.compare("Apple", "apple"), ci.compare("café", "cafe"), ci.compare("a", "b"));
 ```
 
-### Рівень 3. Нюанси та пастки
-
-**27.** Що дасть `'5' + 3` і `'5' - 3`?
+**27.** Що виведе код?
 
 ```js
-['5' + 3, '5' - 3]
+function tag(strings, ...values) {
+  return `${strings.length}|${values.length}|${strings.join("_")}|${values.join(",")}`;
+}
+console.log(tag`a${1}b${2}`, tag`${1}`, tag``);
 ```
 
-**28.** Що поверне `Number('12px')`, `parseInt('12px')`, `parseFloat('3.14abc')`?
+**28.** Що виведе код?
 
 ```js
-[Number('12px'), parseInt('12px'), parseFloat('3.14abc')]
+console.log(String.raw`\n${1 + 1}\t`.length, `\n${1 + 1}\t`.length, String.raw({ raw: ["x", "y", "z"] }, 1, 2));
 ```
 
-**29.** Що дасть `(255).toString(16)` і `parseInt('ff', 16)`?
+**29.** Що виведе код?
 
 ```js
-[(255).toString(16), parseInt('ff', 16)]
+console.log(1 + 2 + "3", "3" + 1 + 2, "5" * "2", "5" - 2, "a" - 1, "a".concat(1, null, [2, 3]));
 ```
 
-**30.** Що дасть `'abc' > 'abd'` і `'Z' < 'a'`?
+**30.** Що виведе код?
 
 ```js
-['abc' > 'abd', 'Z' < 'a']
+console.log(JSON.stringify('He said "hi"\n'), 'it\'s'.length, "\\".length, "a\
+b", `a\
+b`.length);
 ```
 
-**31.** Що поверне `'a,b'.concat('c', 1)`?
+### Рівень 4. Питання
 
-```js
-'a,b'.concat('c', 1)
-```
+**31.** Чому `"😀".length` дорівнює 2 і які три рівні «символа» є в JavaScript-рядку?
 
-**32.** Що повертає `isWellFormed` і `toWellFormed` для непарного сурогата?
+**32.** Чому рядки незмінні й що це дає?
 
-```js
-['a\uD800'.isWellFormed(), 'a\uD800'.toWellFormed()]
-```
+**33.** Чому сортувати українські слова через `sort()` без компаратора неправильно і як правильно?
 
-**33.** Чи змінює `toUpperCase` оригінал?
+**34.** Навіщо нормалізувати рядки і яку форму обрати?
 
-```js
-(() => { const s = 'abc'; s.toUpperCase(); return s; })()
-```
+**35.** Чи повільна конкатенація рядків у циклі через `+=` і коли варто використовувати масив з `join`?
 
-**34.** Що дасть `'abc'.search(/c/)` і `'abc'.match(/x/)`?
+**36.** Чим `Number(s)`, `parseInt(s)` і `parseFloat(s)` відрізняються і що використовувати для введення користувача?
 
-```js
-['abc'.search(/c/), 'abc'.match(/x/)]
-```
+### Рівень 5. Практика
 
-**35.** Що поверне `'a\tb'.length` та `'a\\tb'.length`?
+**37.** Напишіть `truncate(text, max)`, що обрізає текст до `max` **графем** і додає `…`, якщо щось обрізано (символ `…` входить у ліміт). Перевірте на рядку з емодзі й комбінованими знаками.
 
-```js
-['a\tb'.length, 'a\\tb'.length]
-```
+**38.** Напишіть `reverseText(text)`, що розвертає рядок за графемами, і порівняйте з наївним `split("").reverse().join("")`.
 
-**36.** Що дає `'abc'.localeCompare('ABC', undefined, { sensitivity: 'base' })`?
+**39.** Напишіть `slugify(title)`: нижній регістр, транслітерація українських літер (таблицею), видалення діакритики через `NFD`, усі інші символи — дефіси, без дефісів на краях і без повторів.
 
-```js
-'abc'.localeCompare('ABC', undefined, { sensitivity: 'base' })
-```
+**40.** Напишіть `isPalindrome(text)`, що ігнорує регістр, пробіли, розділові знаки й діакритику та працює з кирилицею й емодзі.
 
-**37.** Як відсортувати слова з кирилицею за алфавітом?
+**41.** Напишіть `countWords(text, locale)`, що рахує слова через `Intl.Segmenter` з `granularity: "word"` (лише сегменти з `isWordLike`) і повертає `Map` частот у нижньому регістрі, відсортовану за спаданням частоти, потім за алфавітом.
 
-```js
-['яблуко', 'абрикос', 'гарбуз', 'їжак'].sort((a, b) => a.localeCompare(b, 'uk'))
-```
+**42.** Напишіть `template(str, data)`, що замінює плейсхолдери `{{ path.to.value }}` значеннями з об'єкта (з необов'язковими пробілами), залишає невідомі плейсхолдери як є і не обробляє `$` у значеннях як спеціальні послідовності.
 
-**38.** Що дасть `'Привіт'.length` і `'Привіт'.toUpperCase()`?
+**43.** Напишіть `camelToKebab` і `kebabToCamel`, що коректно обробляють абревіатури (`parseHTMLString` → `parse-html-string`) і числа (`item2Name` → `item2-name`).
 
-```js
-['Привіт'.length, 'Привіт'.toUpperCase()]
-```
+**44.** Напишіть `wrap(text, width)`, що розбиває текст на рядки не довші за `width` символів (кодових точок) по межах слів. Слово, довше за `width`, розрізайте. Перевірте на прикладі з шириною 12.
 
-**39.** Що поверне порівняння `new String('a') === 'a'` і `typeof new String('a')`?
+**45.** Напишіть `compress(s)` для RLE-стиснення (`"aaabcc"` → `"a3b1c2"`) і `decompress`, що працює і з багатоцифровими лічильниками, і з емодзі. Перевірте, що `decompress(compress(x)) === x`.
 
-```js
-[new String('a') === 'a', typeof new String('a'), new String('a') == 'a']
-```
+**46.** Напишіть `escapeHtml` і теговий шаблон `safeHtml`, який екранує всі значення, крім обгорнутих у `raw(html)` (об'єкт-маркер довіреної розмітки). Покажіть, що атака XSS нейтралізується, а довірений фрагмент вставляється як є.
 
-### Рівень 4. Практика й реалізація
+**47.** Напишіть `levenshtein(a, b)` — мінімальну кількість вставок, видалень і замін **кодових точок**, з пам'яттю O(min(n, m)). Перевірте на парах `kitten/sitting`, `кіт/кит`, `😀a/a😀`.
 
-**40.** Чому `split('').reverse().join('')` ламає емодзі?
+**48.** Напишіть `parseQuery(qs)`, що розбирає рядок запиту `a=1&b=x%20y&a=2&flag&empty=` в об'єкт: повторювані ключі стають масивами, ключ без `=` — `true`, `+` — пробіл, значення декодуються. Порівняйте з `URLSearchParams` для одного ключа.
 
-```js
-['a😀b'.split('').reverse().join('') === 'b😀a', [...'a😀b'].reverse().join('') === 'b😀a']
-```
+**49.** Напишіть `maskCard(number)`, що прибирає з номера картки пробіли й дефіси, перевіряє, що залишилося 12–19 цифр, і повертає рядок вигляду `**** **** **** 1234` (групи по 4, рахуючи з кінця, видно лише останні 4). Для некоректного введення — `RangeError`.
 
-**41.** Напишіть `reverse(str)`, що коректно працює з емодзі.
-
-```js
-const reverse = str => [...str].reverse().join('')
-```
-
-**42.** Напишіть `isPalindrome(str)` без урахування регістру й пробілів.
-
-```js
-const isPalindrome = s => { const t = s.toLowerCase().replace(/\s+/g, ''); return t === [...t].reverse().join('') }
-```
-
-**43.** Напишіть `capitalize(str)` — перша літера велика.
-
-```js
-const capitalize = s => s.charAt(0).toUpperCase() + s.slice(1)
-```
-
-**44.** Напишіть `countChars(str)` — частоти символів.
-
-```js
-const countChars = s => [...s].reduce((o, c) => ((o[c] = (o[c] ?? 0) + 1), o), {})
-```
-
-**45.** Напишіть `truncate(str, n)` — обрізати до `n` символів і додати `…`.
-
-```js
-const truncate = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
-```
-
-**46.** Напишіть `camelToKebab(str)`.
-
-```js
-const camelToKebab = s => s.replace(/[A-Z]/g, m => '-' + m.toLowerCase())
-```
-
-**47.** Напишіть `isAnagram(a, b)`.
-
-```js
-const isAnagram = (a, b) => [...a].sort().join('') === [...b].sort().join('')
-```
-
-**48.** Напишіть `titleCase(str)` — кожне слово з великої літери.
-
-```js
-const titleCase = s => s.split(' ').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')
-```
-
-**49.** Напишіть `longestWord(str)`.
-
-```js
-const longestWord = s => s.split(/\s+/).reduce((a, b) => (b.length > a.length ? b : a))
-```
-
-**50.** Напишіть `vowelCount(str)` через регулярний вираз.
-
-```js
-const vowelCount = s => (s.match(/[aeiou]/gi) ?? []).length
-```
+**50.** Напишіть `longestCommonPrefix(words)` для масиву рядків, що працює за кодовими точками (не розриває сурогатні пари) і повертає `""` для порожнього масиву.
 
 ### Відповіді
 
-1. `'TypeError'`
-2. `[3, 2]`
-3. `[undefined, '', 'c']`
-4. `[55357, 128512]`
-5. `['Hi', '😀']`
-6. `[-1, true]`
-7. `[3, 3]`
-8. `[true, true]`
-9. `['llo', 'hello', 'll']`
-10. `['', 'el']`
-11. `['STRASSE', 2]`
-12. `['[a]', '[a  ]', '[  a]']`
-13. `['005', 'abxyx']`
-14. `'RangeError: Invalid count value: -1'`
-15. `['a+b-c', 'a+b+c']`
-16. `[3, 2]`
-17. `[['a', 'b'], ['a,b']]`
-18. `'a+b+c'`
-19. `[true, false, true, false]`
-20. `[-1, 1, 0]`
-21. `[6, 8]`
-22. `[false, true]`
-23. `['a', '😀']`
-24. `['c', undefined]`
-25. `'2 + 2 = 4'`
-26. `'a\nb2'`
-27. `['53', 2]`
-28. `[NaN, 12, 3.14]`
-29. `['ff', 255]`
-30. `[false, true]`
-31. `'a,bc1'`
-32. `[false, 'a�']`
-33. `'abc'`
-34. `[2, null]`
-35. `[3, 4]`
-36. `0`
-37. `['абрикос', 'гарбуз', 'їжак', 'яблуко']`
-38. `[6, 'ПРИВІТ']`
-39. `[false, 'object', true]`
-40. `[false, true]`
-41. Виклик `reverse('a😀b')` → `'b😀a'`
-42. Виклик `[isPalindrome('Race car'), isPalindrome('hello')]` → `[true, false]`
-43. Виклик `capitalize('привіт світ')` → `'Привіт світ'`
-44. Виклик `countChars('hello')` → `{ h: 1, e: 1, l: 2, o: 1 }`
-45. Виклик `[truncate('hello world', 6), truncate('hi', 6)]` → `['hello…', 'hi']`
-46. Виклик `camelToKebab('myVariableName')` → `'my-variable-name'`
-47. Виклик `[isAnagram('listen', 'silent'), isAnagram('abc', 'abd')]` → `[true, false]`
-48. Виклик `titleCase('the quick brown fox')` → `'The Quick Brown Fox'`
-49. Виклик `longestWord('a quick brownish fox')` → `'brownish'`
-50. Виклик `vowelCount('Programming Language')` → `7`
+1. `💥 TypeError: Cannot assign to read only property '0' of string 'hello'`. У несуворому режимі обидва записи мовчки ігноруються, і код вивів би `hello undefined 5`.
+
+2. `▶ string object string true false`
+
+3. `▶ c undefined "" undefined NaN`
+
+4. `▶ [ 'Scr', 'Jav', '', 'ava' ]`
+
+5. `▶ 005 abxyx abcdef nanana`
+
+6. `▶ a_b-c a_b_c [ 'a', 'b' ]`
+
+7. `▶ 2 3 -1 true 5`
+
+8. `▶ "text" [ 'a', '', 'b' ]`
+
+9. `▶ User User User 1,2 null undefined`
+
+10. `▶ 0 12 NaN 12 NaN 5`
+
+11. `▶ 3 2 3 1f600 d83d`
+
+12. `▶ 8 5 1`
+
+13. `▶ false 1 2 true 0`
+
+14. `▶ false 😀cba`
+
+15. Результат:
+
+   ```text
+   ▶ 1 false Uint8Array(3) [ 239, 191, 189 ] fffd
+   💥 URIError: URI malformed
+   ```
+
+16. `▶ STRASSE 7 ǆ ı i`
+
+17. `▶ false true AB ABC`
+
+18. Результат:
+
+   ```text
+   ▶ a 1
+   ▶ 😀 2
+   ▶ 0 97
+   ▶ 1 55357
+   ▶ 2 56832
+   ```
+
+19. `▶ file 3 Hello`
+
+20. Результат:
+
+   ```text
+   ▶ [ 'Гора', 'гора', 'яма', 'іній', 'їжа', 'ґава' ]
+   ▶ [ 'гора', 'Гора', 'ґава', 'іній', 'їжа', 'яма' ]
+   ```
+
+21. `▶ cost: 55 cost: $ cost: $&`
+
+22. `▶ Smith, John 11/12`
+
+23. `▶ [ 'a', 'b', '' ] [ 'a', '1', 'b', '22', '' ] [ 'a', 'b', 'c' ] [ 'a', 'b' ]`
+
+24. Результат:
+
+   ```text
+   ▶ [ '1', index: 1, input: 'x1y2', groups: undefined ] [ '1', '2' ] null 2
+   ▶ [ 'k1:v1@0', 'k2:v2@6' ]
+   ```
+
+25. `▶ true false true false true false`
+
+26. Результат:
+
+   ```text
+   ▶ [ 'v1', 'v10', 'v9' ] [ 'v1', 'v9', 'v10' ]
+   ▶ 0 0 -1
+   ```
+
+27. `▶ 3|2|a_b_|1,2 2|1|_|1 1|0||`
+
+28. `▶ 5 3 x1y2z`
+
+29. `▶ 33 312 10 3 NaN a1null2,3`
+
+30. `▶ "He said \"hi\"\n" 4 1 ab 2`
+
+31. Рядок у JavaScript — послідовність 16-бітних кодових одиниць UTF-16, а `length` рахує саме їх. Символи поза основною площиною Unicode (кодова точка понад `U+FFFF`, зокрема емодзі) кодуються сурогатною парою з двох одиниць. Тому є три рівні: кодові одиниці (`length`, індексація, `charCodeAt`, `split("")`), кодові точки (`for...of`, spread, `codePointAt`, `Array.from`) і графеми — видимі знаки, що можуть складатися з кількох кодових точок (літера з комбінованим наголосом, емодзі з модифікатором тону, сім'я з ZWJ). Графеми отримують через `Intl.Segmenter`. Ліміти довжини для користувача, обрізання тексту й розворот рядка треба робити на рівні графем.
+
+32. Рядок — примітивне значення, і жоден метод не змінює його, а запис за індексом ігнорується. Незмінність дає безпеку: рядок можна передати в будь-яку функцію чи зберегти як ключ `Map`, `Set`, кешу без ризику, що його змінять. Однакові рядки рівні через `===` за вмістом, а рушій може ділити один екземпляр між змінними, інтернувати літерали, будувати конкатенації як rope і робити зрізи без копіювання. Ціна — кожна «зміна» створює новий рядок, тому масові перетворення роблять одним проходом (`replaceAll`, `map` + `join`), а не посимвольними модифікаціями.
+
+33. `sort()` без компаратора й оператор `<` порівнюють рядки за кодами UTF-16. Українські літери `є`, `і`, `ї` мають коди `U+0454`, `U+0456`, `U+0457`, а `ґ` — `U+0491`, тобто вони лежать після `я` (`U+044F`), і такі слова опиняються в кінці списку. Великі літери мають менші коди за малі, тому «Борщ» стане перед «абрикос». Правильно — порівняння за правилами мови: `a.localeCompare(b, "uk")` або, для великих масивів, один `new Intl.Collator("uk")` і передача його методу `compare` в `sort`. Опції `numeric` і `sensitivity` додають природне сортування чисел і порівняння без регістру.
+
+34. Один і той самий видимий текст може бути закодований різними послідовностями кодових точок: `é` як одна точка або як `e` плюс комбінований наголос; macOS у назвах файлів історично використовувала розкладену форму, а клавіатури зазвичай дають складену. Такі рядки не рівні через `===`, мають різну довжину й різні хеші, тож пошук, унікальність ключів і порівняння паролів чи логінів ламаються. `normalize("NFC")` перед збереженням і порівнянням приводить усе до складеної форми — це стандарт для вебу. `NFKC` додатково замінює сумісні символи (лігатури, повноширинні літери) — корисно для пошукових індексів і ідентифікаторів, але змінює текст, тому для зберігання вмісту не підходить.
+
+35. У V8 `a + b` для довгих рядків створює rope (ConsString) — вузол із посиланнями на обидві частини без копіювання символів, тож накопичення через `+=` працює майже за лінійний час. Ціна платиться пізніше, коли рядок треба «сплющити» (індексація, регулярні вирази, передача в API): тоді копіюються всі символи, а дуже глибокі rope можуть бути повільнішими. `array.join("")` дає передбачуваний результат одним виділенням і зручний, коли частини вже лежать у масиві чи потрібен роздільник. На практиці обидва способи прийнятні; помилкою є хіба що квадратичні алгоритми, наприклад, неодноразове `str = str.slice(0, i) + ch + str.slice(i + 1)` у циклі по довгому рядку.
+
+36. `Number(s)` перетворює весь рядок: пробіли по краях ігноруються, порожній рядок дає `0`, будь-які зайві символи — `NaN`; розуміє `0x`, `0b`, `0o`, експоненту й `Infinity`. `parseInt(s, radix)` читає ціле число з початку рядка й зупиняється на першому недозволеному символі (`"12px"` → `12`), без основи сприймає `0x` як шістнадцяткове. `parseFloat` так само читає дробове число з початку. Для валідації введення краще `Number` плюс перевірка `Number.isFinite` і окремо порожнього рядка: він не пропустить «12abc». `parseInt` з явною основою підходить, коли число навмисно стоїть на початку рядка (`"42px"`).
+
+37. Один з розв'язків:
+
+   ```js
+   const segmenter = new Intl.Segmenter("uk", { granularity: "grapheme" });
+
+   function truncate(text, max) {
+     const graphemes = Array.from(segmenter.segment(text), (s) => s.segment);
+     if (graphemes.length <= max) return text;
+     return graphemes.slice(0, Math.max(0, max - 1)).join("") + "…";
+   }
+
+   console.log(truncate("Привіт, світе!", 8));
+   console.log(truncate("👍🏽👍🏽👍🏽e\u0301", 3), truncate("ok", 5), truncate("abc", 1));
+   console.log(truncate("😀😀😀", 2).isWellFormed());
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ Привіт,…
+   ▶ 👍🏽👍🏽… ok …
+   ▶ true
+   ```
+
+38. Один з розв'язків:
+
+   ```js
+   const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+   function reverseText(text) {
+     return Array.from(segmenter.segment(text), (s) => s.segment)
+       .reverse()
+       .join("");
+   }
+
+   const input = "ab👍🏽e\u0301";
+   console.log(reverseText(input), reverseText(input).length === input.length);
+   console.log(input.split("").reverse().join("").isWellFormed());
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ é👍🏽ba true
+   ▶ false
+   ```
+
+39. Один з розв'язків:
+
+   ```js
+   const translit = { а: "a", б: "b", в: "v", г: "h", ґ: "g", д: "d", е: "e", є: "ie", ж: "zh", з: "z", и: "y", і: "i", ї: "i", й: "i", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "shch", ь: "", ю: "iu", я: "ia", "'": "", "’": "" };
+
+   function slugify(title) {
+     return title
+       .toLowerCase()
+       .replace(/[а-яієїґ'’]/g, (ch) => translit[ch] ?? ch)
+       .normalize("NFD")
+       .replace(/\p{M}/gu, "")
+       .replace(/[^a-z0-9]+/g, "-")
+       .replace(/^-+|-+$/g, "");
+   }
+
+   console.log(slugify("Привіт, Світе! Як справи?"));
+   console.log(slugify("  Café — Crème Brûlée  "), slugify("Ґанок і п'ять їжаків"), JSON.stringify(slugify("!!!")));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ pryvit-svite-iak-spravy
+   ▶ cafe-creme-brulee ganok-i-piat-izhakiv ""
+   ```
+
+40. Один з розв'язків:
+
+   ```js
+   function isPalindrome(text) {
+     const chars = [...text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")].filter((ch) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(ch));
+     for (let i = 0, j = chars.length - 1; i < j; i++, j--) if (chars[i] !== chars[j]) return false;
+     return true;
+   }
+
+   console.log(isPalindrome("А роза упала на лапу Азора"), isPalindrome("Ésope reste ici et se repose"), isPalindrome("😀a😀"), isPalindrome("abc"));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true true true false
+   ```
+
+41. Один з розв'язків:
+
+   ```js
+   function countWords(text, locale = "uk") {
+     const counts = new Map();
+     for (const { segment, isWordLike } of new Intl.Segmenter(locale, { granularity: "word" }).segment(text)) {
+       if (!isWordLike) continue;
+       const word = segment.toLocaleLowerCase(locale);
+       counts.set(word, (counts.get(word) ?? 0) + 1);
+     }
+     const collator = new Intl.Collator(locale);
+     return new Map([...counts].sort((a, b) => b[1] - a[1] || collator.compare(a[0], b[0])));
+   }
+
+   console.log(countWords("Кіт і пес. Пес, кіт, кіт! І ще їжак."));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ Map(5) { 'кіт' => 3, 'і' => 2, 'пес' => 2, 'їжак' => 1, 'ще' => 1 }
+   ```
+
+42. Один з розв'язків:
+
+   ```js
+   function template(str, data) {
+     return str.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, path) => {
+       const value = path.split(".").reduce((obj, key) => (obj == null ? undefined : obj[key]), data);
+       return value === undefined ? match : String(value);
+     });
+   }
+
+   const data = { user: { name: "Ann", balance: "$&100" }, count: 0 };
+   console.log(template("Hi, {{ user.name }}! Balance: {{user.balance}}. New: {{count}}. {{ missing.x }}", data));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ Hi, Ann! Balance: $&100. New: 0. {{ missing.x }}
+   ```
+
+43. Один з розв'язків:
+
+   ```js
+   function camelToKebab(s) {
+     return s
+       .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+       .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
+       .toLowerCase();
+   }
+
+   function kebabToCamel(s) {
+     return s.replace(/-([a-z0-9])/g, (_, ch) => ch.toUpperCase());
+   }
+
+   for (const s of ["parseHTMLString", "item2Name", "simple", "XMLHttpRequest", "userID"]) console.log(s, "→", camelToKebab(s));
+   console.log(kebabToCamel("parse-html-string"), kebabToCamel("background-color"));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ parseHTMLString → parse-html-string
+   ▶ item2Name → item2-name
+   ▶ simple → simple
+   ▶ XMLHttpRequest → xml-http-request
+   ▶ userID → user-id
+   ▶ parseHtmlString backgroundColor
+   ```
+
+44. Один з розв'язків:
+
+   ```js
+   function wrap(text, width) {
+     const lines = [];
+     let line = "";
+     for (const word of text.split(/\s+/).filter(Boolean)) {
+       let rest = [...word];
+       while (rest.length > width) {
+         if (line) {
+           lines.push(line);
+           line = "";
+         }
+         lines.push(rest.slice(0, width).join(""));
+         rest = rest.slice(width);
+       }
+       const piece = rest.join("");
+       if (!line) line = piece;
+       else if ([...line].length + 1 + rest.length <= width) line += " " + piece;
+       else {
+         lines.push(line);
+         line = piece;
+       }
+     }
+     if (line) lines.push(line);
+     return lines;
+   }
+
+   console.log(wrap("Рядок у JavaScript — незмінна послідовність кодів UTF-16 надзвичайнодовгеслово", 12));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   'Рядок у',
+   ▶   'JavaScript —',
+   ▶   'незмінна',
+   ▶   'послідовніст',
+   ▶   'ь кодів',
+   ▶   'UTF-16',
+   ▶   'надзвичайнод',
+   ▶   'овгеслово'
+   ▶ ]
+   ```
+
+45. Один з розв'язків:
+
+   ```js
+   function compress(s) {
+     let out = "";
+     let prev = null;
+     let count = 0;
+     for (const ch of s) {
+       if (ch === prev) count++;
+       else {
+         if (prev !== null) out += prev + count;
+         prev = ch;
+         count = 1;
+       }
+     }
+     return prev === null ? "" : out + prev + count;
+   }
+
+   function decompress(s) {
+     return s.replace(/(\D)(\d+)/gu, (_, ch, n) => ch.repeat(Number(n)));
+   }
+
+   for (const x of ["aaabcc", "😀😀😀a", "x".repeat(12) + "y", ""]) {
+     const c = compress(x);
+     console.log(JSON.stringify(c), decompress(c) === x);
+   }
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ "a3b1c2" true
+   ▶ "😀3a1" true
+   ▶ "x12y1" true
+   ▶ "" true
+   ```
+
+46. Один з розв'язків:
+
+   ```js
+   const RAW = Symbol("raw");
+   const raw = (html) => ({ [RAW]: html });
+   const escapeHtml = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+   function safeHtml(strings, ...values) {
+     return strings.reduce((out, part, i) => {
+       if (i === values.length) return out + part;
+       const v = values[i];
+       return out + part + (v && typeof v === "object" && RAW in v ? v[RAW] : escapeHtml(v));
+     }, "");
+   }
+
+   const comment = `<script>alert("x")</script> & 'quotes'`;
+   console.log(safeHtml`<p title="${comment}">${comment}</p>${raw("<hr>")}`);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ <p title="&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;quotes&#39;">&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;quotes&#39;</p><hr>
+   ```
+
+47. Один з розв'язків:
+
+   ```js
+   function levenshtein(a, b) {
+     let s = [...a];
+     let t = [...b];
+     if (s.length < t.length) [s, t] = [t, s];
+     let prev = Array.from({ length: t.length + 1 }, (_, j) => j);
+     for (let i = 1; i <= s.length; i++) {
+       const cur = [i];
+       for (let j = 1; j <= t.length; j++) {
+         cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (s[i - 1] === t[j - 1] ? 0 : 1));
+       }
+       prev = cur;
+     }
+     return prev[t.length];
+   }
+
+   console.log(levenshtein("kitten", "sitting"), levenshtein("кіт", "кит"), levenshtein("😀a", "a😀"), levenshtein("", "abc"));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 3 1 2 3
+   ```
+
+48. Один з розв'язків:
+
+   ```js
+   function parseQuery(qs) {
+     const result = {};
+     for (const pair of qs.replace(/^\?/, "").split("&")) {
+       if (!pair) continue;
+       const eq = pair.indexOf("=");
+       const decode = (s) => decodeURIComponent(s.replaceAll("+", " "));
+       const key = decode(eq < 0 ? pair : pair.slice(0, eq));
+       const value = eq < 0 ? true : decode(pair.slice(eq + 1));
+       if (!(key in result)) result[key] = value;
+       else result[key] = [].concat(result[key], value);
+     }
+     return result;
+   }
+
+   const qs = "?a=1&b=x%20y+z&a=2&flag&empty=&%D0%BA=%D1%97";
+   console.log(parseQuery(qs));
+   console.log(new URLSearchParams(qs).getAll("a"), new URLSearchParams(qs).get("b"));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ { a: [ '1', '2' ], b: 'x y z', flag: true, empty: '', 'к': 'ї' }
+   ▶ [ '1', '2' ] x y z
+   ```
+
+49. Один з розв'язків:
+
+   ```js
+   function maskCard(number) {
+     const digits = number.replace(/[\s-]/g, "");
+     if (!/^\d{12,19}$/.test(digits)) throw new RangeError("invalid card number");
+     const masked = "*".repeat(digits.length - 4) + digits.slice(-4);
+     return masked.replace(/(?<=.)(?=(?:.{4})+$)/g, " ");
+   }
+
+   console.log(maskCard("4111 1111 1111 1234"), maskCard("5500-0000-0000-0004"), maskCard("1234567890123"));
+   try {
+     maskCard("4111 abcd");
+   } catch (e) {
+     console.log(e.name);
+   }
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ **** **** **** 1234 **** **** **** 0004 * **** **** 0123
+   ▶ RangeError
+   ```
+
+50. Один з розв'язків:
+
+   ```js
+   function longestCommonPrefix(words) {
+     if (words.length === 0) return "";
+     let prefix = [...words[0]];
+     for (const w of words.slice(1)) {
+       const chars = [...w];
+       let i = 0;
+       while (i < prefix.length && i < chars.length && prefix[i] === chars[i]) i++;
+       prefix = prefix.slice(0, i);
+       if (prefix.length === 0) break;
+     }
+     return prefix.join("");
+   }
+
+   console.log(longestCommonPrefix(["interview", "internet", "interval"]), JSON.stringify(longestCommonPrefix(["a", "b"])));
+   console.log(longestCommonPrefix(["😀😁x", "😀😂y"]), longestCommonPrefix([]) === "", longestCommonPrefix(["solo"]));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ inter ""
+   ▶ 😀 true solo
+   ```

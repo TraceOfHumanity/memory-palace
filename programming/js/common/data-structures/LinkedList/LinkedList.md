@@ -1,1030 +1,1399 @@
-# LinkedList — зв'язний список: вузли, що вказують один на одного
+# Зв'язний список — вузли, що вказують один на одного
 
-> У JavaScript **немає вбудованого** `LinkedList` (на відміну від Java чи C++). Тому його реалізують самі — і саме тому це улюблена тема співбесід: вона перевіряє розуміння **посилань**, **вказівників** і **крайових випадків**.
+Зв'язний список — послідовність **вузлів**, кожен з яких зберігає значення й посилання на наступний вузол. На відміну від масиву, елементи не лежать у пам'яті підряд і не мають індексів: щоб дістатися до k-го, треба пройти k посилань від голови. Натомість вставка й видалення в уже знайденому місці — O(1): достатньо переставити посилання, нічого не зсуваючи. Ця нотатка про **однозв'язний** список і базові операції; різновиди (сторожові вузли, двозв'язний, кільцевий, незмінний, розгорнутий) — у [LinkedList-variants.md](LinkedList-variants.md), класичні задачі (розворот, цикли, злиття, повільний і швидкий вказівник) — у [LinkedList-algorithms.md](LinkedList-algorithms.md).
 
-Цей конспект розбитий на три файли:
+Пов'язані нотатки: [Array.md](../Array/Array.md), [Stack.md](../Stack/Stack.md), [Queue.md](../Queue/Queue.md), [LRU-cache.md](../LRU-cache/LRU-cache.md), [Generator.md](../Generator/Generator.md), [iterator.md](../iterator/iterator.md).
 
-- **LinkedList.md** (цей) — ідея, пам'ять, однозв'язний список, розбір твоєї реалізації, виправлена версія;
-- [LinkedList-variants.md](LinkedList-variants.md) — інші реалізації: зі сторожовим вузлом, двозв'язний, незмінний (persistent), LRU-кеш;
-- [LinkedList-algorithms.md](LinkedList-algorithms.md) — класичні задачі: середина, цикл, злиття, розворот, n-й з кінця, паліндром.
+## 1. Модель
 
----
+```js
+const third = { value: "c", next: null };
+const second = { value: "b", next: third };
+const head = { value: "a", next: second };
 
-## 1. Ідея: список без «індексів»
-
-У масиві елементи лежать **впритул** у пам'яті, тому `arr[i]` — це арифметика: `адреса = початок + i × розмір`.
-
-У зв'язному списку кожен елемент — окремий **вузол** (node), який зберігає два поля:
-
-1. `value` — саме значення;
-2. `next` — **посилання** на наступний вузол (або `null`, якщо вузол останній).
-
-Вузли можуть лежати в пам'яті **де завгодно**. Список знає лише, з чого він починається (`head`), а далі йде «по ниточці».
-
-```
-  head                                   tail
-   │                                      │
-   ▼                                      ▼
-┌───────┬───┐   ┌───────┬───┐   ┌───────┬───┐
-│ value │ ●─┼──▶│ value │ ●─┼──▶│ value │ ∅ │
-│  10   │   │   │  20   │   │   │  30   │   │
-└───────┴───┘   └───────┴───┘   └───────┴───┘
+const values = [];
+for (let node = head; node; node = node.next) values.push(node.value);
+console.log(values, head.next.next === third, third.next);
 ```
 
-Порівняй з масивом:
-
-```
-Array:   │ 10 │ 20 │ 30 │          ← клітинки поруч, доступ за індексом миттєвий
-List:    [10|●]──▶[20|●]──▶[30|∅]  ← вузли розкидані, до n-го треба «дійти»
+```text
+▶ [ 'a', 'b', 'c' ] true null
 ```
 
-### Ключова «суперсила» і ключова «слабкість»
+- **Вузол** — об'єкт `{ value, next }`.
+- **Голова** (`head`) — перший вузол; через неї доступний увесь список. Втратили посилання на голову — втратили список (його забере збирач сміття).
+- **Хвіст** (`tail`) — останній вузол, у нього `next === null`. Зберігати посилання на хвіст не обов'язково, але тоді додавання в кінець — O(n).
+- Порожній список — `head === null`.
 
-| | Array | LinkedList |
+Цикл `for (let node = head; node; node = node.next)` — канонічний обхід, його варто знати напам'ять.
+
+## 2. Масив проти списку
+
+| Операція | Масив | Однозв'язний список (`head` + `tail`) |
 |---|---|---|
-| Доступ `a[i]` | **O(1)** | O(n) — треба пройти i кроків |
-| Вставка/видалення **на початку** | O(n) — зсув усіх | **O(1)** — переставити одну стрілку |
-| Вставка/видалення **в середині** (маючи вузол) | O(n) — зсув | **O(1)** — переставити стрілки |
-| Додати в кінець | O(1) амортизовано | O(1) (якщо тримаємо `tail`) |
-| Видалити з кінця | O(1) | O(n) в однозв'язному, O(1) в двозв'язному |
-| Пам'ять | лише дані | дані **+ посилання** у кожному вузлі |
-| Кеш процесора | дружній (суцільна пам'ять) | **недружній** (вузли розкидані) |
+| доступ за індексом | O(1) | O(n) |
+| пошук значення | O(n) | O(n) |
+| додати в кінець | O(1) амортизовано | O(1) |
+| додати на початок | O(n) | O(1) |
+| видалити з початку | O(n) | O(1) |
+| видалити з кінця | O(1) | O(n) — треба знайти передостанній |
+| вставка/видалення після відомого вузла | O(n) | O(1) |
+| пам'ять на елемент | значення | значення + посилання + заголовок об'єкта |
+| локальність кешу | висока | низька (вузли розкидані в купі) |
 
-> **Чесна правда для JavaScript.** Звичайні масиви в V8 настільки добре оптимізовані (суцільна пам'ять, кеш процесора), що на практиці вони майже завжди швидші навіть там, де LinkedList «виграє» за теорією. Зв'язний список потрібен, коли:
-> - ти **часто вставляєш/видаляєш посередині**, і вже тримаєш посилання на вузол (LRU-кеш, редактор тексту, черги планувальника);
-> - потрібні **стабільні посилання** на елементи, які не «зсуваються» при вставках;
-> - ти будуєш інші структури (стек, черга, дек, хеш-таблиця з ланцюжками);
-> - це **навчання**: той самий принцип «вузли + посилання» лежить в основі дерев, графів, ланцюжків колізій.
+У JavaScript масиви дуже оптимізовані, і на практиці вони швидші за списки майже в усіх сценаріях, де не потрібні часті вставки й видалення в середині або на початку. Список виграє, коли:
 
----
+- елементи постійно додаються й видаляються **з голови** (стек, черга без перевиділень);
+- є посилання на вузол і треба вирізати чи вставити поруч з ним за O(1) (LRU-кеш, списки задач у планувальнику, «фібери» React);
+- потрібна незмінність і спільні хвости (персистентні структури);
+- треба зливати чи розрізати списки без копіювання.
 
-## 2. Вузол і список: мінімальна модель
+## 3. Однозв'язний список як клас
 
-```ts
-class ListNode<T> {
-  value: T;
-  next: ListNode<T> | null = null;
-  constructor(value: T) { this.value = value; }
-}
-```
-
-Сам список зберігає **три речі**:
-
-- `head` — перший вузол (або `null` для порожнього списку);
-- `tail` — останній вузол (щоб `push` працював за O(1));
-- `length` — кількість вузлів (щоб не рахувати щоразу).
-
-**Інваріанти** (правила, які мають бути істинними після кожної операції — саме їх порушення дає баги):
-
-1. порожній список: `head === null`, `tail === null`, `length === 0`;
-2. якщо `length === 1`: `head === tail`;
-3. `tail.next === null` завжди;
-4. якщо пройти від `head` по `next`, зустрінемо рівно `length` вузлів і закінчимо на `tail`.
-
----
-
-## 3. Твоя реалізація (з `algorithms/src/algorithms/TS/linked-list.ts`)
-
-```ts
-class LinkedListNode {
-  value: number;
-  next: LinkedListNode | null;
-
-  constructor(value: number) {
+```js
+class Node {
+  constructor(value, next = null) {
     this.value = value;
-    this.next = null;
+    this.next = next;
   }
 }
 
 class LinkedList {
-  head: LinkedListNode | null;
-  tail: LinkedListNode | null;
-  length: number;
-
-  constructor(value: number) {
-    const newNode = new LinkedListNode(value);
-    this.head = newNode;
-    this.tail = newNode;
-    this.length = 1;
-  }
-
-  push(value: number): this {
-    const newNode = new LinkedListNode(value);
-    if (this.length === 0) {
-      this.head = newNode;
-      this.tail = newNode;
-    } else {
-      this.tail!.next = newNode;
-      this.tail = newNode;
-    }
-    this.length++;
-    return this;
-  }
-
-  pop() {
-    if (this.length === 0) return null;
-    if (this.length === 1) {
-      const node = this.head;
-      this.head = null;
-      this.tail = null;
-      this.length = 0;
-      return node;
-    }
-    let temp = this.head;
-    while (temp!.next?.next) temp = temp!.next;
-    const removed = temp!.next;
-    temp!.next = null;
-    this.tail = temp;
-    this.length--;
-    return removed;
-  }
-
-  unshift(value: number): this {
-    const newNode = new LinkedListNode(value);
-    if (this.length === 0) {
-      this.head = newNode;
-      this.tail = newNode;
-    } else {
-      newNode.next = this.head;
-      this.head = newNode;
-    }
-    this.length++;
-    return this;
-  }
-
-  shift() {
-    if (this.length === 0) return null;
-    const removed = this.head;
-    this.head = this.head!.next;
-    this.length--;
-    if (this.length === 0) this.tail = null;
-    return removed;
-  }
-
-  get(index: number) {
-    if (index < 0 || index >= this.length) return null;
-    let temp = this.head;
-    for (let i = 0; i < index; i++) {
-      temp = temp?.next || null;
-    }
-    return temp;
-  }
-
-  set(index: number, value: number) {
-    const temp = this.get(index);
-    if (temp) {
-      temp.value = value;
-      return true;
-    }
-    return false;
-  }
-
-  insert(index: number, value: number): this {
-    if (index < 0 || index > this.length) throw new Error("Invalid index");
-    if (index === 0) return this.unshift(value);
-    if (index === this.length) return this.push(value);
-
-    const newNode = new LinkedListNode(value);
-    const before = this.get(index - 1)!;
-    newNode.next = before.next;
-    before.next = newNode;
-    this.length++;
-    return this;
-  }
-  remove(index: number) {
-    if (index < 0 || index > this.length) return false;
-    if (index === 0) return this.shift();
-    if (index === this.length - 1) return this.pop();
-
-    const before = this.get(index - 1);
-    const temp = before!.next;
-    before!.next = temp!.next;
-    temp!.next = null;
-    this.length--;
-    return temp;
-  }
-
-  reverse() {
-    let temp = this.head;
-    this.head = this.tail;
-    this.tail = temp;
-    let prew = null;
-    let next = temp?.next;
-    for (let i = 0; i < this.length; i++) {
-      if (!temp) break;
-      next = temp.next;
-      temp.next = prew;
-      prew = temp;
-      temp = next;
-    }
-    return this;
-  }
-}
-```
-
-Вона робочa і правильно відтворює основні ідеї. Розберемо, що в ній добре і що варто виправити.
-
-### Що добре
-
-- є `head`, `tail`, `length` — правильна модель;
-- `push` та `unshift` обробляють порожній список окремо;
-- `get` повертає `null` поза межами замість падіння;
-- `reverse` розвертає стрілки без додаткової пам'яті (це оптимальний підхід, O(n) часу і O(1) пам'яті);
-- ідіоми `while (temp!.next?.next)` — компактно знаходять передостанній вузол у `pop`.
-
-### Що варто виправити
-
-**1. Конструктор вимагає початкове значення.** `new LinkedList(1)` одразу створює вузол, тому **порожній список створити неможливо**. А гілки `if (this.length === 0)` у `push`/`unshift` існують, але досягти їх можна лише після `pop`/`shift`. Правильніше — порожній список за замовчуванням: `new LinkedList()`.
-
-**2. Баг у `remove`: перевірка межі.**
-
-```ts
-if (index < 0 || index > this.length) return false;   // ✗ має бути >=
-```
-
-При `index === length` умова не спрацьовує, `get(index - 1)` повертає останній вузол, його `next` дорівнює `null`, і наступний рядок `temp!.next` кидає `TypeError: Cannot read properties of null`. Перевірено запуском: `list.remove(list.length)` падає. Має бути `index >= this.length`.
-
-**3. Нестабільні типи повернення.** `pop`/`shift`/`remove` повертають то `null`, то вузол, то `false`, то `undefined`. Наслідок: виклик `list.remove(5)` — це `false | null | Node`, і користувачеві доводиться перевіряти все. Краще один стиль: повертати **значення** або `undefined`.
-
-**4. Повернення вузла замість значення.** `pop()` повертає `ListNode`, який ще тримає `next` (у `shift` — тримає посилання на наступний вузол). Це «протікає» всередину структури: зовнішній код може випадково змінити `removed.next` і зламати чужий список. У `pop`/`shift`/`remove` розривай зв'язок (`node.next = null`) і віддавай лише `value`.
-
-**5. Лише `number`.** Узагальнений тип `LinkedList<T>` робить структуру придатною для будь-яких даних.
-
-**6. Немає ітерації.** Без `[Symbol.iterator]` список неможливо ні розгорнути (`[...list]`), ні перебрати `for…of`, ні вивести зручно в тестах.
-
-**7. `reverse` на порожньому списку** працює (цикл не виконується), але гілка `if (!temp) break` у циклі «страхує» від того, чого не буває. Простіше — цикл `while (curr !== null)`.
-
-**8. `pop` — O(n).** Однозв'язний список не знає передостанній вузол. Це не помилка, а властивість структури (див. двозв'язний варіант у [LinkedList-variants.md](LinkedList-variants.md)).
-
----
-
-## 4. Виправлена реалізація (варіант 1: однозв'язний список)
-
-Ідея та сама, що в тебе, але з порожнім стартом, узагальненим типом, єдиними типами повернення, чистими межами та ітератором. Код протестований.
-
-```ts
-class ListNode<T> {
-  value: T;
-  next: ListNode<T> | null = null;
-
-  constructor(value: T) {
-    this.value = value;
-  }
-}
-
-class LinkedList<T> {
-  head: ListNode<T> | null = null;
-  tail: ListNode<T> | null = null;
+  head = null;
+  tail = null;
   length = 0;
 
-  // O(1): додати в кінець
-  push(value: T): this {
-    const node = new ListNode(value);
-    if (this.tail === null) {
-      this.head = node;
-    } else {
-      this.tail.next = node;
-    }
+  static from(iterable) {
+    const list = new LinkedList();
+    for (const x of iterable) list.push(x);
+    return list;
+  }
+
+  push(value) {
+    const node = new Node(value);
+    if (this.tail) this.tail.next = node;
+    else this.head = node;
     this.tail = node;
     this.length++;
     return this;
   }
 
-  // O(n): треба знайти передостанній вузол
-  pop(): T | undefined {
-    if (this.head === null) return undefined;
-    if (this.head === this.tail) {
-      const value = this.head.value;
-      this.head = this.tail = null;
-      this.length = 0;
-      return value;
-    }
+  unshift(value) {
+    this.head = new Node(value, this.head);
+    if (!this.tail) this.tail = this.head;
+    this.length++;
+    return this;
+  }
+
+  shift() {
+    if (!this.head) return undefined;
+    const { value } = this.head;
+    this.head = this.head.next;
+    if (!this.head) this.tail = null;
+    this.length--;
+    return value;
+  }
+
+  pop() {
+    if (!this.head) return undefined;
+    if (this.head === this.tail) return this.shift();
     let prev = this.head;
-    while (prev.next !== this.tail) prev = prev.next!;
-    const value = this.tail!.value;
+    while (prev.next !== this.tail) prev = prev.next;
+    const { value } = this.tail;
     prev.next = null;
     this.tail = prev;
     this.length--;
     return value;
   }
 
-  // O(1): додати на початок
-  unshift(value: T): this {
-    const node = new ListNode(value);
-    node.next = this.head;
-    this.head = node;
-    if (this.tail === null) this.tail = node;
+  getNode(index) {
+    if (index < 0 || index >= this.length) return null;
+    let node = this.head;
+    for (let i = 0; i < index; i++) node = node.next;
+    return node;
+  }
+
+  get(index) {
+    return this.getNode(index)?.value;
+  }
+
+  insert(index, value) {
+    if (index < 0 || index > this.length) throw new RangeError(`index ${index} out of bounds`);
+    if (index === 0) return this.unshift(value);
+    if (index === this.length) return this.push(value);
+    const prev = this.getNode(index - 1);
+    prev.next = new Node(value, prev.next);
     this.length++;
     return this;
   }
 
-  // O(1): забрати з початку
-  shift(): T | undefined {
-    if (this.head === null) return undefined;
-    const node = this.head;
-    this.head = node.next;
-    if (this.head === null) this.tail = null;
-    node.next = null;
-    this.length--;
-    return node.value;
-  }
-
-  // O(n): дійти до індексу
-  getNode(index: number): ListNode<T> | null {
-    if (!Number.isInteger(index) || index < 0 || index >= this.length) return null;
-    let node = this.head;
-    for (let i = 0; i < index; i++) node = node!.next;
-    return node;
-  }
-
-  get(index: number): T | undefined {
-    return this.getNode(index)?.value;
-  }
-
-  set(index: number, value: T): boolean {
-    const node = this.getNode(index);
-    if (node === null) return false;
-    node.value = value;
-    return true;
-  }
-
-  // O(n) до знаходження місця, далі O(1)
-  insert(index: number, value: T): boolean {
-    if (!Number.isInteger(index) || index < 0 || index > this.length) return false;
-    if (index === 0) return this.unshift(value), true;
-    if (index === this.length) return this.push(value), true;
-    const before = this.getNode(index - 1)!;
-    const node = new ListNode(value);
-    node.next = before.next;
-    before.next = node;
-    this.length++;
-    return true;
-  }
-
-  remove(index: number): T | undefined {
-    if (!Number.isInteger(index) || index < 0 || index >= this.length) return undefined;
+  removeAt(index) {
+    if (index < 0 || index >= this.length) return undefined;
     if (index === 0) return this.shift();
-    if (index === this.length - 1) return this.pop();
-    const before = this.getNode(index - 1)!;
-    const node = before.next!;
-    before.next = node.next;
-    node.next = null;
+    const prev = this.getNode(index - 1);
+    const removed = prev.next;
+    prev.next = removed.next;
+    if (removed === this.tail) this.tail = prev;
     this.length--;
-    return node.value;
+    return removed.value;
   }
 
-  // O(n), O(1) пам'яті: розвертаємо стрілки
-  reverse(): this {
-    let prev: ListNode<T> | null = null;
-    let curr = this.head;
-    this.tail = this.head;
-    while (curr !== null) {
-      const next: ListNode<T> | null = curr.next;
-      curr.next = prev;
-      prev = curr;
-      curr = next;
+  indexOf(value) {
+    let i = 0;
+    for (let node = this.head; node; node = node.next, i++) if (Object.is(node.value, value)) return i;
+    return -1;
+  }
+
+  reverse() {
+    let prev = null;
+    let node = this.head;
+    this.tail = node;
+    while (node) {
+      const next = node.next;
+      node.next = prev;
+      prev = node;
+      node = next;
     }
     this.head = prev;
     return this;
   }
 
-  *[Symbol.iterator](): Iterator<T> {
-    for (let node = this.head; node !== null; node = node.next) yield node.value;
+  *[Symbol.iterator]() {
+    for (let node = this.head; node; node = node.next) yield node.value;
   }
 
-  toArray(): T[] {
-    return [...this];
+  toString() {
+    return [...this].join(" -> ") || "(empty)";
   }
+}
+
+const list = LinkedList.from([1, 2, 3]);
+list.unshift(0).push(4).insert(2, 1.5);
+console.log(String(list), list.length, list.get(2), list.indexOf(4));
+console.log(list.removeAt(2), list.pop(), list.shift(), String(list), list.tail.value);
+console.log(String(list.reverse()), list.head.value, list.tail.value, list.tail.next);
+```
+
+```text
+▶ 0 -> 1 -> 1.5 -> 2 -> 3 -> 4 6 1.5 5
+▶ 1.5 4 0 1 -> 2 -> 3 3
+▶ 3 -> 2 -> 1 3 1 null
+```
+
+### Розбір ключових операцій
+
+**`push`** — O(1) завдяки `tail`: новий вузол чіпляється до хвоста й сам стає хвостом. Окремий випадок — порожній список: тоді новий вузол — і голова, і хвіст.
+
+**`unshift`** — O(1): новий вузол вказує на стару голову й стає головою.
+
+**`shift`** — O(1): голова переходить на наступний вузол. Якщо список спорожнів — обнуляємо `tail`, інакше він вказуватиме на вилучений вузол.
+
+**`pop`** — O(n): у однозв'язному списку вузол не знає попередника, тому, щоб зробити передостанній вузол новим хвостом, його треба знайти проходом від голови. Двозв'язний список робить `pop` O(1).
+
+**`insert` / `removeAt`** — пошук попередника O(n) і переставлення посилань O(1). Порядок важливий: спочатку новий вузол «бере» `prev.next`, потім `prev.next` вказує на новий вузол — інакше хвіст списку буде втрачено.
+
+**`reverse`** — O(n) часу, O(1) пам'яті: проходимо список, розвертаючи кожне посилання назад; три змінні `prev`, `node`, `next` — класичний патерн.
+
+```js
+const a = { value: "a", next: null };
+const c = { value: "c", next: null };
+a.next = c;
+const b = { value: "b", next: null };
+b.next = a.next;
+a.next = b;
+const lost = { value: "x", next: null };
+const wrongHead = { value: "a", next: { value: "c", next: null } };
+wrongHead.next = lost;
+lost.next = wrongHead.next;
+const show = (n, limit = 5) => {
+  const out = [];
+  for (; n && out.length < limit; n = n.next) out.push(n.value);
+  return out.join("");
+};
+console.log(show(a), show(wrongHead));
+```
+
+```text
+▶ abc axxxx
+```
+
+Другий приклад показує помилку порядку: `wrongHead.next = lost` виконано першим, тож вузол `c` втрачено, а `lost.next = wrongHead.next` замкнув вузол сам на себе — вийшов цикл.
+
+## 4. Обхід, ітерація, рекурсія
+
+Список природно обходиться і циклом, і рекурсією («голова + решта списку»). Рекурсивні функції над списком елегантні, але для довгих списків переповнюють стек викликів, тож у JavaScript для довгих списків пишуть цикли.
+
+```js
+const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+const sumRec = (node) => (node ? node.value + sumRec(node.next) : 0);
+const sumLoop = (node) => {
+  let s = 0;
+  for (; node; node = node.next) s += node.value;
+  return s;
+};
+const short = fromArray([1, 2, 3, 4]);
+const long = fromArray(Array.from({ length: 200_000 }, () => 1));
+console.log(sumRec(short), sumLoop(long));
+try {
+  sumRec(long);
+} catch (e) {
+  console.log(e.name);
 }
 ```
 
-### Як це працює — крок за кроком
-
-Домовленість для малюнків: `[v]` — вузол, `→` — `next`, `∅` — `null`.
-
-#### `push(value)` — O(1)
-
-Було: `head → [1] → [2] ← tail`. Додаємо 3.
-
-```
-1) створили вузол:           [3|∅]
-2) tail.next = newNode:      [1] → [2] → [3]      (tail ще вказує на [2])
-3) tail = newNode:           [1] → [2] → [3]
-                                           ▲ tail
+```text
+▶ 10 200000
+▶ RangeError
 ```
 
-Порядок важливий: спершу чіпляємо до старого `tail`, потім пересуваємо `tail`. Якщо їх переплутати — загубимо старий кінець.
+`reduceRight` будує список з масиву за один прохід, починаючи з хвоста — зручний прийом для тестів.
 
-Порожній список: `tail === null` → `head = node`, потім `tail = node`.
+## 5. Пам'ять і продуктивність у JavaScript
 
-#### `unshift(value)` — O(1)
+Кожен вузол — окремий об'єкт у купі з заголовком (прихований клас, властивості), тому список з мільйона чисел займає в кілька разів більше пам'яті, ніж масив, а обхід стрибає по пам'яті й гірше використовує кеш процесора. Збирач сміття теж працює більше. Щоб вузли були «швидкими» для V8, їх створюють однаковою формою: завжди ті самі властивості в тому самому порядку (клас `Node` або літерал `{ value, next }`).
 
-```
-head → [1] → [2]        додаємо [0]
-
-1) node.next = head:    [0] → [1] → [2]    (head ще на [1])
-2) head = node:         head → [0] → [1] → [2]
-```
-
-Знову порядок: якщо спершу зробити `head = node`, ми втратимо старий `head`, і нікуди буде чіпляти `node.next`.
-
-#### `shift()` — O(1)
-
-```
-head → [1] → [2] → [3]
-1) node = head
-2) head = node.next          head → [2] → [3]
-3) node.next = null          [1] відчеплено
-```
-
-Якщо після цього `head === null` — список спорожнів, обов'язково скинь `tail = null` (інваріант 1).
-
-#### `pop()` — O(n)
-
-Щоб видалити останній, треба змінити `next` у **передостаннього**, а до нього можна дійти лише з початку:
-
-```
-head → [1] → [2] → [3]
-            prev     tail
-1) йдемо, поки prev.next !== tail
-2) prev.next = null          head → [1] → [2]
-3) tail = prev
+```js
+const N = 300_000;
+const time = (fn) => {
+  const t = performance.now();
+  const r = fn();
+  return [r, performance.now() - t];
+};
+const arr = Array.from({ length: N }, (_, i) => i);
+const head = arr.reduceRight((next, value) => ({ value, next }), null);
+const [s1, tArr] = time(() => arr.reduce((a, b) => a + b, 0));
+const [s2, tList] = time(() => {
+  let s = 0;
+  for (let n = head; n; n = n.next) s += n.value;
+  return s;
+});
+const [, tUnshiftArr] = time(() => {
+  const a = [];
+  for (let i = 0; i < 30_000; i++) a.unshift(i);
+});
+const [, tUnshiftList] = time(() => {
+  let h = null;
+  for (let i = 0; i < 30_000; i++) h = { value: i, next: h };
+});
+console.log(s1 === s2, tUnshiftList < tUnshiftArr);
 ```
 
-#### `getNode(index)` — O(n)
-
-Просто `index` разів робимо `node = node.next`. Це і є головний мінус: **немає прямого доступу**.
-
-#### `insert(index, value)` — O(n) пошуку + O(1) вставки
-
-```
-head → [1] → [2] → [3]        insert(2, 9)
-1) before = getNode(1) = [2]
-2) node = [9], node.next = before.next      [9] → [3]
-3) before.next = node                         [1] → [2] → [9] → [3]
+```text
+▶ true true
 ```
 
-Порядок знову критичний: `node.next = before.next` **перед** `before.next = node`.
+## 6. Де зв'язні списки в реальному світі
 
-#### `remove(index)` — O(n) пошуку + O(1) видалення
+- **LRU-кеш**: двозв'язний список + `Map` дають O(1) на доступ і витіснення ([LRU-cache.md](../LRU-cache/LRU-cache.md)).
+- **React Fiber**: дерево компонентів зберігається як вузли з посиланнями `child`, `sibling`, `return`, щоб рендер можна було переривати й продовжувати.
+- **Ланцюжок прототипів** у JavaScript — однозв'язний список об'єктів через `[[Prototype]]`.
+- **Ланцюжки в хеш-таблицях** (separate chaining) — кожна комірка тримає список колізій ([HashTable.md](../HashTable/HashTable.md)).
+- **Списки суміжності** графів, **черги** без меж, **стек** у функціональних мовах.
+- **Ядра ОС і аллокатори**: списки вільних блоків пам'яті, черги процесів.
+- **Блокчейн** — список блоків, кожен з яких посилається на хеш попереднього.
 
-```
-head → [1] → [2] → [3]        remove(1)
-before = [1], node = [2]
-before.next = node.next        [1] → [3]
-node.next = null               [2] повністю відчеплено
-```
-
-#### `reverse()` — O(n), O(1) пам'яті
-
-Три вказівники: `prev`, `curr`, `next`. На кожному кроці розвертаємо **одну стрілку**:
-
-```
-∅   [1] → [2] → [3]
-prev curr
-
-крок 1:  next = [2];  [1].next = ∅;   prev = [1];  curr = [2]
-         ∅ ← [1]   [2] → [3]
-крок 2:  next = [3];  [2].next = [1]; prev = [2];  curr = [3]
-         ∅ ← [1] ← [2]   [3]
-крок 3:  next = ∅;    [3].next = [2]; prev = [3];  curr = ∅
-         ∅ ← [1] ← [2] ← [3]
-кінець:  head = prev = [3];  tail = старий head = [1]
+```js
+const proto = { kind: "base" };
+const mid = Object.create(proto);
+const obj = Object.create(mid);
+const chain = [];
+for (let p = obj; p; p = Object.getPrototypeOf(p)) chain.push(p === proto ? "proto" : p === mid ? "mid" : p === obj ? "obj" : p === Object.prototype ? "Object.prototype" : "?");
+console.log(chain);
 ```
 
-Заздалегідь збережений `next` — єдиний спосіб не загубити решту списку.
+```text
+▶ [ 'obj', 'mid', 'proto', 'Object.prototype' ]
+```
 
-### Складність
+## Кілька способів зрозуміти
 
-| Операція | Час | Пам'ять |
+**1. Як полювання за скарбом.** Кожна записка каже, де шукати наступну. Щоб дістатися до п'ятої, треба прочитати чотири попередні; зате вставити нову записку посередині легко — достатньо переписати одну стару.
+
+**2. Як потяг з вагонів.** Вагони зчеплені один з одним; щоб додати вагон між двома іншими, розчіплюємо одне зчеплення й робимо два нових — інші вагони не рухаються. А от щоб знайти десятий вагон, треба пройти від локомотива.
+
+**3. Як рекурсивний тип.** Список — це або порожнеча (`null`), або пара «значення + список». Звідси рекурсивні алгоритми: «обробити голову, а решту — тим самим способом», як у функціональних мовах (`cons`, `car`, `cdr`).
+
+**4. Як граф з вихідним степенем 1.** Кожен вузол має не більше одного вихідного ребра. Тому до списків застосовні ідеї з графів: цикли (алгоритм Флойда), спільні хвости (дві голови можуть «злитися» в один хвіст), обхід як рух по ребрах.
+
+## Типові помилки
+
+| Помилка | Що відбувається | Як правильно |
 |---|---|---|
-| `push`, `unshift`, `shift` | O(1) | O(1) |
-| `pop` | **O(n)** | O(1) |
-| `get`, `set`, `getNode` | O(n) | O(1) |
-| `insert`, `remove` | O(n) (пошук) + O(1) | O(1) |
-| `reverse` | O(n) | O(1) |
-| пошук за значенням | O(n) | O(1) |
+| не оновити `tail` після `shift`/`removeAt` останнього вузла | `tail` вказує на вилучений вузол, `push` «губиться» | `if (!head) tail = null`; `if (removed === tail) tail = prev` |
+| неправильний порядок присвоєнь при вставці | втрачається хвіст або утворюється цикл | спочатку `node.next = prev.next`, потім `prev.next = node` |
+| обхід через `head = head.next` | губиться посилання на голову | окрема змінна `let node = head` |
+| обробляти `index === 0` як загальний випадок | немає попередника, `null.next` | окрема гілка або сторожовий вузол |
+| рекурсія по довгому списку | `RangeError: Maximum call stack size exceeded` | цикл |
+| забути `length++`/`length--` | розмір розходиться з реальністю | оновлювати в кожній мутації |
+| порівнювати вузли замість значень | `===` для різних вузлів з однаковим значенням — `false` | порівнювати `node.value` |
+| обхід списку з циклом | нескінченний цикл | алгоритм Флойда або `Set` відвіданих |
+| використовувати список там, де потрібен доступ за індексом | O(n) на кожне звернення, O(n²) на цикл | масив |
 
----
+## Шпаргалка
 
-## 5. Типові помилки
-
-1. **Не оновити `tail`.** Після `pop`, `shift`, `remove` останнього елемента або `reverse` `tail` лишається вказувати на «мертвий» вузол — наступний `push` пишеться в нікуди.
-2. **Не обнулити `head`/`tail` при спорожненні.** Список із `length === 0`, але `head !== null` — «привид».
-3. **Переплутати порядок присвоєнь** при вставці (`before.next = node` до `node.next = before.next` → втрата хвоста).
-4. **Забути про порожній список і список з одного елемента** — у них `head === tail` і більшість операцій має окрему гілку.
-5. **Нескінченний цикл** при обході списку з циклом (`A → B → C → B`): `while (node)` ніколи не закінчиться.
-6. **Втрата даних при `reverse`:** не зберегти `next` до перестановки стрілки.
-7. **`index > length` замість `index >= length`** — класичний off-by-one.
-8. **Повертати внутрішній вузол назовні** — зовнішній код може порушити інваріанти.
-
-## 6. Як розв'язувати задачі на списки — алгоритм
-
-1. Намалюй 3–4 вузли стрілками на папері.
-2. Запиши, які **вказівники** тобі потрібні (`prev`, `curr`, `next`, `slow`, `fast`).
-3. Для кожної операції визнач **порядок** присвоєнь так, щоб ніколи не губити посилання.
-4. Додай **фіктивний вузол (dummy)**, якщо змінюється голова — менше `if`.
-5. Перевір на трьох випадках: **порожній**, **1 елемент**, **2 елементи**.
-6. Перевір, що інваріанти (`head`, `tail`, `length`) відновлені.
-
-Далі: [LinkedList-variants.md](LinkedList-variants.md) — як ті самі операції стають простішими зі сторожовими вузлами, двозв'язними посиланнями та незмінністю.
+```js
+for (let node = head; node; node = node.next) {}
+push: tail ? tail.next = node : head = node; tail = node
+unshift: head = new Node(v, head); if (!tail) tail = head
+shift: head = head.next; if (!head) tail = null
+insert after prev: node.next = prev.next; prev.next = node
+remove after prev: prev.next = prev.next.next; if (removed === tail) tail = prev
+reverse: let prev = null; while (node) { const next = node.next; node.next = prev; prev = node; node = next }
+fromArray: arr.reduceRight((next, value) => ({ value, next }), null)
+```
 
 ## Задачі для закріплення
 
-37 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
-
 ### Рівень 1. Основи
 
-**1.** Чому в однозв'язному списку немає індексів і яка складність доступу за позицією `i`?
-
-**2.** Скільки коштує вставка на початок списку з `head` і скільки — в кінець без вказівника `tail`?
-
-**3.** Порівняйте масив і зв'язний список за `access`, `insert at head`, `delete by reference`.
-
-**4.** Що дасть перетворення списку `1→2→3` на масив?
+**1.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-;toArray(fromArray([1, 2, 3]))
+const c = { value: 3, next: null };
+const b = { value: 2, next: c };
+const a = { value: 1, next: b };
+console.log(a.next.value, a.next.next.value, a.next.next.next, b.next === c);
 ```
 
-**5.** Який `head.next.v` у списку `[1, 2, 3]`?
+**2.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-;fromArray([1, 2, 3]).next.v
+const list = [5, 6, 7].reduceRight((next, value) => ({ value, next }), null);
+const out = [];
+for (let n = list; n; n = n.next) out.push(n.value);
+console.log(out, list.value, list.next.next.next);
 ```
 
-**6.** Що дасть `fromArray([])`?
+**3.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-;fromArray([])
+let head = null;
+for (const x of [1, 2, 3]) head = { value: x, next: head };
+const out = [];
+for (let n = head; n; n = n.next) out.push(n.value);
+console.log(out);
 ```
 
-**7.** Скільки вузлів у списку після вставки на початок?
+**4.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-;toArray(new Node(0, fromArray([1, 2])))
+let head = { value: 1, next: { value: 2, next: { value: 3, next: null } } };
+const keep = head;
+while (head) head = head.next;
+console.log(head, keep.value, keep.next.next.value);
 ```
 
-**8.** Напишіть `length(head)`.
+**5.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-const length = h => { let n = 0; for (; h; h = h.next) n++; return n }
+const toArray = (n) => {
+  const out = [];
+  for (; n; n = n.next) out.push(n.value);
+  return out;
+};
+const head = { value: "a", next: { value: "c", next: null } };
+head.next = { value: "b", next: head.next };
+console.log(toArray(head));
+head.next = head.next.next;
+console.log(toArray(head));
 ```
 
-**9.** Напишіть `append(head, v)` — додати в кінець (повертає head).
+**6.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function append(head, v) {
-  const n = new Node(v)
-  if (!head) return n
-  let c = head
-  while (c.next) c = c.next
-  c.next = n
-  return head
+const length = (n) => (n ? 1 + length(n.next) : 0);
+const last = (n) => (n.next ? last(n.next) : n.value);
+const list = { value: 1, next: { value: 2, next: { value: 3, next: null } } };
+console.log(length(list), last(list), length(null));
+```
+
+**7.** Що виведе код?
+
+```js
+const shared = { value: "x", next: { value: "y", next: null } };
+const l1 = { value: 1, next: shared };
+const l2 = { value: 2, next: { value: 3, next: shared } };
+shared.next.value = "Y";
+const toArray = (n) => {
+  const out = [];
+  for (; n; n = n.next) out.push(n.value);
+  return out;
+};
+console.log(toArray(l1), toArray(l2), l1.next === l2.next.next);
+```
+
+**8.** Що виведе код?
+
+```js
+const nth = (head, k) => {
+  let n = head;
+  for (let i = 0; i < k && n; i++) n = n.next;
+  return n?.value;
+};
+const list = { value: "a", next: { value: "b", next: { value: "c", next: null } } };
+console.log(nth(list, 0), nth(list, 2), nth(list, 5), nth(null, 0));
+```
+
+**9.** Що виведе код?
+
+```js
+const a = { value: 1, next: null };
+const b = { value: 1, next: null };
+const c = a;
+console.log(a === b, a === c, a.value === b.value, JSON.stringify(a) === JSON.stringify(b));
+```
+
+**10.** Що виведе код?
+
+```js
+const node = { value: 1, next: null };
+node.next = node;
+let steps = 0;
+for (let n = node; n && steps < 5; n = n.next) steps++;
+console.log(steps, node.next.next.next === node);
+try {
+  JSON.stringify(node);
+} catch (e) {
+  console.log(e.name);
 }
 ```
 
-**10.** Напишіть `prepend(head, v)`.
+### Рівень 2. Клас LinkedList
+
+У задачах цього рівня використовується клас `LinkedList` з розділу 3.
+
+**11.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-const prepend = (head, v) => new Node(v, head)
+const l = new LinkedList();
+l.push(1).push(2).unshift(0);
+console.log(String(l), l.length, l.head.value, l.tail.value);
 ```
 
-### Рівень 2. Методи й поведінка
-
-**11.** Напишіть `find(head, v)` — повертає вузол або `null`.
+**12.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function find(h, v) {
-  for (; h; h = h.next) if (h.v === v) return h
-  return null
+const l = LinkedList.from("ab");
+console.log(l.shift(), l.shift(), l.shift(), l.head, l.tail, l.length);
+l.push("c");
+console.log(String(l), l.head === l.tail);
+```
+
+**13.** Що виведе код?
+
+```js
+const l = LinkedList.from([1, 2, 3]);
+console.log(l.pop(), l.pop(), String(l), l.tail === l.head, l.pop(), l.pop(), String(l));
+```
+
+**14.** Що виведе код?
+
+```js
+const l = LinkedList.from([10, 20, 30]);
+l.insert(1, 15);
+l.insert(4, 40);
+l.insert(0, 5);
+console.log(String(l), l.length, l.tail.value);
+try {
+  l.insert(10, 0);
+} catch (e) {
+  console.log(e.message);
 }
 ```
 
-**12.** Напишіть `removeValue(head, v)` — видалити перше входження.
+**15.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function removeValue(h, v) {
-  if (!h) return null
-  if (h.v === v) return h.next
-  let c = h
-  while (c.next && c.next.v !== v) c = c.next
-  if (c.next) c.next = c.next.next
-  return h
-}
+const l = LinkedList.from(["a", "b", "c", "d"]);
+console.log(l.removeAt(3), l.tail.value, l.removeAt(0), l.head.value, l.removeAt(5), String(l), l.length);
 ```
 
-**13.** Напишіть `insertAt(head, i, v)`.
+**16.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function insertAt(h, i, v) {
-  if (i === 0) return new Node(v, h)
-  let c = h
-  for (let k = 0; k < i - 1 && c; k++) c = c.next
-  if (!c) throw new RangeError('index out of range')
-  c.next = new Node(v, c.next)
-  return h
-}
+const l = LinkedList.from([1, NaN, -0, 0]);
+console.log(l.indexOf(NaN), l.indexOf(0), l.indexOf(-0), l.indexOf(2), l.get(1), l.get(-1), l.get(10));
 ```
 
-**14.** Напишіть `reverse(head)` ітеративно.
+**17.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function reverse(h) {
-  let prev = null
-  while (h) { const n = h.next; h.next = prev; prev = h; h = n }
-  return prev
-}
+const l = LinkedList.from([1, 2, 3, 4]);
+const oldHead = l.head;
+l.reverse();
+console.log(String(l), l.tail === oldHead, l.tail.next, l.head.next.value);
+l.push(0);
+console.log(String(l));
 ```
 
-**15.** Напишіть `middle(head)` — середній вузол (для парної довжини — другий).
+**18.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function middle(h) {
-  let s = h, f = h
-  while (f && f.next) { s = s.next; f = f.next.next }
-  return s
-}
+const l = LinkedList.from([3, 1, 2]);
+console.log([...l].sort(), Math.max(...l), Array.from(l, (x) => x * 10), [...l.reverse()]);
+const [first, ...rest] = l;
+console.log(first, rest);
 ```
 
-**16.** Напишіть `hasCycle(head)` (Флойд).
+**19.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function hasCycle(h) {
-  let s = h, f = h
-  while (f && f.next) { s = s.next; f = f.next.next; if (s === f) return true }
-  return false
-}
+const l = new LinkedList();
+console.log(String(l), l.pop(), l.shift(), l.reverse().head, l.length);
+l.unshift("x");
+console.log(l.head === l.tail, l.pop(), l.head, l.tail);
 ```
 
-**17.** Напишіть `mergeSorted(a, b)`.
+**20.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function mergeSorted(a, b) {
-  const d = new Node(0); let t = d
-  while (a && b) { if (a.v <= b.v) { t.next = a; a = a.next } else { t.next = b; b = b.next } t = t.next }
-  t.next = a ?? b
-  return d.next
+const l = LinkedList.from([1, 2, 3]);
+for (const x of l) if (x === 1) l.push(4);
+console.log(String(l));
+const seen = [];
+for (const x of l) {
+  seen.push(x);
+  if (x === 2) l.removeAt(2);
 }
+console.log(seen, String(l));
 ```
 
-**18.** Напишіть `removeNthFromEnd(head, n)` за один прохід.
+**21.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function removeNthFromEnd(h, n) {
-  const d = new Node(0, h); let f = d, s = d
-  for (let i = 0; i < n; i++) f = f.next
-  while (f.next) { f = f.next; s = s.next }
-  s.next = s.next.next
-  return d.next
-}
+const l = LinkedList.from([1, 2, 3]);
+const node = l.getNode(1);
+node.next = null;
+console.log(String(l), l.length, l.tail.value);
+l.push(4);
+console.log(String(l));
 ```
 
-**19.** Напишіть `isPalindrome(head)` для списку.
+**22.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function isPalindrome(h) {
-  const a = toArray(h)
-  return a.every((v, i) => v === a[a.length - 1 - i])
-}
+const a = LinkedList.from([1, 2]);
+const b = LinkedList.from([3, 4]);
+a.tail.next = b.head;
+a.tail = b.tail;
+a.length += b.length;
+b.push(5);
+console.log(String(a), a.length, String(b));
 ```
 
-**20.** Напишіть `removeDuplicates(head)` у відсортованому списку.
+**23.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function removeDuplicates(h) {
-  for (let c = h; c && c.next;) c.v === c.next.v ? (c.next = c.next.next) : (c = c.next)
-  return h
-}
+const l = LinkedList.from([5, 1, 4]);
+const sorted = LinkedList.from([...l].sort((x, y) => x - y));
+console.log(String(sorted), String(l), sorted.head === l.head, Object.keys(l));
 ```
 
-### Рівень 3. Нюанси та пастки
+### Рівень 3. Нюанси
 
-**21.** Напишіть `addTwoNumbers(a, b)` — числа у вигляді списків цифр у зворотному порядку.
+**24.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function addTwoNumbers(a, b) {
-  const d = new Node(0); let t = d, carry = 0
-  while (a || b || carry) {
-    const s = (a?.v ?? 0) + (b?.v ?? 0) + carry
-    carry = Math.floor(s / 10)
-    t.next = new Node(s % 10); t = t.next
-    a = a?.next; b = b?.next
+const toArray = (n, limit = 6) => {
+  const out = [];
+  for (; n && out.length < limit; n = n.next) out.push(n.value);
+  return out;
+};
+const prev = { value: "a", next: { value: "c", next: null } };
+const node = { value: "b", next: null };
+prev.next = node;
+node.next = prev.next;
+console.log(toArray(prev));
+```
+
+**25.** Що виведе код?
+
+```js
+const list = { head: null, tail: null };
+const push = (v) => {
+  const n = { value: v, next: null };
+  if (list.tail) list.tail.next = n;
+  else list.head = n;
+  list.tail = n;
+};
+const shiftBuggy = () => {
+  const v = list.head.value;
+  list.head = list.head.next;
+  return v;
+};
+push(1);
+shiftBuggy();
+push(2);
+console.log(list.head, list.tail.value);
+```
+
+**26.** Що виведе код?
+
+```js
+const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+const countRec = (n) => (n ? 1 + countRec(n.next) : 0);
+const list = fromArray(Array.from({ length: 100_000 }, (_, i) => i));
+try {
+  console.log(countRec(list));
+} catch (e) {
+  console.log(e.name);
+}
+let count = 0;
+for (let n = list; n; n = n.next) count++;
+console.log(count);
+```
+
+**27.** Що виведе код?
+
+```js
+const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+const a = fromArray([1, 2]);
+const b = structuredClone(a);
+const c = { ...a };
+b.next.value = 20;
+c.next.value = 200;
+console.log(a.next.value, b.next.value, c.next === a.next);
+```
+
+**28.** Що виведе код?
+
+```js
+class Node {
+  constructor(value, next = null) {
+    this.value = value;
+    this.next = next;
   }
-  return d.next
 }
+const n = new Node(1, new Node(2));
+console.log(n, JSON.stringify(n), Object.keys(n));
 ```
 
-**22.** Напишіть `intersection(a, b)` — перший спільний вузол двох списків.
+**29.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function intersection(a, b) {
-  let p = a, q = b
-  while (p !== q) { p = p ? p.next : b; q = q ? q.next : a }
-  return p
+const build = (n) => {
+  let head = null;
+  for (let i = n; i > 0; i--) head = { value: i, next: head };
+  return head;
+};
+const list = build(5);
+let slow = list;
+let fast = list;
+while (fast && fast.next) {
+  slow = slow.next;
+  fast = fast.next.next;
 }
+console.log(slow.value);
 ```
 
-**23.** Напишіть `partition(head, x)` — спершу елементи `< x`, потім решта, зі збереженням порядку.
+**30.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function partition(h, x) {
-  const lo = new Node(0), hi = new Node(0); let a = lo, b = hi
-  for (; h; h = h.next) h.v < x ? (a = a.next = new Node(h.v)) : (b = b.next = new Node(h.v))
-  a.next = hi.next
-  return lo.next
-}
-```
-
-**24.** Напишіть `rotateRight(head, k)`.
-
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function rotateRight(h, k) {
-  const a = toArray(h)
-  if (!a.length) return null
-  k %= a.length
-  return fromArray(k ? [...a.slice(-k), ...a.slice(0, -k)] : a)
-}
-```
-
-**25.** Напишіть `swapPairs(head)` — міняти сусідні вузли.
-
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function swapPairs(h) {
-  const d = new Node(0, h); let p = d
-  while (p.next && p.next.next) {
-    const a = p.next, b = a.next
-    a.next = b.next; b.next = a; p.next = b; p = a
+const removeAll = (head, target) => {
+  while (head && head.value === target) head = head.next;
+  for (let n = head; n && n.next; ) {
+    if (n.next.value === target) n.next = n.next.next;
+    else n = n.next;
   }
-  return d.next
-}
+  return head;
+};
+const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+const toArray = (n) => (n ? [n.value, ...toArray(n.next)] : []);
+console.log(toArray(removeAll(fromArray([7, 7, 1, 7, 7, 2, 7]), 7)), toArray(removeAll(fromArray([7, 7]), 7)));
 ```
 
-**26.** Напишіть `cycleStart(head)` — вузол початку циклу.
+**31.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function cycleStart(h) {
-  let s = h, f = h
-  while (f && f.next) {
-    s = s.next; f = f.next.next
-    if (s === f) { s = h; while (s !== f) { s = s.next; f = f.next } return s }
+const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+const toArray = (n) => (n ? [n.value, ...toArray(n.next)] : []);
+const list = fromArray([1, 2, 3]);
+const mapList = (n, fn) => (n ? { value: fn(n.value), next: mapList(n.next, fn) } : null);
+const doubled = mapList(list, (x) => x * 2);
+console.log(toArray(doubled), toArray(list), doubled.next === list.next);
+```
+
+**32.** Що виведе код?
+
+```js
+const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+const dedupeSorted = (head) => {
+  for (let n = head; n && n.next; ) {
+    if (n.value === n.next.value) n.next = n.next.next;
+    else n = n.next;
   }
-  return null
+  return head;
+};
+const toArray = (n) => (n ? [n.value, ...toArray(n.next)] : []);
+console.log(toArray(dedupeSorted(fromArray([1, 1, 2, 3, 3, 3, 4]))), toArray(dedupeSorted(fromArray([2, 2]))));
+```
+
+**33.** Що виведе код?
+
+```js
+const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+const list = fromArray(["a", "b", "c", "d"]);
+const deleteNode = (node) => {
+  node.value = node.next.value;
+  node.next = node.next.next;
+};
+const c = list.next.next;
+deleteNode(list.next);
+const out = [];
+for (let n = list; n; n = n.next) out.push(n.value);
+console.log(out, c === list.next);
+```
+
+**34.** Що виведе код?
+
+```js
+const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+const kthFromEnd = (head, k) => {
+  let lead = head;
+  for (let i = 0; i < k; i++) {
+    if (!lead) return undefined;
+    lead = lead.next;
+  }
+  let follow = head;
+  while (lead) {
+    lead = lead.next;
+    follow = follow.next;
+  }
+  return follow.value;
+};
+const list = fromArray([10, 20, 30, 40, 50]);
+console.log(kthFromEnd(list, 1), kthFromEnd(list, 5), kthFromEnd(list, 6));
+```
+
+**35.** Що виведе код?
+
+```js
+const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+const list = fromArray([1, 2, 3, 4, 5, 6]);
+const evens = { next: null };
+const odds = { next: null };
+let e = evens;
+let o = odds;
+let i = 0;
+for (let n = list; n; n = n.next, i++) {
+  if (i % 2) e = e.next = n;
+  else o = o.next = n;
 }
+e.next = null;
+o.next = evens.next;
+const out = [];
+for (let n = odds.next; n; n = n.next) out.push(n.value);
+console.log(out);
 ```
 
-**27.** Напишіть `sortList(head)` — сортування злиттям списку.
+**36.** Що виведе код?
 
 ```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function sortList(h) {
-  if (!h || !h.next) return h
-  let s = h, f = h.next
-  while (f && f.next) { s = s.next; f = f.next.next }
-  const b = s.next; s.next = null
-  let a = sortList(h); const c = sortList(b)
-  const d = new Node(0); let t = d, x = a, y = c
-  while (x && y) x.v <= y.v ? ((t = t.next = x), (x = x.next)) : ((t = t.next = y), (y = y.next))
-  t.next = x ?? y
-  return d.next
-}
+const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+const rotateRight = (head, k) => {
+  if (!head) return head;
+  let len = 1;
+  let tail = head;
+  while (tail.next) {
+    tail = tail.next;
+    len++;
+  }
+  k %= len;
+  if (!k) return head;
+  tail.next = head;
+  let newTail = head;
+  for (let i = 1; i < len - k; i++) newTail = newTail.next;
+  const newHead = newTail.next;
+  newTail.next = null;
+  return newHead;
+};
+const toArray = (n) => (n ? [n.value, ...toArray(n.next)] : []);
+console.log(toArray(rotateRight(fromArray([1, 2, 3, 4, 5]), 2)), toArray(rotateRight(fromArray([0, 1, 2]), 4)), toArray(rotateRight(fromArray([1, 2]), 2)));
 ```
 
-**28.** Напишіть `reverseBetween(head, m, n)` — розвернути частину списку (позиції з 1).
+### Рівень 4. Питання
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function reverseBetween(h, m, n) {
-  const d = new Node(0, h); let p = d
-  for (let i = 1; i < m; i++) p = p.next
-  let cur = p.next
-  for (let i = 0; i < n - m; i++) { const nx = cur.next; cur.next = nx.next; nx.next = p.next; p.next = nx }
-  return d.next
-}
-```
+**37.** Чим зв'язний список відрізняється від масиву за складністю операцій і пам'яттю?
 
-**29.** Напишіть `reverseKGroup(head, k)` — розвертати групи по `k`.
+**38.** Чому в однозв'язному списку `pop` — O(n), а `shift` — O(1)?
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function reverseKGroup(h, k) {
-  const a = toArray(h), out = []
-  for (let i = 0; i < a.length; i += k) { const g = a.slice(i, i + k); out.push(...(g.length === k ? g.reverse() : g)) }
-  return fromArray(out)
-}
-```
+**39.** Навіщо зберігати посилання на хвіст і які помилки з ним найчастіші?
 
-**30.** Напишіть `deleteMiddle(head)`.
+**40.** Як розвернути однозв'язний список за O(1) додаткової пам'яті?
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function deleteMiddle(h) {
-  if (!h.next) return null
-  let s = h, f = h.next.next
-  while (f && f.next) { s = s.next; f = f.next.next }
-  s.next = s.next.next
-  return h
-}
-```
+**41.** Де зв'язні списки використовуються в реальних системах і в самому JavaScript?
 
-### Рівень 4. Практика й реалізація
+**42.** Чому список у JavaScript часто повільніший за масив навіть там, де теоретично має перевагу?
 
-**31.** Напишіть `oddEven(head)` — спочатку вузли з непарними позиціями, потім з парними.
+### Рівень 5. Практика
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function oddEven(h) {
-  if (!h) return h
-  let o = h, e = h.next; const ev = e
-  while (e && e.next) { o.next = e.next; o = o.next; e.next = o.next; e = e.next }
-  o.next = ev
-  return h
-}
-```
+**43.** Додайте до класу `LinkedList` методи `find(predicate)`, `remove(value)` (перше входження, повертає `boolean`), `toArray()` і `clear()`. Перевірте граничні випадки: видалення голови, хвоста, єдиного елемента й відсутнього значення.
 
-**32.** Напишіть `toArrayRecursive(head)` рекурсивно. Який масив для `[1, 2, 3]`?
+**44.** Напишіть функціональні операції над незмінними списками `{ value, next }`: `map`, `filter`, `reduce`, `concat`, `take(n)` — без мутацій і без рекурсії (щоб працювали на довгих списках). Покажіть, що `concat` ділить другий список, а не копіює його.
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-const toArrayRecursive = h => (h ? [h.v, ...toArrayRecursive(h.next)] : [])
-```
+**45.** Напишіть `insertSorted(head, value)`, що вставляє значення у відсортований список, зберігаючи порядок, і `insertionSortList(head)` — сортування вставками списку без створення нових вузлів (лише переставляючи посилання).
 
-**33.** Напишіть `kthFromEnd(head, k)` двома вказівниками.
+**46.** Напишіть `addNumbers(a, b)` — додавання двох невід'ємних чисел, цифри яких зберігаються у списках у зворотному порядку (`342` → `2 -> 4 -> 3`). Результат — теж список. Перевірте на числах, більших за `Number.MAX_SAFE_INTEGER`, порівнявши з `BigInt`.
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function kthFromEnd(h, k) {
-  let f = h, s = h
-  for (let i = 0; i < k; i++) { if (!f) return null; f = f.next }
-  while (f) { f = f.next; s = s.next }
-  return s?.v
-}
-```
+**47.** Напишіть `partition(head, x)` — переставте вузли так, щоб усі значення менші за `x` йшли перед значеннями, не меншими за `x`, зберігши відносний порядок у кожній групі (стабільно), без створення нових вузлів зі значеннями (сторожові вузли дозволено).
 
-**34.** Напишіть `mergeKLists(lists)` — злиття `k` відсортованих списків (послідовним злиттям).
+**48.** Напишіть генератор `chunks(head, size)`, що ліниво віддає масиви по `size` значень зі списку, і функцію `splitAt(head, k)`, що розрізає список на два (повертає дві голови) без копіювання вузлів.
 
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function merge2(a, b) {
-  const d = new Node(0); let t = d
-  while (a && b) a.v <= b.v ? ((t = t.next = a), (a = a.next)) : ((t = t.next = b), (b = b.next))
-  t.next = a ?? b
-  return d.next
-}
-const mergeKLists = lists => lists.reduce(merge2, null)
-```
+**49.** Реалізуйте `ListMap` — асоціативний масив на однозв'язному списку пар `{ key, value, next }` з методами `set`, `get`, `has`, `delete`, `size` і ітератором пар (порядок вставки). Додайте пересування знайденого ключа в голову при `get` (евристика move-to-front) і покажіть, як змінюється порядок.
 
-**35.** Напишіть `copyRandomList`-спрощення: `cloneList(head)` — глибока копія зі збереженням порядку. Чи вузли копії ті самі об'єкти?
-
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-const cloneList = h => (h ? new Node(h.v, cloneList(h.next)) : null)
-```
-
-**36.** Напишіть `isSorted(head)`.
-
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-function isSorted(h) {
-  for (; h && h.next; h = h.next) if (h.v > h.next.v) return false
-  return true
-}
-```
-
-**37.** Напишіть `listToNumber(head)` для списку цифр (старший розряд першим).
-
-```js
-class Node { constructor(v, next = null) { this.v = v; this.next = next } }
-const fromArray = a => a.reduceRight((n, v) => new Node(v, n), null)
-const toArray = h => { const o = []; for (; h; h = h.next) o.push(h.v); return o }
-const listToNumber = h => toArray(h).reduce((n, d) => n * 10 + d, 0)
-```
+**50.** Порівняйте пам'ять масиву й зв'язного списку з 500 000 чисел (запуск з `--expose-gc`). Виведіть округлені мегабайти і чи список займає щонайменше втричі більше.
 
 ### Відповіді
 
-1. Вузли зв'язані лише вказівниками `next`; щоб дійти до `i`-го, треба пройти `i` кроків — `O(i)`.
-2. На початок — `O(1)`; в кінець без `tail` — `O(n)` (потрібен обхід до останнього вузла).
-3. Масив: доступ `O(1)`, вставка на початок `O(n)`; список: доступ `O(n)`, вставка на початок `O(1)`, видалення за посиланням у двозв'язному — `O(1)`.
-4. `[1, 2, 3]`
-5. `2`
-6. `null`
-7. `[0, 1, 2]`
-8. Виклик `[length(fromArray([1, 2, 3])), length(null)]` → `[3, 0]`
-9. Виклик `toArray(append(fromArray([1, 2]), 3))` → `[1, 2, 3]`
-10. Виклик `toArray(prepend(fromArray([2, 3]), 1))` → `[1, 2, 3]`
-11. Виклик `[find(fromArray([1, 2, 3]), 2)?.v, find(fromArray([1]), 9)]` → `[2, null]`
-12. Виклик `[toArray(removeValue(fromArray([1, 2, 3]), 2)), toArray(removeValue(fromArray([1, 2, 3]), 1)), toArray(removeValue(fromArray([1]), 5))]` → `[[1, 3], [2, 3], [1]]`
-13. Виклик `[toArray(insertAt(fromArray([1, 3]), 1, 2)), toArray(insertAt(fromArray([2, 3]), 0, 1)), toArray(insertAt(fromArray([1]), 1, 2))]` → `[[1, 2, 3], [1, 2, 3], [1, 2]]`
-14. Виклик `toArray(reverse(fromArray([1, 2, 3, 4])))` → `[4, 3, 2, 1]`
-15. Виклик `[middle(fromArray([1, 2, 3, 4, 5])).v, middle(fromArray([1, 2, 3, 4])).v]` → `[3, 3]`
-16. Виклик `(() => { const a = fromArray([1, 2, 3]); const t = a.next.next; t.next = a.next; return [hasCycle(a), hasCycle(fromArray([1, 2, 3]))]; })()` → `[true, false]`
-17. Виклик `toArray(mergeSorted(fromArray([1, 3, 5]), fromArray([2, 4, 6])))` → `[1, 2, 3, 4, 5, 6]`
-18. Виклик `[toArray(removeNthFromEnd(fromArray([1, 2, 3, 4, 5]), 2)), toArray(removeNthFromEnd(fromArray([1]), 1))]` → `[[1, 2, 3, 5], []]`
-19. Виклик `[isPalindrome(fromArray([1, 2, 2, 1])), isPalindrome(fromArray([1, 2]))]` → `[true, false]`
-20. Виклик `toArray(removeDuplicates(fromArray([1, 1, 2, 3, 3, 3])))` → `[1, 2, 3]`
-21. Виклик `toArray(addTwoNumbers(fromArray([2, 4, 3]), fromArray([5, 6, 4])))` → `[7, 0, 8]`
-22. Виклик `(() => { const tail = fromArray([8, 9]); const a = new Node(1, new Node(2, tail)); const b = new Node(5, tail); return [intersection(a, b)?.v, intersection(fromArray([1]), fromArray([2]))]; })()` → `[8, null]`
-23. Виклик `toArray(partition(fromArray([1, 4, 3, 2, 5, 2]), 3))` → `[1, 2, 2, 4, 3, 5]`
-24. Виклик `toArray(rotateRight(fromArray([1, 2, 3, 4, 5]), 2))` → `[4, 5, 1, 2, 3]`
-25. Виклик `toArray(swapPairs(fromArray([1, 2, 3, 4, 5])))` → `[2, 1, 4, 3, 5]`
-26. Виклик `(() => { const a = fromArray([1, 2, 3, 4]); a.next.next.next.next = a.next; return [cycleStart(a).v, cycleStart(fromArray([1, 2]))]; })()` → `[2, null]`
-27. Виклик `toArray(sortList(fromArray([4, 2, 1, 3, 5, 0])))` → `[0, 1, 2, 3, 4, 5]`
-28. Виклик `toArray(reverseBetween(fromArray([1, 2, 3, 4, 5]), 2, 4))` → `[1, 4, 3, 2, 5]`
-29. Виклик `toArray(reverseKGroup(fromArray([1, 2, 3, 4, 5]), 2))` → `[2, 1, 4, 3, 5]`
-30. Виклик `[toArray(deleteMiddle(fromArray([1, 2, 3, 4, 5]))), toArray(deleteMiddle(fromArray([1, 2, 3, 4]))), deleteMiddle(fromArray([1]))]` → `[[1, 2, 4, 5], [1, 2, 4], null]`
-31. Виклик `toArray(oddEven(fromArray([1, 2, 3, 4, 5])))` → `[1, 3, 5, 2, 4]`
-32. Виклик `toArrayRecursive(fromArray([1, 2, 3]))` → `[1, 2, 3]`
-33. Виклик `[kthFromEnd(fromArray([1, 2, 3, 4, 5]), 2), kthFromEnd(fromArray([1]), 3)]` → `[4, null]`
-34. Виклик `toArray(mergeKLists([fromArray([1, 4, 5]), fromArray([1, 3, 4]), fromArray([2, 6])]))` → `[1, 1, 2, 3, 4, 4, 5, 6]`
-35. Виклик `(() => { const a = fromArray([1, 2]); const b = cloneList(a); return [toArray(b), a === b, a.next === b.next]; })()` → `[[1, 2], false, false]`
-36. Виклик `[isSorted(fromArray([1, 2, 2, 3])), isSorted(fromArray([1, 3, 2]))]` → `[true, false]`
-37. Виклик `[listToNumber(fromArray([1, 0, 1])), listToNumber(fromArray([4, 2]))]` → `[101, 42]`
+1. `▶ 2 3 null true`
+
+2. `▶ [ 5, 6, 7 ] 5 null`
+
+3. `▶ [ 3, 2, 1 ]`
+
+4. `▶ null 1 3`
+
+5. Результат:
+
+   ```text
+   ▶ [ 'a', 'b', 'c' ]
+   ▶ [ 'a', 'c' ]
+   ```
+
+6. `▶ 3 3 0`
+
+7. `▶ [ 1, 'x', 'Y' ] [ 2, 3, 'x', 'Y' ] true`
+
+8. `▶ a c undefined undefined`
+
+9. `▶ false true true true`
+
+10. Результат:
+
+   ```text
+   ▶ 5 true
+   ▶ TypeError
+   ```
+
+11. `▶ 0 -> 1 -> 2 3 0 2`
+
+12. Результат:
+
+   ```text
+   ▶ a b undefined null null 0
+   ▶ c true
+   ```
+
+13. `▶ 3 2 1 true 1 undefined (empty)`
+
+14. Результат:
+
+   ```text
+   ▶ 5 -> 10 -> 15 -> 20 -> 30 -> 40 6 40
+   ▶ index 10 out of bounds
+   ```
+
+15. `▶ d c a b undefined b -> c 2`
+
+16. `▶ 1 3 2 -1 NaN undefined undefined`
+
+17. Результат:
+
+   ```text
+   ▶ 4 -> 3 -> 2 -> 1 true null 3
+   ▶ 4 -> 3 -> 2 -> 1 -> 0
+   ```
+
+18. Результат:
+
+   ```text
+   ▶ [ 1, 2, 3 ] 3 [ 30, 10, 20 ] [ 2, 1, 3 ]
+   ▶ 2 [ 1, 3 ]
+   ```
+
+19. Результат:
+
+   ```text
+   ▶ (empty) undefined undefined null 0
+   ▶ true x null null
+   ```
+
+20. Результат:
+
+   ```text
+   ▶ 1 -> 2 -> 3 -> 4
+   ▶ [ 1, 2, 4 ] 1 -> 2 -> 4
+   ```
+
+21. Результат:
+
+   ```text
+   ▶ 1 -> 2 3 3
+   ▶ 1 -> 2
+   ```
+
+22. `▶ 1 -> 2 -> 3 -> 4 -> 5 4 3 -> 4 -> 5`
+
+23. `▶ 1 -> 4 -> 5 5 -> 1 -> 4 false [ 'head', 'tail', 'length' ]`
+
+24. `▶ [ 'a', 'b', 'b', 'b', 'b', 'b' ]`
+
+25. `▶ null 2`
+
+26. Результат:
+
+   ```text
+   ▶ RangeError
+   ▶ 100000
+   ```
+
+27. `▶ 200 20 true`
+
+28. `▶ Node { value: 1, next: Node { value: 2, next: null } } {"value":1,"next":{"value":2,"next":null}} [ 'value', 'next' ]`
+
+29. `▶ 3`
+
+30. `▶ [ 1, 2 ] []`
+
+31. `▶ [ 2, 4, 6 ] [ 1, 2, 3 ] false`
+
+32. `▶ [ 1, 2, 3, 4 ] [ 2 ]`
+
+33. `▶ [ 'a', 'c', 'd' ] false`
+
+34. `▶ 50 10 undefined`
+
+35. `▶ [ 1, 3, 5, 2, 4, 6 ]`
+
+36. `▶ [ 4, 5, 1, 2, 3 ] [ 2, 0, 1 ] [ 1, 2 ]`
+
+37. Масив зберігає елементи підряд, тому доступ за індексом — O(1), але вставка й видалення на початку чи в середині вимагають зсуву — O(n); додавання в кінець — O(1) амортизовано. Список зберігає вузли окремо, кожен з посиланням на наступний, тому доступ за індексом і пошук — O(n), а вставка чи видалення після відомого вузла — O(1), без зсувів; додавання на початок — O(1), в кінець — O(1) за наявності `tail`, видалення з кінця в однозв'язному — O(n). За пам'яттю масив компактніший: список витрачає на кожен елемент об'єкт з заголовком і посиланням, вузли розкидані по купі, тож обхід гірше використовує кеш процесора, а збирач сміття працює більше. Тому в JavaScript масив — вибір за замовчуванням, а список — для частих вставок/видалень біля відомих вузлів, черг, LRU і незмінних структур.
+
+38. `shift` видаляє голову: досить перенести `head` на `head.next`, це одна операція незалежно від довжини. `pop` видаляє хвіст, але після цього новим хвостом має стати передостанній вузол, і його `next` треба обнулити. Однозв'язний вузол знає лише наступника, не попередника, а посилання `tail` вказує на останній вузол, а не на передостанній, тому передостанній доводиться шукати проходом від голови — O(n). Рішення — двозв'язний список, де кожен вузол має `prev`, і тоді `tail = tail.prev` робить `pop` O(1); ціна — додаткове посилання на кожен вузол і більше присвоєнь при кожній зміні.
+
+39. Без `tail` додавання в кінець вимагає пройти весь список — O(n), а з ним — O(1), що робить список придатним як чергу. Ціна — підтримувати `tail` у правильному стані в кожній мутації. Типові помилки: після видалення останнього вузла (через `shift` чи `removeAt`) не обнулити або не перевести `tail`, і тоді він вказує на вилучений вузол, а наступний `push` чіпляє новий вузол до «мертвого» вузла, недосяжного з голови; при `push` у порожній список не встановити `head`; при `reverse` забути, що стара голова стає новим хвостом; при вставці в кінець через `insert` не оновити `tail`. Корисний інваріант для тестів: або обидва `head` і `tail` дорівнюють `null`, або `tail.next === null` і `tail` досяжний з `head`.
+
+40. Проходимо список, тримаючи три посилання: `prev` (уже розвернута частина, спочатку `null`), `node` (поточний вузол) і `next` (решта списку). На кожному кроці запам'ятовуємо `next = node.next`, розвертаємо посилання `node.next = prev`, потім зсуваємо обидва вказівники: `prev = node`, `node = next`. Коли `node` стає `null`, `prev` — нова голова, а колишня голова — хвіст з `next === null`. Кожен вузол обробляється раз, тому час O(n), а пам'ять — три змінні, O(1). Рекурсивна версія коротша, але використовує O(n) стека викликів і для довгих списків переповнює його. Порядок присвоєнь критичний: якщо змінити `node.next` до збереження `next`, решта списку втрачається.
+
+41. Ланцюжок прототипів — однозв'язний список об'єктів через `[[Prototype]]`, і пошук властивості — це обхід цього списку. React Fiber зберігає дерево компонентів вузлами з посиланнями `child`, `sibling` і `return`, щоб рендер можна було переривати й відновлювати. LRU-кеші (у тому числі в бібліотеках на кшталт `lru-cache`) поєднують `Map` для пошуку і двозв'язний список для порядку використання. Хеш-таблиці з ланцюжками зберігають колізії в списках. Ядра ОС тримають черги процесів і списки вільних блоків пам'яті, аллокатори — вільні списки. Функціональні мови й незмінні бібліотеки використовують персистентні списки зі спільними хвостами. Блокчейн — список блоків, де посилання — хеш попереднього блоку.
+
+42. Теоретична складність не враховує сталих множників і особливостей пам'яті. Масив V8 зберігає числа чи посилання в суцільному буфері: обхід читає пам'ять послідовно, процесор попередньо завантажує наступні кеш-лінії, а оптимізовані вбудовані методи працюють у машинному коді. Вузли списку — окремі об'єкти, розкидані по купі, тому обхід — це ланцюжок непередбачуваних звернень до пам'яті з промахами кешу; кожен вузол ще й займає більше місця, а збирач сміття мусить відстежувати мільйони дрібних об'єктів. Навіть O(n) зсув масиву — це швидке копіювання суцільного блоку пам'яті (`memmove`), тому масив виграє до досить великих розмірів. Список справді виграє, коли вставок і видалень у середині чи на початку дуже багато, коли вже є посилання на потрібний вузол, або коли потрібні незмінність і спільне використання хвостів.
+
+43. Один з розв'язків:
+
+   ```js
+   class Node {
+     constructor(value, next = null) {
+       this.value = value;
+       this.next = next;
+     }
+   }
+
+   class LinkedList {
+     head = null;
+     tail = null;
+     length = 0;
+
+     static from(iterable) {
+       const list = new LinkedList();
+       for (const x of iterable) list.push(x);
+       return list;
+     }
+
+     push(value) {
+       const node = new Node(value);
+       if (this.tail) this.tail.next = node;
+       else this.head = node;
+       this.tail = node;
+       this.length++;
+       return this;
+     }
+
+     find(predicate) {
+       for (let n = this.head; n; n = n.next) if (predicate(n.value)) return n.value;
+       return undefined;
+     }
+
+     remove(value) {
+       let prev = null;
+       for (let n = this.head; n; prev = n, n = n.next) {
+         if (!Object.is(n.value, value)) continue;
+         if (prev) prev.next = n.next;
+         else this.head = n.next;
+         if (n === this.tail) this.tail = prev;
+         this.length--;
+         return true;
+       }
+       return false;
+     }
+
+     toArray() {
+       const out = [];
+       for (let n = this.head; n; n = n.next) out.push(n.value);
+       return out;
+     }
+
+     clear() {
+       this.head = this.tail = null;
+       this.length = 0;
+     }
+   }
+
+   const l = LinkedList.from([1, 2, 3, 4]);
+   const log = [l.find((x) => x > 2), l.find((x) => x > 10)];
+   log.push(l.remove(1), l.toArray(), l.head.value);
+   log.push(l.remove(4), l.toArray(), l.tail.value);
+   log.push(l.remove(9), l.length);
+   const single = LinkedList.from(["only"]);
+   log.push(single.remove("only"), single.head, single.tail, single.length);
+   single.push("again");
+   log.push(single.toArray(), single.head === single.tail);
+   l.clear();
+   log.push(l.toArray(), l.length);
+   console.log(log);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   3,           undefined,
+   ▶   true,        [ 2, 3, 4 ],
+   ▶   2,           true,
+   ▶   [ 2, 3 ],    3,
+   ▶   false,       2,
+   ▶   true,        null,
+   ▶   null,        0,
+   ▶   [ 'again' ], true,
+   ▶   [],          0
+   ▶ ]
+   ```
+
+44. Один з розв'язків:
+
+   ```js
+   const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+   const toArray = (n) => {
+     const out = [];
+     for (; n; n = n.next) out.push(n.value);
+     return out;
+   };
+
+   const build = (values, tail = null) => {
+     let head = tail;
+     for (let i = values.length - 1; i >= 0; i--) head = { value: values[i], next: head };
+     return head;
+   };
+
+   const map = (list, fn) => build(toArray(list).map(fn));
+   const filter = (list, fn) => build(toArray(list).filter(fn));
+   const reduce = (list, fn, acc) => {
+     for (let n = list; n; n = n.next) acc = fn(acc, n.value);
+     return acc;
+   };
+   const concat = (a, b) => build(toArray(a), b);
+   const take = (list, k) => {
+     const out = [];
+     for (let n = list; n && out.length < k; n = n.next) out.push(n.value);
+     return build(out);
+   };
+
+   const xs = fromArray([1, 2, 3, 4, 5]);
+   const ys = fromArray([10, 20]);
+   const joined = concat(xs, ys);
+   let tailOfJoined = joined;
+   for (let i = 0; i < 5; i++) tailOfJoined = tailOfJoined.next;
+   const big = fromArray(Array.from({ length: 200_000 }, (_, i) => i));
+   console.log(toArray(map(xs, (x) => x * x)), toArray(filter(xs, (x) => x % 2)), reduce(xs, (a, b) => a + b, 0), toArray(joined), tailOfJoined === ys, toArray(take(xs, 2)), toArray(xs));
+   console.log(reduce(map(big, (x) => x % 2), (a, b) => a + b, 0));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 1, 4, 9, 16, 25 ] [ 1, 3, 5 ] 15 [
+   ▶   1,  2,  3, 4,
+   ▶   5, 10, 20
+   ▶ ] true [ 1, 2 ] [ 1, 2, 3, 4, 5 ]
+   ▶ 100000
+   ```
+
+45. Один з розв'язків:
+
+   ```js
+   const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+   const toArray = (n) => {
+     const out = [];
+     for (; n; n = n.next) out.push(n.value);
+     return out;
+   };
+
+   function insertNode(head, node) {
+     if (!head || node.value < head.value) {
+       node.next = head;
+       return node;
+     }
+     let prev = head;
+     while (prev.next && prev.next.value <= node.value) prev = prev.next;
+     node.next = prev.next;
+     prev.next = node;
+     return head;
+   }
+
+   const insertSorted = (head, value) => insertNode(head, { value, next: null });
+
+   function insertionSortList(head) {
+     let sorted = null;
+     while (head) {
+       const next = head.next;
+       sorted = insertNode(sorted, head);
+       head = next;
+     }
+     return sorted;
+   }
+
+   let s = fromArray([1, 3, 5]);
+   s = insertSorted(s, 4);
+   s = insertSorted(s, 0);
+   s = insertSorted(s, 6);
+   const original = fromArray([4, 2, 5, 1, 3, 2]);
+   const nodes = new Set();
+   for (let n = original; n; n = n.next) nodes.add(n);
+   const sorted = insertionSortList(original);
+   let sameNodes = true;
+   for (let n = sorted; n; n = n.next) sameNodes &&= nodes.has(n);
+   console.log(toArray(s), toArray(sorted), sameNodes, toArray(insertionSortList(null)));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 0, 1, 3, 4, 5, 6 ] [ 1, 2, 2, 3, 4, 5 ] true []
+   ```
+
+46. Один з розв'язків:
+
+   ```js
+   const fromDigits = (str) => [...str].reverse().reduceRight((next, d) => ({ value: Number(d), next }), null);
+   const toNumberString = (n) => {
+     const digits = [];
+     for (; n; n = n.next) digits.push(n.value);
+     return digits.reverse().join("");
+   };
+
+   function addNumbers(a, b) {
+     const dummy = { value: 0, next: null };
+     let tail = dummy;
+     let carry = 0;
+     while (a || b || carry) {
+       const sum = (a?.value ?? 0) + (b?.value ?? 0) + carry;
+       carry = Math.floor(sum / 10);
+       tail = tail.next = { value: sum % 10, next: null };
+       a = a?.next;
+       b = b?.next;
+     }
+     return dummy.next;
+   }
+
+   const x = "98765432109876543210";
+   const y = "123456789123456789";
+   console.log(toNumberString(addNumbers(fromDigits("342"), fromDigits("465"))), toNumberString(addNumbers(fromDigits("999"), fromDigits("1"))), toNumberString(addNumbers(fromDigits(x), fromDigits(y))) === String(BigInt(x) + BigInt(y)));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 807 1000 true
+   ```
+
+47. Один з розв'язків:
+
+   ```js
+   const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+   const toArray = (n) => {
+     const out = [];
+     for (; n; n = n.next) out.push(n.value);
+     return out;
+   };
+
+   function partition(head, x) {
+     const lessDummy = { next: null };
+     const restDummy = { next: null };
+     let less = lessDummy;
+     let rest = restDummy;
+     for (let n = head; n; n = n.next) {
+       if (n.value < x) less = less.next = n;
+       else rest = rest.next = n;
+     }
+     rest.next = null;
+     less.next = restDummy.next;
+     return lessDummy.next;
+   }
+
+   console.log(toArray(partition(fromArray([1, 4, 3, 2, 5, 2]), 3)), toArray(partition(fromArray([5, 6]), 3)), toArray(partition(null, 1)));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 1, 2, 2, 4, 3, 5 ] [ 5, 6 ] []
+   ```
+
+48. Один з розв'язків:
+
+   ```js
+   const fromArray = (arr) => arr.reduceRight((next, value) => ({ value, next }), null);
+   const toArray = (n) => {
+     const out = [];
+     for (; n; n = n.next) out.push(n.value);
+     return out;
+   };
+
+   function* chunks(head, size) {
+     let chunk = [];
+     for (let n = head; n; n = n.next) {
+       chunk.push(n.value);
+       if (chunk.length === size) {
+         yield chunk;
+         chunk = [];
+       }
+     }
+     if (chunk.length) yield chunk;
+   }
+
+   function splitAt(head, k) {
+     if (k <= 0) return [null, head];
+     let n = head;
+     for (let i = 1; i < k && n; i++) n = n.next;
+     if (!n) return [head, null];
+     const second = n.next;
+     n.next = null;
+     return [head, second];
+   }
+
+   const list = fromArray([1, 2, 3, 4, 5, 6, 7]);
+   const lazy = chunks(list, 3);
+   console.log(lazy.next().value, [...lazy]);
+   const fourth = list.next.next.next;
+   const [left, right] = splitAt(list, 3);
+   console.log(toArray(left), toArray(right), right === fourth, splitAt(fromArray([1]), 5).map(toArray), splitAt(fromArray([1, 2]), 0).map(toArray));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 1, 2, 3 ] [ [ 4, 5, 6 ], [ 7 ] ]
+   ▶ [ 1, 2, 3 ] [ 4, 5, 6, 7 ] true [ [ 1 ], [] ] [ [], [ 1, 2 ] ]
+   ```
+
+49. Один з розв'язків:
+
+   ```js
+   class ListMap {
+     #head = null;
+     #size = 0;
+     constructor({ moveToFront = false } = {}) {
+       this.moveToFront = moveToFront;
+     }
+
+     #find(key) {
+       let prev = null;
+       for (let n = this.#head; n; prev = n, n = n.next) if (Object.is(n.key, key)) return [prev, n];
+       return [null, null];
+     }
+
+     set(key, value) {
+       const [, node] = this.#find(key);
+       if (node) node.value = value;
+       else {
+         const fresh = { key, value, next: null };
+         if (!this.#head) this.#head = fresh;
+         else {
+           let last = this.#head;
+           while (last.next) last = last.next;
+           last.next = fresh;
+         }
+         this.#size++;
+       }
+       return this;
+     }
+
+     get(key) {
+       const [prev, node] = this.#find(key);
+       if (!node) return undefined;
+       if (this.moveToFront && prev) {
+         prev.next = node.next;
+         node.next = this.#head;
+         this.#head = node;
+       }
+       return node.value;
+     }
+
+     has(key) {
+       return this.#find(key)[1] !== null;
+     }
+
+     delete(key) {
+       const [prev, node] = this.#find(key);
+       if (!node) return false;
+       if (prev) prev.next = node.next;
+       else this.#head = node.next;
+       this.#size--;
+       return true;
+     }
+
+     get size() {
+       return this.#size;
+     }
+
+     *[Symbol.iterator]() {
+       for (let n = this.#head; n; n = n.next) yield [n.key, n.value];
+     }
+   }
+
+   const m = new ListMap({ moveToFront: true });
+   m.set("a", 1).set("b", 2).set("c", 3).set("a", 10);
+   const keys = () => [...m].map(([k]) => k).join("");
+   const log = [keys(), m.get("c"), keys(), m.get("b"), keys(), m.get("missing"), m.has("a"), m.delete("a"), keys(), m.size, m.delete("zzz")];
+   console.log(log, Object.fromEntries(m));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   'abc', 3,
+   ▶   'cab', 2,
+   ▶   'bca', undefined,
+   ▶   true,  true,
+   ▶   'bc',  2,
+   ▶   false
+   ▶ ] { b: 2, c: 3 }
+   ```
+
+50. Один з розв'язків:
+
+   ```js
+   const N = 500_000;
+   const heap = () => process.memoryUsage().heapUsed / 1024 / 1024;
+   const measure = (build) => {
+     globalThis.gc();
+     const before = heap();
+     const keep = build();
+     globalThis.gc();
+     return [keep, heap() - before];
+   };
+   const [arr, arrMb] = measure(() => Array.from({ length: N }, (_, i) => i));
+   const [list, listMb] = measure(() => {
+     let head = null;
+     for (let i = N - 1; i >= 0; i--) head = { value: i, next: head };
+     return head;
+   });
+   console.log(Math.round(arrMb), Math.round(listMb), listMb > arrMb * 3, arr.length, list.value);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 4 19 true 500000 0
+   ```

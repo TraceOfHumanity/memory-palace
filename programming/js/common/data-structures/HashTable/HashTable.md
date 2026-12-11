@@ -1,741 +1,1625 @@
-# HashTable — хеш-таблиця: ключ → значення за O(1)
+# Хеш-таблиця — ключ → значення за O(1)
 
-> Хеш-таблиця — одна з найважливіших структур у програмуванні. Під капотом вона стоїть за `Map`, `Set`, `Object`, словниками Python, кешами, базами даних. Ідея проста й красива: **перетворити ключ на число — і використати це число як індекс масиву**.
+Хеш-таблиця зберігає пари «ключ → значення» і знаходить значення за ключем у середньому за O(1), незалежно від кількості записів. Ідея: **хеш-функція** перетворює ключ на число, а число — на номер комірки (**кошика**, bucket) масиву; шукати треба лише в одному кошику, а не в усій колекції. Різні ключі іноді потрапляють в один кошик — це **колізії**, і спосіб їх розв'язання (ланцюжки чи відкрита адресація) визначає реалізацію. На хеш-таблицях побудовані `Map`, `Set`, звичайні об'єкти JavaScript (у словниковому режимі), індекси баз даних, кеші, дедуплікація, підрахунок частот і половина задач на співбесідах. У JavaScript власну хеш-таблицю писати майже ніколи не треба — є `Map` і `Set`, — але розуміння її устрою пояснює, чому вони швидкі, коли вони повільні, чому ключі-об'єкти порівнюються за посиланням і як атакують сервери через колізії.
 
-## 1. Проблема і ідея
+Пов'язані нотатки: [Map.md](../Map/Map.md), [Set.md](../Set/Set.md), [Object.md](../Object/Object.md), [WeakMap.md](../WeakMap/WeakMap.md), [LinkedList.md](../LinkedList/LinkedList.md), [BloomFilter.md](../BloomFilter/BloomFilter.md), [LRU-cache.md](../LRU-cache/LRU-cache.md), [rabin-karp.md](../../../../computer-science/algorithms/strings/rabin-karp.md).
 
-Масив дає миттєвий доступ за **числовим індексом**: `arr[3]`. А хочеться `prices["bolts"]` — за **рядком**.
+## 1. Ідея
 
-Рішення: функція `hash(key)`, яка **перетворює ключ на індекс**:
+Масив дає доступ за індексом за O(1). Якщо перетворити ключ на індекс, отримаємо доступ за ключем за O(1):
 
-```
-"bolts" ──hash──▶ 4          dataMap[4] = ["bolts", 1400]
-"lumber" ──hash──▶ 6         dataMap[6] = ["lumber", 70]
-```
-
-Тоді і запис, і читання — одна обчислена адреса: **O(1)** у середньому.
-
-```
-індекс:   0    1    2    3    4              5    6
-        [   ][   ][   ][   ][ bolts:1400 ][   ][ lumber:70 ]
+```text
+"apple" ──hash──▶ 93_029_210 ──mod 8──▶ 2 ──▶ buckets[2] = [["apple", 3]]
 ```
 
-## 2. Хеш-функція
+Три складники:
 
-Вимоги до хорошої хеш-функції:
+1. **Хеш-функція** `hash(key) → ціле число`: детермінована (той самий ключ — те саме число), швидка, рівномірно розподіляє ключі.
+2. **Відображення в індекс** `index = hash mod capacity` (або `hash & (capacity - 1)`, якщо ємність — степінь двійки).
+3. **Стратегія колізій**: що робити, коли два ключі отримали один індекс.
 
-1. **Детермінована:** той самий ключ → завжди той самий індекс;
-2. **Швидка;**
-3. **Рівномірна:** ключі розподіляються по всіх «відрах» (buckets) приблизно порівну;
-4. **Чутлива до порядку символів** (інакше «abc» і «cba» збігаються).
-
-Приклад із твоєї реалізації: `hash = (hash + charCode × 23) % size`. Проблема: це по суті **сума** кодів символів, тому **порядок не має значення**. Перевірено для size = 7:
-
-```
-hash("abc") = 0, hash("cba") = 0, hash("bca") = 0   ← усі анаграми в одному відрі!
-```
-
-Покращення — множити накопичений хеш перед додаванням (**поліноміальний хеш**):
-
-```ts
-h = (h * 31 + charCode) % size
-// hash("abc") = 6, hash("cba") = 1, hash("bca") = 2  — різні!
+```js
+const capacity = 8;
+const hash = (str) => {
+  let h = 0;
+  for (const ch of str) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return h;
+};
+for (const key of ["apple", "banana", "cherry", "date", "fig"]) console.log(key, hash(key), hash(key) % capacity);
 ```
 
-(Значення 31 — просте число; Java використовує його в `String.hashCode`.) Ще популярна функція **djb2**: `h = h * 33 + c`, початок `5381`.
+```text
+▶ apple 93029210 2
+▶ banana 2898612069 5
+▶ cherry 2933454233 1
+▶ date 3076014 6
+▶ fig 101380 4
+```
 
-> **Чому розмір таблиці — просте число?** Якщо ключі мають спільні дільники з розміром таблиці, вони «слипаються» в кілька відер. Простий розмір (7, 11, 31…) розсіює їх краще.
+## 2. Хеш-функції
+
+### Вимоги
+
+- **Детермінованість**: `a` дорівнює `b` ⇒ `hash(a) === hash(b)`. Обернене не обов'язкове: різні ключі можуть мати однаковий хеш.
+- **Рівномірність**: ключі розподіляються по кошиках рівно, навіть якщо самі ключі схожі (`user1`, `user2`, ...).
+- **Лавинний ефект**: зміна одного біта ключа змінює приблизно половину бітів хешу — тоді схожі ключі не збираються в одних кошиках.
+- **Швидкість**: хеш рахується при кожній операції.
+
+Для хеш-таблиць не потрібна криптографічна стійкість (SHA-256 занадто повільна), але потрібен захист від навмисних колізій — див. розділ 7.
+
+### Поліноміальний хеш і FNV-1a
+
+Класичний рядковий хеш — поліном від кодів символів: `h = h * 31 + code` (Java `String.hashCode`). FNV-1a — XOR з байтом, потім множення на просте число; добре перемішує біти й простий у реалізації. `Math.imul` множить як 32-бітні цілі (без втрати точності, яка буває в звичайному `*` для великих чисел), а `>>> 0` робить результат беззнаковим.
+
+```js
+const poly31 = (s) => {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
+  return h >>> 0;
+};
+const fnv1a = (s) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+};
+console.log(poly31("abc"), poly31("abd"), fnv1a("abc"), fnv1a("abd"));
+console.log((fnv1a("abc") ^ fnv1a("abd")).toString(2).replace(/0/g, "").length);
+console.log(poly31("Aa") === poly31("BB"), fnv1a("Aa") === fnv1a("BB"));
+```
+
+```text
+▶ 96354 96355 440920331 524808426
+▶ 9
+▶ true false
+```
+
+Останній рядок — відома колізія поліноміального хешу: `"Aa"` і `"BB"` дають однаковий `hashCode` (бо `65·31 + 97 = 66·31 + 66`). Тому з них можна скласти скільки завгодно рядків з однаковим хешем — основа атак на хеш-таблиці.
+
+### Рівномірність на практиці
+
+```js
+const fnv1a = (s) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  return h >>> 0;
+};
+const sumCodes = (s) => [...s].reduce((h, c) => h + c.charCodeAt(0), 0);
+const spread = (hashFn, buckets = 16) => {
+  const counts = new Array(buckets).fill(0);
+  for (let i = 0; i < 1600; i++) counts[hashFn(`user${i}`) % buckets]++;
+  return [Math.min(...counts), Math.max(...counts)];
+};
+console.log("fnv1a:", spread(fnv1a), "sum of codes:", spread(sumCodes));
+```
+
+```text
+▶ fnv1a: [ 94, 104 ] sum of codes: [ 74, 126 ]
+```
+
+Сума кодів — погана хеш-функція: перестановки символів дають той самий хеш (`"ab"` і `"ba"`), а схожі ключі групуються.
+
+### Хешування чисел і складених ключів
+
+Цілі числа часто хешують «перемішуванням бітів» (наприклад, множенням на велике непарне число й зсувом — мультиплікативне хешування). Складений ключ (`[x, y]`, об'єкт з полями) хешують, комбінуючи хеші полів: `h = h * 31 + hash(field)`. Важливо, щоб хеш залежав від **усіх** полів, які беруть участь у порівнянні на рівність.
+
+```js
+const hashPoint = (x, y) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
+console.log(hashPoint(1, 2), hashPoint(2, 1), hashPoint(1, 2) === hashPoint(1, 2));
+```
+
+```text
+▶ 103314787 166373413 true
+```
 
 ## 3. Колізії
 
-Різних ключів нескінченно, відер — скінченна кількість, тож **колізії неминучі** (різні ключі → один індекс). У твоєму прикладі для size = 7: `bolts → 4`, `washers → 4`, `lumber → 6` — перша колізія вже на трьох ключах.
+Колізії неминучі: ключів незліченно, кошиків скінченно (принцип Діріхле). Більше того, вони з'являються набагато раніше, ніж здається: за **парадоксом днів народження** серед лише 23 людей ймовірність збігу днів народження — понад 50%. Для таблиці з `m` кошиками перша колізія очікується вже після приблизно `√(πm/2)` ключів.
 
-Два основні способи розв'язання:
-
-| Спосіб | Як | Плюси | Мінуси |
-|---|---|---|---|
-| **Ланцюжки (chaining)** | у кожному відрі — список пар | просто, видалення легке, не боїться високого заповнення | додаткова пам'ять, гірший кеш |
-| **Відкрита адресація** | шукаємо наступну вільну клітинку (зондування) | компактно, добре для кешу | складніше видалення (надгробки), чутлива до заповнення |
-
-## 4. Твоя реалізація (ланцюжки)
-
-```ts
-class HashTable {
-  dataMap: any[];
-  constructor(size: number = 7) {
-    this.dataMap = new Array(size);
-  }
-
-  _hash(key: string) {
-    let hash = 0;
-    for (let i = 0; i < key.length; i++) {
-      hash = (hash + key.charCodeAt(i) * 23) % this.dataMap.length;
+```js
+const firstCollision = (m, trials = 2000) => {
+  let seed = 7;
+  const rand = () => (seed = (seed * 16807) % 2147483647) % m;
+  let total = 0;
+  for (let t = 0; t < trials; t++) {
+    const seen = new Set();
+    let k = 0;
+    for (;;) {
+      k++;
+      const b = rand();
+      if (seen.has(b)) break;
+      seen.add(b);
     }
-    return hash;
+    total += k;
   }
-
-  set(key: string, value: any) {
-    const index = this._hash(key);
-    if (!this.dataMap[index]) {
-      this.dataMap[index] = [];
-    }
-    this.dataMap[index].push([key, value]);
-  }
-
-  get(key: string) {
-    const index = this._hash(key);
-    if (this.dataMap[index]) {
-      for (let i = 0; i < this.dataMap[index].length; i++) {
-        if (this.dataMap[index][i][0] === key) {
-          return this.dataMap[index][i][1];
-        }
-      }
-    }
-  }
-
-  keys() {
-    const allKeys: string[] = [];
-    for (let i = 0; i < this.dataMap.length; i++) {
-      if (this.dataMap[i]) {
-        for (let j = 0; j < this.dataMap[i].length; j++) {
-          allKeys.push(this.dataMap[i][j][0]);
-        }
-      }
-    }
-    return allKeys;
-  }
-}
+  return Math.round(total / trials);
+};
+console.log(firstCollision(365), Math.round(Math.sqrt((Math.PI * 365) / 2)) + 1, firstCollision(1_000_000) < 2000);
 ```
 
-### Що добре
-- класична схема chaining: `dataMap[index]` — масив пар `[key, value]`;
-- розмір 7 — просте число;
-- `get` перебирає відро, порівнюючи ключі;
-- `keys()` проходить усі відра.
+```text
+▶ 25 25 true
+```
 
-### Що виправити
+### Ланцюжки (separate chaining)
 
-1. **`set` не перевіряє, чи ключ уже є — створюються дублікати.** Перевірено: `set("a",1); set("a",2)` → `keys()` дає `["a","a"]`, а `get("a")` повертає **стару** `1`. Має оновлювати існуючу пару.
-2. **Немає `delete`, `has`, `values`, `size`.**
-3. **Немає зміни розміру.** При зростанні даних ланцюжки довшають і O(1) перетворюється на O(n). Потрібен **load factor** та **rehash**.
-4. **Хеш-функція** порядконезалежна (анаграми, див. вище). Також `dataMap = new Array(size)` створює масив з **дірками**; зручніше одразу заповнити відрами (`Array.from({length}, () => [])`).
-5. **`any`** замість узагальнених типів.
-6. `get` неявно повертає `undefined` через виконання без `return` — краще писати явно.
+Кожен кошик — список (зв'язний список або масив) пар з однаковим індексом. Пошук: обчислити індекс і пройти коротенький список. Просто реалізувати, видалення тривіальне, таблиця працює навіть при коефіцієнті заповнення більше 1, але кожен запис — окремий вузол (пам'ять, локальність кешу).
 
-## 5. Виправлена реалізація (варіант 1: ланцюжки)
+```js
+class ChainedHashMap {
+  #buckets;
+  #size = 0;
 
-```ts
-// Вихідна версія робить set без перевірки існування ключа → дублікати. Тут ключі оновлюються.
-class HashTable<V> {
-  private buckets: [string, V][][];
-  private count = 0;
-
-  constructor(size = 7) {
-    this.buckets = Array.from({length: size}, () => []);
+  constructor(capacity = 8) {
+    this.#buckets = Array.from({ length: capacity }, () => []);
   }
 
-  get size(): number {
-    return this.count;
+  #hash(key) {
+    const s = String(key);
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+    return (h >>> 0) % this.#buckets.length;
   }
 
-  // хеш: перетворює ключ на індекс «відра»
-  private hash(key: string): number {
-    let h = 0;
-    for (let i = 0; i < key.length; i++) {
-      h = (h * 31 + key.charCodeAt(i)) % this.buckets.length;
+  set(key, value) {
+    const bucket = this.#buckets[this.#hash(key)];
+    const entry = bucket.find((e) => e[0] === key);
+    if (entry) entry[1] = value;
+    else {
+      bucket.push([key, value]);
+      this.#size++;
+      if (this.#size / this.#buckets.length > 0.75) this.#resize(this.#buckets.length * 2);
     }
-    return h;
-  }
-
-  set(key: string, value: V): this {
-    const bucket = this.buckets[this.hash(key)];
-    for (const pair of bucket) {
-      if (pair[0] === key) {
-        pair[1] = value; // ключ уже є → оновлюємо
-        return this;
-      }
-    }
-    bucket.push([key, value]);
-    this.count++;
-    if (this.count / this.buckets.length > 0.75) this.resize(this.buckets.length * 2 + 1);
     return this;
   }
 
-  get(key: string): V | undefined {
-    for (const [k, v] of this.buckets[this.hash(key)]) if (k === key) return v;
-    return undefined;
+  get(key) {
+    return this.#buckets[this.#hash(key)].find((e) => e[0] === key)?.[1];
   }
 
-  has(key: string): boolean {
-    return this.buckets[this.hash(key)].some(([k]) => k === key);
+  has(key) {
+    return this.#buckets[this.#hash(key)].some((e) => e[0] === key);
   }
 
-  delete(key: string): boolean {
-    const bucket = this.buckets[this.hash(key)];
-    const i = bucket.findIndex(([k]) => k === key);
-    if (i === -1) return false;
-    bucket.splice(i, 1);
-    this.count--;
+  delete(key) {
+    const bucket = this.#buckets[this.#hash(key)];
+    const i = bucket.findIndex((e) => e[0] === key);
+    if (i < 0) return false;
+    bucket[i] = bucket.at(-1);
+    bucket.pop();
+    this.#size--;
     return true;
   }
 
-  // збільшення таблиці: усі пари потрібно розкласти заново (хеш залежить від розміру)
-  private resize(newSize: number): void {
-    const old = this.buckets;
-    this.buckets = Array.from({length: newSize}, () => []);
-    this.count = 0;
-    for (const bucket of old) for (const [k, v] of bucket) this.set(k, v);
+  #resize(capacity) {
+    const old = this.#buckets;
+    this.#buckets = Array.from({ length: capacity }, () => []);
+    for (const bucket of old) for (const [k, v] of bucket) this.#buckets[this.#hash(k)].push([k, v]);
   }
 
-  *entries(): Generator<[string, V]> {
-    for (const bucket of this.buckets) for (const pair of bucket) yield pair;
-  }
-  keys(): string[] {
-    return [...this.entries()].map(([k]) => k);
-  }
-  values(): V[] {
-    return [...this.entries()].map(([, v]) => v);
+  get size() {
+    return this.#size;
   }
 
-  // для демонстрації: скільки елементів у кожному відрі
-  bucketSizes(): number[] {
-    return this.buckets.map(b => b.length);
+  get capacity() {
+    return this.#buckets.length;
+  }
+
+  get longestChain() {
+    return Math.max(...this.#buckets.map((b) => b.length));
   }
 }
+
+const cm = new ChainedHashMap(4);
+for (let i = 0; i < 20; i++) cm.set(`key${i}`, i);
+cm.set("key3", 333);
+console.log(cm.get("key3"), cm.get("nope"), cm.has("key19"), cm.delete("key0"), cm.delete("key0"), cm.size, cm.capacity, cm.longestChain <= 4);
 ```
 
-
-### Як це працює
-
-**`set("bolts", 1400)`:** `hash("bolts")` → індекс відра → шукаємо в ньому пару з таким ключем → якщо знайшли, **оновлюємо**; якщо ні — додаємо `["bolts", 1400]` у кінець відра.
-
-**`get("washers")` при колізії:** обчислили індекс відра (там уже лежить `bolts`), пройшли ланцюжок і порівняли **ключі** (`===`). Саме тому в парі зберігається **і ключ, і значення** — без ключа не відрізнити, чия це пара.
-
-```
-відро 4:  [["bolts", 1400]] → [["bolts", 1400], ["washers", 50]]
-get("washers"): відро 4 → ключ "bolts" ≠ → ключ "washers" ✓ → 50
+```text
+▶ 333 undefined true true false 19 32 true
 ```
 
-### Load factor і rehash
+Зверніть увагу на `resize`: при зміні ємності змінюються індекси **всіх** ключів (`hash mod capacity`), тому всі записи перехешовуються — O(n). Але завдяки подвоєнню ємності це трапляється рідко, і амортизована вартість вставки лишається O(1).
 
-`load factor = кількість_елементів / кількість_відер`. Коли він перевищує 0.75, таблиця **збільшується** (тут `size * 2 + 1`) і **всі пари розкладаються заново** — бо `hash` залежить від розміру таблиці. Одна дорога операція O(n) трапляється рідко, тому в середньому `set` лишається **амортизовано O(1)** — те саме, що й у `push` масиву.
+### Відкрита адресація
 
-## 6. Варіант 2: відкрита адресація (лінійне зондування)
+Усі записи лежать прямо в масиві. Якщо кошик зайнятий іншим ключем, шукаємо наступний вільний за правилом **зондування**:
 
-```ts
-const EMPTY = Symbol('empty');
-const TOMBSTONE = Symbol('tombstone');
+- **лінійне**: `i, i+1, i+2, ...` — найкраща локальність кешу, але утворюються **кластери**: суцільні зайняті ділянки ростуть і подовжують пошук;
+- **квадратичне**: `i, i+1, i+4, i+9, ...` — менше первинної кластеризації;
+- **подвійне хешування**: крок = `hash2(key)` — ключі з однаковим першим хешем ідуть різними шляхами.
 
-class OpenAddressTable<V> {
-  private keys_: (string | typeof EMPTY | typeof TOMBSTONE)[];
-  private vals: (V | undefined)[];
-  private count = 0; // живі елементи
-  private used = 0; // живі + надгробки
+Пошук іде, поки не знайдемо ключ або **порожню** комірку. Тому видалення не може просто очистити комірку — це розірвало б ланцюжок зондування для ключів, що лежать далі. Замість цього ставлять **надгробок** (tombstone): комірка вважається вільною для вставки, але не зупиняє пошук. Надгробки накопичуються, тож таблицю періодично перебудовують.
 
-  constructor(private capacity = 8) {
-    this.keys_ = new Array(capacity).fill(EMPTY);
-    this.vals = new Array(capacity);
+```js
+const TOMBSTONE = Symbol("tombstone");
+class LinearProbingMap {
+  #keys;
+  #values;
+  #size = 0;
+  #used = 0;
+  probes = 0;
+
+  constructor(capacity = 8) {
+    this.#keys = new Array(capacity);
+    this.#values = new Array(capacity);
   }
 
-  private hash(key: string): number {
-    let h = 5381; // djb2
-    for (let i = 0; i < key.length; i++) h = ((h << 5) + h + key.charCodeAt(i)) >>> 0;
-    return h % this.capacity;
+  #hash(key) {
+    const s = String(key);
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+    return (h >>> 0) & (this.#keys.length - 1);
   }
 
-  get size(): number {
-    return this.count;
-  }
-
-  set(key: string, value: V): this {
-    if ((this.used + 1) / this.capacity > 0.7) this.rehash(this.capacity * 2);
-    let i = this.hash(key);
-    let firstTomb = -1;
-    while (this.keys_[i] !== EMPTY) {
-      if (this.keys_[i] === key) {
-        this.vals[i] = value;
-        return this;
-      }
-      if (this.keys_[i] === TOMBSTONE && firstTomb === -1) firstTomb = i;
-      i = (i + 1) % this.capacity; // лінійне зондування: крок 1
+  #find(key) {
+    const mask = this.#keys.length - 1;
+    let firstFree = -1;
+    for (let i = this.#hash(key); ; i = (i + 1) & mask) {
+      this.probes++;
+      const k = this.#keys[i];
+      if (k === undefined) return [false, firstFree >= 0 ? firstFree : i];
+      if (k === TOMBSTONE) {
+        if (firstFree < 0) firstFree = i;
+      } else if (k === key) return [true, i];
     }
-    if (firstTomb !== -1) i = firstTomb;
-    else this.used++;
-    this.keys_[i] = key;
-    this.vals[i] = value;
-    this.count++;
+  }
+
+  set(key, value) {
+    const [found, i] = this.#find(key);
+    if (!found) {
+      if (this.#keys[i] === undefined) this.#used++;
+      this.#keys[i] = key;
+      this.#size++;
+    }
+    this.#values[i] = value;
+    if (this.#used / this.#keys.length > 0.5) this.#rebuild(this.#size * 4 > this.#keys.length ? this.#keys.length * 2 : this.#keys.length);
     return this;
   }
 
-  get(key: string): V | undefined {
-    let i = this.hash(key);
-    while (this.keys_[i] !== EMPTY) {
-      if (this.keys_[i] === key) return this.vals[i];
-      i = (i + 1) % this.capacity;
-    }
-    return undefined;
+  get(key) {
+    const [found, i] = this.#find(key);
+    return found ? this.#values[i] : undefined;
   }
 
-  delete(key: string): boolean {
-    let i = this.hash(key);
-    while (this.keys_[i] !== EMPTY) {
-      if (this.keys_[i] === key) {
-        this.keys_[i] = TOMBSTONE; // не EMPTY! інакше пошук обірветься
-        this.vals[i] = undefined;
-        this.count--;
-        return true;
-      }
-      i = (i + 1) % this.capacity;
-    }
-    return false;
+  delete(key) {
+    const [found, i] = this.#find(key);
+    if (!found) return false;
+    this.#keys[i] = TOMBSTONE;
+    this.#values[i] = undefined;
+    this.#size--;
+    return true;
   }
 
-  private rehash(newCap: number): void {
-    const oldK = this.keys_;
-    const oldV = this.vals;
-    this.capacity = newCap;
-    this.keys_ = new Array(newCap).fill(EMPTY);
-    this.vals = new Array(newCap);
-    this.count = 0;
-    this.used = 0;
-    oldK.forEach((k, i) => {
-      if (k !== EMPTY && k !== TOMBSTONE) this.set(k, oldV[i] as V);
+  #rebuild(capacity) {
+    const keys = this.#keys;
+    const values = this.#values;
+    this.#keys = new Array(capacity);
+    this.#values = new Array(capacity);
+    this.#size = this.#used = 0;
+    keys.forEach((k, i) => {
+      if (k !== undefined && k !== TOMBSTONE) this.set(k, values[i]);
     });
   }
+
+  get size() {
+    return this.#size;
+  }
+
+  get capacity() {
+    return this.#keys.length;
+  }
 }
+
+const lp = new LinearProbingMap();
+for (let i = 0; i < 10; i++) lp.set(i, i * i);
+lp.delete(3);
+lp.delete(4);
+console.log(lp.get(9), lp.get(3), lp.size, lp.capacity, lp.set(3, "again").get(3), lp.size);
 ```
 
-
-**Ідея:** пари лежать прямо в масиві. Якщо клітинка зайнята — пробуємо **наступну** (`i + 1`, потім `i + 2`, …) по колу. Шукаємо так само: від хеш-індексу вперед, доки не знайдемо ключ або **порожню** клітинку (тоді ключа немає).
-
-```
-hash("A") = 2, hash("B") = 2 (колізія!), hash("C") = 3
-
-вставляємо A:  слот 2 вільний            → [ ][ ][A][ ][ ]
-вставляємо B:  слот 2 зайнятий → 3       → [ ][ ][A][B][ ]
-вставляємо C:  слот 3 зайнятий (B) → 4   → [ ][ ][A][B][C]
-шукаємо C:     hash = 3 → там B (не він) → 4 → C знайдено
+```text
+▶ 81 undefined 8 32 again 9
 ```
 
-Зверни увагу: C не мав колізії зі «своїм» слотом 3 — його витіснив B. Так колізії «розповзаються».
+### Ланцюжки проти відкритої адресації
 
-### Видалення і «надгробки» (tombstones)
+| | Ланцюжки | Відкрита адресація |
+|---|---|---|
+| пам'ять | вузол на запис | лише масив, без вузлів |
+| кеш процесора | гірше (стрибки по вузлах) | краще (сусідні комірки) |
+| коефіцієнт заповнення | може бути > 1 | має бути < 1 (зазвичай ≤ 0.5–0.7) |
+| видалення | просте | надгробки або зсув записів |
+| деградація | довгі ланцюжки | кластери, різке падіння при α → 1 |
+| де | Java `HashMap` (ланцюжки, з деревами при переповненні) | V8 `Map`/`Set`/словники, Python `dict`, Rust `HashMap` (SwissTable), Go |
 
-Не можна просто зробити клітинку порожньою: пошук **обірветься** на ній і не дійде до елементів, що лежать далі. Тому видалена клітинка позначається спеціальним маркером **TOMBSTONE** — «тут щось було». Пошук проходить повз надгробок, а вставка може його перевикористати. Надгробки накопичуються → періодичний rehash.
+## 4. Коефіцієнт заповнення і зміна розміру
 
-### Кластеризація
+**Коефіцієнт заповнення** (load factor) α = кількість записів / кількість кошиків. Від нього залежить середня довжина пошуку:
 
-При лінійному зондуванні заповнені клітинки утворюють **кластери**, що ростуть і сповільнюють пошук. Тому таблицю тримають заповненою не більше ~70%. (Інші схеми: квадратичне зондування, подвійне хешування.)
+- ланцюжки: успішний пошук ≈ `1 + α/2`, невдалий ≈ `α` перевірок;
+- лінійне зондування: успішний ≈ `½(1 + 1/(1 − α))`, невдалий ≈ `½(1 + 1/(1 − α)²)` — при α = 0.9 невдалий пошук займає вже ~50 перевірок.
 
-## 7. `Map` та `Object` у JavaScript
+Тому таблиця при перевищенні порогу (0.75 для ланцюжків у Java, близько 0.5–0.875 для відкритої адресації) **подвоює** ємність і перехешовує все. Подвоєння дає амортизовану O(1) вставку, як у динамічного масиву. Деякі таблиці також **зменшуються**, коли α стає замалим, щоб не тримати порожню пам'ять.
 
-- **`Map`** — повноцінна хеш-таблиця: ключі **будь-якого типу**, зберігає **порядок вставки**, швидкий `size`, оптимізована під часті додавання/видалення. Має `get/set/has/delete`. Це правильний вибір для словника.
-- **`Object`** — теж хеш-таблиця під капотом, але ключі лише рядки/символи, є прототип (`"constructor" in {}`), порядок ключів має правила (цілі ключі спочатку).
-- **`Set`** — хеш-таблиця без значень.
+```js
+const expectedProbes = (alpha) => [0.5 * (1 + 1 / (1 - alpha)), 0.5 * (1 + 1 / (1 - alpha) ** 2)].map((x) => +x.toFixed(1));
+console.log([0.25, 0.5, 0.75, 0.9, 0.99].map((a) => [a, ...expectedProbes(a)]));
+```
 
-Твоя реалізація потрібна, щоб **розуміти**, що робить `Map`. У реальному коді використовуй `Map`.
+```text
+▶ [
+▶   [ 0.25, 1.2, 1.4 ],
+▶   [ 0.5, 1.5, 2.5 ],
+▶   [ 0.75, 2.5, 8.5 ],
+▶   [ 0.9, 5.5, 50.5 ],
+▶   [ 0.99, 50.5, 5000.5 ]
+▶ ]
+```
+
+## 5. Рівність ключів
+
+Хеш-таблиці потрібні дві узгоджені операції: **хеш** і **рівність**. Правило: рівні ключі мусять мати рівні хеші. `Map` і `Set` у JavaScript використовують рівність **SameValueZero**: як `===`, але `NaN` дорівнює `NaN`, а `+0` і `-0` — один ключ. Об'єкти порівнюються **за посиланням**: два різні об'єкти з однаковим вмістом — різні ключі, бо хешем об'єкта є його «ідентичність» (V8 зберігає випадковий хеш-код у прихованому полі об'єкта при першому використанні як ключа).
+
+```js
+const m = new Map();
+m.set(NaN, "nan").set(0, "zero").set([1, 2], "array");
+console.log(m.get(NaN), m.get(-0), m.get([1, 2]), m.size);
+const key = [1, 2];
+m.set(key, "same ref");
+console.log(m.get(key), m.size);
+const byValue = new Map();
+const pointKey = (p) => `${p.x},${p.y}`;
+byValue.set(pointKey({ x: 1, y: 2 }), "A");
+console.log(byValue.get(pointKey({ x: 1, y: 2 })));
+```
+
+```text
+▶ nan zero undefined 3
+▶ same ref 4
+▶ A
+```
+
+Щоб використовувати складені ключі за значенням, їх **серіалізують** у рядок (`"1,2"`, `JSON.stringify` з контрольованим порядком полів) або використовують вкладені `Map` (`map.get(x).get(y)`), або власну таблицю з хешем і рівністю за полями. Головна небезпека — **змінювати ключ після вставки**: його хеш зміниться, і запис стане недосяжним у старому кошику.
+
+## 6. Хеш-таблиці в JavaScript
+
+- **`Map` і `Set`** у V8 — детерміновані хеш-таблиці (схема Тайлера Клоуза): записи зберігаються в масиві в порядку вставки, а кошики містять ланцюжки індексів у цей масив. Звідси гарантований порядок ітерації за вставкою і O(1) операції.
+- **Звичайні об'єкти** мають два режими: «швидкі» властивості з прихованими класами (масив значень + опис форми) для об'єктів зі сталою формою і «словниковий» режим (хеш-таблиця) для об'єктів, у які часто додають і видаляють довільні ключі. `delete` або сотні динамічних ключів переводять об'єкт у словниковий режим.
+- **`WeakMap`** — хеш-таблиця з ефемеронами: ключ не утримує запис від збирача сміття.
+- Для частот, дедуплікації, групування, кешів — `Map`/`Set`, а не об'єкти: немає проблем з прототипом (`"__proto__"`, `"constructor"`), ключі будь-якого типу, швидкі вставка й видалення, `size`.
+
+```js
+const counts = {};
+for (const w of ["constructor", "a", "__proto__", "a"]) counts[w] = (counts[w] ?? 0) + 1;
+console.log(counts.a, typeof counts.constructor, Object.keys(counts));
+const safe = new Map();
+for (const w of ["constructor", "a", "__proto__", "a"]) safe.set(w, (safe.get(w) ?? 0) + 1);
+console.log([...safe]);
+```
+
+```text
+▶ 2 string [ 'constructor', 'a' ]
+▶ [ [ 'constructor', 1 ], [ 'a', 2 ], [ '__proto__', 1 ] ]
+```
+
+У звичайному об'єкті `counts.constructor` спершу знаходить успадковану функцію `Object`, тож `+ 1` склеює її текст з одиницею в рядок, а присвоєння `counts.__proto__ = 1` взагалі ігнорується (сетер прототипу приймає лише об'єкти й `null`). `Map` таких сюрпризів не має.
+
+## 7. Атаки на колізії (hash flooding)
+
+Якщо зловмисник знає хеш-функцію, він може надіслати тисячі ключів з однаковим хешем (наприклад, у JSON-тілі запиту чи параметрах URL). Тоді всі вони потрапляють в один кошик, кожна вставка стає O(n), а n вставок — O(n²): сервер витрачає секунди CPU на один запит. Так у 2011 році «поклали» PHP, Java, Python, Ruby і Node.js. Захист:
+
+- **випадкове зерно** (seed) хеш-функції, що обирається при старті процесу (V8 хешує рядки з випадковим зерном; SipHash у Python, Rust);
+- обмеження розміру тіла й кількості полів запиту;
+- **деревовидні кошики**: Java `HashMap` перетворює довгий ланцюжок на червоно-чорне дерево, і найгірший випадок стає O(log n).
+
+```js
+const weakHash = (s) => {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
+  return h >>> 0;
+};
+const colliding = (n) => {
+  let words = [""];
+  while (words.length < n) words = words.flatMap((w) => [w + "Aa", w + "BB"]);
+  return words.slice(0, n);
+};
+const keys = colliding(1024);
+console.log(new Set(keys).size, new Set(keys.map(weakHash)).size);
+```
+
+```text
+▶ 1024 1
+```
+
+1024 різні рядки — один хеш. Таблиця з цим хешем перетворюється на список.
 
 ## 8. Складність
 
-| Операція | У середньому | У гіршому |
+| Операція | Середня | Найгірша |
 |---|---|---|
-| `set`, `get`, `has`, `delete` | **O(1)** | O(n) — усі ключі в одному відрі |
-| `keys`, `values`, `entries` | O(n + розмір таблиці) | — |
-| rehash | O(n), рідко | — |
+| вставка, пошук, видалення | O(1) | O(n) — усі ключі в одному кошику |
+| зміна розміру | O(n), рідко | — |
+| вставка (амортизовано) | O(1) | — |
+| ітерація | O(n + capacity) | — |
+| пам'ять | O(n) | — |
 
-Гірший випадок виникає при поганій хеш-функції або навмисних атаках (HashDoS): тому сучасні рушії використовують рандомізовані хеші.
+Хеш-таблиця **не впорядкована за ключем**: знайти мінімальний ключ, k-й за порядком або всі ключі в діапазоні можна лише перебором. Для таких запитів потрібні збалансовані дерева пошуку ([BinaryTree.md](../BinaryTree/BinaryTree.md)) або списки з пропусками ([SkipList.md](../SkipList/SkipList.md)).
 
-## 9. Типові помилки
+## 9. Застосування
 
-1. **Дублікати ключів** — `push` у відро без перевірки.
-2. **Поганий хеш**: сума кодів (анаграми), `key.length`, константа.
-3. **Не змінювати розмір** при зростанні.
-4. **Порожня клітинка замість надгробка** при видаленні у відкритій адресації.
-5. **Від'ємний індекс** при `% size` з від'ємним хешем (у JS `-5 % 7 = -5`).
-6. Використовувати **об'єкти як ключі** в `{}`: вони перетворюються на `"[object Object]"` → усі колізії; для цього є `Map`.
-7. Порівнювати значення замість ключів при пошуку у відрі.
-8. Забути, що **порядок** обходу хеш-таблиці довільний (у власній реалізації).
+- **Підрахунок частот, групування, дедуплікація** — `Map`/`Set`.
+- **Пошук пар і доповнень** («two sum»): для кожного елемента перевірити, чи бачили `target - x`.
+- **Префіксні суми з хеш-таблицею**: кількість підмасивів з сумою k.
+- **Кеші й мемоізація**: ключ — аргументи, значення — результат; LRU-кеш — хеш-таблиця + двозв'язний список ([LRU-cache.md](../LRU-cache/LRU-cache.md)).
+- **Індекси**: хеш-індекси в базах даних (PostgreSQL `HASH`, Redis), хеш-з'єднання (hash join).
+- **Множини рядків із ковзним хешем**: алгоритм Рабіна — Карпа ([rabin-karp.md](../../../../computer-science/algorithms/strings/rabin-karp.md)).
+- **Розподіл даних між серверами**: консистентне хешування — при додаванні сервера переїжджає лише частина ключів.
+- **Ймовірнісні структури**: фільтр Блума, Count-Min Sketch, HyperLogLog ([BloomFilter.md](../BloomFilter/BloomFilter.md)).
 
-## 10. Алгоритм: як працює хеш-таблиця
+```js
+const twoSum = (nums, target) => {
+  const seen = new Map();
+  for (let i = 0; i < nums.length; i++) {
+    const need = target - nums[i];
+    if (seen.has(need)) return [seen.get(need), i];
+    seen.set(nums[i], i);
+  }
+  return null;
+};
+const subarraysWithSum = (nums, k) => {
+  const prefixCount = new Map([[0, 1]]);
+  let sum = 0;
+  let count = 0;
+  for (const x of nums) {
+    sum += x;
+    count += prefixCount.get(sum - k) ?? 0;
+    prefixCount.set(sum, (prefixCount.get(sum) ?? 0) + 1);
+  }
+  return count;
+};
+console.log(twoSum([2, 7, 11, 15], 9), twoSum([3, 3], 6), subarraysWithSum([1, 1, 1], 2), subarraysWithSum([1, 2, 3, -3, 3], 3));
+```
 
-1. `index = hash(key) % size` (хеш — детермінований і рівномірний).
-2. Записати/знайти пару у відрі `index`.
-3. При колізії — ланцюжок або зондування.
-4. Слідкувати за load factor; перевищив — збільшити і rehash.
-5. Для реального коду → `Map`/`Set`.
+```text
+▶ [ 0, 1 ] [ 0, 1 ] 2 5
+```
+
+## Кілька способів зрозуміти
+
+**1. Як гардероб з номерками.** Гардеробник не шукає ваше пальто серед усіх — номерок (хеш) одразу каже, на якому гачку дивитися. Якщо на один гачок повісили два пальта (колізія), доведеться перебрати лише їх.
+
+**2. Як масив з обчислюваним індексом.** Хеш-таблиця — це масив, де індекс не задається, а обчислюється з ключа. Уся складність — у тому, що обчислений індекс не унікальний, тому до масиву додається механізм розв'язання колізій.
+
+**3. Як компроміс «пам'ять за швидкість».** Таблиця свідомо тримає порожні кошики (α < 1), щоб колізій було мало. Чим більше вільного місця, тим ближче пошук до однієї перевірки; чим щільніше заповнення, тим довші ланцюжки чи зондування.
+
+**4. Як імовірнісна гарантія.** O(1) — це середнє за «добрих» ключів і рівномірної хеш-функції, а не гарантія. Найгірший випадок — O(n), і зловмисник, що знає хеш-функцію, може його спровокувати. Тому справжні реалізації використовують випадкові зерна, обмеження й деревовидні кошики.
+
+## Типові помилки
+
+| Помилка | Що відбувається | Як правильно |
+|---|---|---|
+| об'єкт як ключ «за значенням» у `Map` | `get` з новим таким самим об'єктом — `undefined` | серіалізувати ключ або тримати посилання |
+| змінити ключ-об'єкт власної таблиці після вставки | запис недосяжний | незмінні ключі |
+| хеш не враховує всі поля, що беруть участь у рівності | рівні ключі в різних кошиках | хешувати рівно ті поля, що порівнюються |
+| хеш-функція — сума кодів | перестановки й схожі ключі колізують | FNV-1a, поліном з перемішуванням |
+| видаляти у відкритій адресації очищенням комірки | ключі після неї «зникають» | надгробки або зворотний зсув |
+| не збільшувати таблицю | ланцюжки ростуть, O(1) → O(n) | подвоєння при α > порогу |
+| `hash % capacity` з від'ємним хешем | від'ємний індекс | `>>> 0` або `& (capacity - 1)` |
+| об'єкт як словник для довільних ключів | `__proto__`, `constructor`, повільний словниковий режим | `Map` |
+| розраховувати на порядок за ключем | хеш-таблиця не впорядкована | дерево пошуку або сортування |
+| фіксована відома хеш-функція для даних з мережі | hash flooding | випадкове зерно, ліміти, дерева в кошиках |
+
+## Шпаргалка
+
+```js
+FNV-1a: h = 0x811c9dc5; h = Math.imul(h ^ code, 0x01000193); return h >>> 0
+індекс: hash % capacity або hash & (capacity - 1) для степеня двійки
+ланцюжки: buckets[i] = [[k, v], ...]; resize ×2 при α > 0.75, перехешувати все
+відкрита адресація: i = (i + 1) & mask до ключа або порожньої; видалення → надгробок; α ≤ 0.5–0.7
+рівні ключі ⇒ рівні хеші; Map/Set: SameValueZero, об'єкти за посиланням
+складений ключ: `${x},${y}` або вкладені Map
+twoSum: seen.has(target - x); префіксні суми: count += prefix.get(sum - k)
+```
 
 ## Задачі для закріплення
 
-29 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
+### Рівень 1. Хеш-функції
 
-### Рівень 1. Основи
-
-**1.** Яка ідея хеш-таблиці і яка середня складність `set`/`get`/`delete`?
-
-**2.** Що таке колізія і які два основні способи її розв'язати?
-
-**3.** Що таке коефіцієнт завантаження (load factor) і навіщо потрібен ресайз?
-
-**4.** Які властивості має хороша хеш-функція?
-
-**5.** Що дасть хеш рядка `'ab'` за формулою `h = h * 31 + code` по модулю 8?
+**1.** Що виведе код?
 
 ```js
-(() => { let h = 0; for (const ch of 'ab') h = (h * 31 + ch.charCodeAt(0)) >>> 0; return [h, h % 8]; })()
+const hash = (s) => [...s].reduce((h, c) => h + c.charCodeAt(0), 0);
+console.log(hash("abc"), hash("cba"), hash("bca") % 10, hash("") % 10);
 ```
 
-**6.** Чи завжди однакові ключі дають однаковий хеш?
+**2.** Що виведе код?
 
 ```js
-(() => { const f = s => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }; return f('abc') === f('abc'); })()
+const h31 = (s) => {
+  let h = 0;
+  for (const c of s) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
+  return h;
+};
+console.log(h31("a"), h31("ab"), h31("Aa") === h31("BB"), h31("AaAa") === h31("BBBB"), h31("AaBB") === h31("BBAa"));
 ```
 
-**7.** Які колізії дає `key % 4` для ключів `1, 5, 9, 2`?
+**3.** Що виведе код?
 
 ```js
-[1, 5, 9, 2].map(k => k % 4)
+const big = 0x01000193 * 0x811c9dc5;
+console.log(Number.isSafeInteger(big), Math.imul(0x01000193, 0x811c9dc5), Math.imul(0x01000193, 0x811c9dc5) >>> 0);
 ```
 
-**8.** Що поверне `'Aa'` і `'BB'` у Java-подібному хеші `h * 31 + code`?
+**4.** Що виведе код?
 
 ```js
-(() => { const f = s => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) | 0; return h; }; return [f('Aa'), f('BB')]; })()
+const h = -7;
+console.log(h % 8, (h >>> 0) % 8, h & 7, (h % 8 + 8) % 8);
 ```
 
-### Рівень 2. Методи й поведінка
-
-**9.** Реалізуйте `HashTable` із ланцюжками (`set`, `get`, `has`, `delete`). Що дасть послідовність?
+**5.** Що виведе код?
 
 ```js
-class HashTable {
-  constructor(size = 8) { this.buckets = Array.from({ length: size }, () => []); this.count = 0 }
-  #hash(key) { let h = 0; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % this.buckets.length }
-  set(key, value) {
-    const b = this.buckets[this.#hash(key)]
-    const e = b.find(p => p[0] === key)
-    if (e) e[1] = value; else { b.push([key, value]); this.count++ }
-    return this
+const capacity = 16;
+console.log(100 % capacity, 100 & (capacity - 1), 31 & 15, 32 & 15, (capacity & (capacity - 1)) === 0, (12 & 11) === 0);
+```
+
+**6.** Що виведе код?
+
+```js
+const hashPoint = (x, y) => (x * 31 + y) >>> 0;
+const xorPoint = (x, y) => (x ^ y) >>> 0;
+console.log(hashPoint(1, 2) === hashPoint(2, 1), xorPoint(1, 2) === xorPoint(2, 1), xorPoint(5, 5), xorPoint(7, 7));
+```
+
+**7.** Що виведе код?
+
+```js
+const rolling = (s, base = 256, mod = 101) => [...s].reduce((h, c) => (h * base + c.charCodeAt(0)) % mod, 0);
+const text = "abcab";
+const window = 3;
+const hashes = [];
+for (let i = 0; i + window <= text.length; i++) hashes.push(rolling(text.slice(i, i + window)));
+console.log(hashes, rolling("abc") === hashes[0], hashes[0] === hashes[2]);
+```
+
+**8.** Що виведе код?
+
+```js
+const birthday = (n, days = 365) => {
+  let pNoMatch = 1;
+  for (let i = 0; i < n; i++) pNoMatch *= (days - i) / days;
+  return +(1 - pNoMatch).toFixed(3);
+};
+console.log(birthday(10), birthday(23), birthday(50), birthday(70));
+```
+
+### Рівень 2. Ланцюжки й відкрита адресація
+
+**9.** Що виведе код?
+
+```js
+const buckets = Array.from({ length: 4 }, () => []);
+const put = (k) => buckets[k % 4].push(k);
+[1, 5, 9, 2, 6, 3].forEach(put);
+console.log(buckets, Math.max(...buckets.map((b) => b.length)));
+```
+
+**10.** Що виведе код?
+
+```js
+const table = new Array(8).fill(null);
+const insert = (k) => {
+  let i = k % 8;
+  let probes = 1;
+  while (table[i] !== null) {
+    i = (i + 1) % 8;
+    probes++;
   }
-  get(key) { return this.buckets[this.#hash(key)].find(p => p[0] === key)?.[1] }
-  has(key) { return this.buckets[this.#hash(key)].some(p => p[0] === key) }
-  delete(key) {
-    const b = this.buckets[this.#hash(key)]
-    const i = b.findIndex(p => p[0] === key)
-    if (i < 0) return false
-    b.splice(i, 1); this.count--; return true
-  }
-}
+  table[i] = k;
+  return probes;
+};
+console.log([3, 11, 19, 4, 7, 15].map(insert), table);
 ```
 
-**10.** Скільки елементів у кошиках після вставки 5 ключів у таблицю з 4 кошиками (довжини кошиків)?
+**11.** Що виведе код?
 
 ```js
-class HashTable {
-  constructor(size = 8) { this.buckets = Array.from({ length: size }, () => []); this.count = 0 }
-  #hash(key) { let h = 0; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % this.buckets.length }
-  set(key, value) {
-    const b = this.buckets[this.#hash(key)]
-    const e = b.find(p => p[0] === key)
-    if (e) e[1] = value; else { b.push([key, value]); this.count++ }
-    return this
-  }
-  get(key) { return this.buckets[this.#hash(key)].find(p => p[0] === key)?.[1] }
-  has(key) { return this.buckets[this.#hash(key)].some(p => p[0] === key) }
-  delete(key) {
-    const b = this.buckets[this.#hash(key)]
-    const i = b.findIndex(p => p[0] === key)
-    if (i < 0) return false
-    b.splice(i, 1); this.count--; return true
-  }
-}
+const table = [null, null, 2, 10, 18, null, null, null];
+const find = (k) => {
+  for (let i = k % 8; table[i] !== null; i = (i + 1) % 8) if (table[i] === k) return i;
+  return -1;
+};
+console.log(find(18));
+table[3] = null;
+console.log(find(18), find(10));
 ```
 
-**11.** Напишіть `resize(table)`, що подвоює кількість кошиків і перехешовує елементи.
+**12.** Що виведе код?
 
 ```js
-class HashTable {
-  constructor(size = 8) { this.buckets = Array.from({ length: size }, () => []); this.count = 0 }
-  #hash(key) { let h = 0; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % this.buckets.length }
-  set(key, value) {
-    const b = this.buckets[this.#hash(key)]
-    const e = b.find(p => p[0] === key)
-    if (e) e[1] = value; else { b.push([key, value]); this.count++ }
-    return this
+const DEAD = "†";
+const table = [null, null, 2, 10, 18, null, null, null];
+const find = (k) => {
+  for (let i = k % 8; table[i] !== null; i = (i + 1) % 8) if (table[i] === k) return i;
+  return -1;
+};
+const insert = (k) => {
+  let i = k % 8;
+  while (table[i] !== null && table[i] !== DEAD) i = (i + 1) % 8;
+  table[i] = k;
+};
+table[3] = DEAD;
+console.log(find(18), find(10));
+insert(26);
+console.log(table, find(26));
+```
+
+**13.** Що виведе код?
+
+```js
+const quadratic = (start, m) => Array.from({ length: 6 }, (_, i) => (start + i * i) % m);
+const linear = (start, m) => Array.from({ length: 6 }, (_, i) => (start + i) % m);
+console.log(linear(5, 8), quadratic(5, 8), new Set(quadratic(0, 8)).size);
+```
+
+**14.** Що виведе код?
+
+```js
+const doubleHash = (k, m) => {
+  const h1 = k % m;
+  const h2 = 1 + (k % (m - 1));
+  return Array.from({ length: 4 }, (_, i) => (h1 + i * h2) % m);
+};
+console.log(doubleHash(14, 11), doubleHash(25, 11));
+```
+
+**15.** Що виведе код?
+
+```js
+let capacity = 4;
+let size = 0;
+const log = [];
+const add = () => {
+  size++;
+  if (size / capacity > 0.75) {
+    capacity *= 2;
+    log.push(`resize to ${capacity} at size ${size}`);
   }
-  get(key) { return this.buckets[this.#hash(key)].find(p => p[0] === key)?.[1] }
-  has(key) { return this.buckets[this.#hash(key)].some(p => p[0] === key) }
-  delete(key) {
-    const b = this.buckets[this.#hash(key)]
-    const i = b.findIndex(p => p[0] === key)
-    if (i < 0) return false
-    b.splice(i, 1); this.count--; return true
+};
+for (let i = 0; i < 20; i++) add();
+console.log(log, capacity);
+```
+
+**16.** Що виведе код?
+
+```js
+const keys = [3, 7, 11, 15];
+const before = keys.map((k) => k % 4);
+const after = keys.map((k) => k % 8);
+console.log(before, after);
+```
+
+### Рівень 3. Map, Set і рівність ключів
+
+**17.** Що виведе код?
+
+```js
+const m = new Map([[1, "number"], ["1", "string"], [true, "bool"]]);
+console.log(m.get(1), m.get("1"), m.get(true), m.get(1n), m.size);
+```
+
+**18.** Що виведе код?
+
+```js
+const s = new Set([NaN, NaN, 0, -0, "0", undefined, null, undefined]);
+console.log(s.size, [...s], s.has(-0), Object.is([...s][1], -0));
+```
+
+**19.** Що виведе код?
+
+```js
+const seen = new Set();
+const a = { id: 1 };
+seen.add(a).add({ id: 1 }).add(a);
+const byId = new Map();
+for (const o of [a, { id: 1 }, { id: 2 }]) byId.set(o.id, o);
+console.log(seen.size, byId.size, byId.get(1) === a);
+```
+
+**20.** Що виведе код?
+
+```js
+const grid = new Map();
+const key = (x, y) => `${x},${y}`;
+grid.set(key(1, 2), "tree");
+grid.set(key(12, 3), "rock");
+const bad = new Map();
+const badKey = (x, y) => `${x}${y}`;
+bad.set(badKey(1, 23), "A");
+bad.set(badKey(12, 3), "B");
+console.log(grid.get(key(1, 2)), grid.size, bad.size, bad.get(badKey(1, 23)));
+```
+
+**21.** Що виведе код?
+
+```js
+const key = { x: 1 };
+const m = new Map([[key, "found"]]);
+key.x = 2;
+const stringKeyed = new Map([[JSON.stringify(key), "found"]]);
+key.x = 3;
+console.log(m.get(key), stringKeyed.get(JSON.stringify(key)), stringKeyed.get(JSON.stringify({ x: 2 })));
+```
+
+**22.** Що виведе код?
+
+```js
+const a = JSON.stringify({ x: 1, y: 2 });
+const b = JSON.stringify({ y: 2, x: 1 });
+const canonical = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort(([p], [q]) => (p < q ? -1 : 1))));
+console.log(a === b, canonical({ x: 1, y: 2 }) === canonical({ y: 2, x: 1 }));
+```
+
+**23.** Що виведе код?
+
+```js
+const obj = {};
+for (const k of ["toString", "hasOwnProperty", "valueOf"]) obj[k] = (obj[k] ?? 0) + 1;
+console.log(typeof obj.toString, obj.hasOwnProperty, String(obj.valueOf).slice(0, 8));
+const m = new Map();
+for (const k of ["toString", "hasOwnProperty", "valueOf"]) m.set(k, (m.get(k) ?? 0) + 1);
+console.log([...m.values()]);
+```
+
+**24.** Що виведе код?
+
+```js
+const m = new Map();
+m.set("b", 1).set("a", 2).set("c", 3);
+m.delete("a");
+m.set("a", 4);
+m.set("b", 5);
+console.log([...m.keys()], [...m.values()]);
+```
+
+**25.** Що виведе код?
+
+```js
+const m = new Map();
+const k1 = Symbol("id");
+const k2 = Symbol("id");
+m.set(k1, 1).set(k2, 2).set(Symbol.for("id"), 3);
+console.log(m.size, m.get(k1), m.get(Symbol("id")), m.get(Symbol.for("id")));
+```
+
+**26.** Що виведе код?
+
+```js
+const m = new Map([[0, "zero"]]);
+m.set(-0, "minus zero");
+const o = {};
+o[0] = "zero";
+o[-0] = "minus zero";
+o["-0"] = "string";
+console.log(m.size, m.get(0), Object.keys(o), o[0]);
+```
+
+### Рівень 4. Застосування
+
+**27.** Що виведе код?
+
+```js
+const freq = new Map();
+for (const ch of "mississippi") freq.set(ch, (freq.get(ch) ?? 0) + 1);
+const top = [...freq].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+console.log(top, top[0][0]);
+```
+
+**28.** Що виведе код?
+
+```js
+const groupAnagrams = (words) => {
+  const groups = new Map();
+  for (const w of words) {
+    const key = [...w].sort().join("");
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(w);
   }
-}
-function resize(t) {
-  const old = t.buckets.flat()
-  const n = new HashTable(t.buckets.length * 2)
-  old.forEach(([k, v]) => n.set(k, v))
-  return n
-}
+  return [...groups.values()];
+};
+console.log(groupAnagrams(["eat", "tea", "tan", "ate", "nat", "bat"]));
 ```
 
-**12.** Напишіть `loadFactor(table)`.
+**29.** Що виведе код?
 
 ```js
-class HashTable {
-  constructor(size = 8) { this.buckets = Array.from({ length: size }, () => []); this.count = 0 }
-  #hash(key) { let h = 0; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % this.buckets.length }
-  set(key, value) {
-    const b = this.buckets[this.#hash(key)]
-    const e = b.find(p => p[0] === key)
-    if (e) e[1] = value; else { b.push([key, value]); this.count++ }
-    return this
+const firstRepeat = (arr) => {
+  const seen = new Set();
+  for (const x of arr) {
+    if (seen.has(x)) return x;
+    seen.add(x);
   }
-  get(key) { return this.buckets[this.#hash(key)].find(p => p[0] === key)?.[1] }
-  has(key) { return this.buckets[this.#hash(key)].some(p => p[0] === key) }
-  delete(key) {
-    const b = this.buckets[this.#hash(key)]
-    const i = b.findIndex(p => p[0] === key)
-    if (i < 0) return false
-    b.splice(i, 1); this.count--; return true
+  return null;
+};
+console.log(firstRepeat([3, 1, 4, 1, 5, 9, 2, 6, 5]), firstRepeat("abcdefgc"), firstRepeat([1, 2, 3]));
+```
+
+**30.** Що виведе код?
+
+```js
+const longestConsecutive = (nums) => {
+  const set = new Set(nums);
+  let best = 0;
+  for (const x of set) {
+    if (set.has(x - 1)) continue;
+    let len = 1;
+    while (set.has(x + len)) len++;
+    best = Math.max(best, len);
   }
-}
-const loadFactor = t => t.count / t.buckets.length
+  return best;
+};
+console.log(longestConsecutive([100, 4, 200, 1, 3, 2]), longestConsecutive([0, 3, 7, 2, 5, 8, 4, 6, 0, 1]), longestConsecutive([]));
 ```
 
-**13.** Напишіть `keys(table)` — усі ключі.
+**31.** Що виведе код?
 
 ```js
-class HashTable {
-  constructor(size = 8) { this.buckets = Array.from({ length: size }, () => []); this.count = 0 }
-  #hash(key) { let h = 0; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % this.buckets.length }
-  set(key, value) {
-    const b = this.buckets[this.#hash(key)]
-    const e = b.find(p => p[0] === key)
-    if (e) e[1] = value; else { b.push([key, value]); this.count++ }
-    return this
-  }
-  get(key) { return this.buckets[this.#hash(key)].find(p => p[0] === key)?.[1] }
-  has(key) { return this.buckets[this.#hash(key)].some(p => p[0] === key) }
-  delete(key) {
-    const b = this.buckets[this.#hash(key)]
-    const i = b.findIndex(p => p[0] === key)
-    if (i < 0) return false
-    b.splice(i, 1); this.count--; return true
-  }
-}
-const keys = t => t.buckets.flat().map(p => p[0])
-```
-
-**14.** Реалізуйте таблицю з відкритою адресацією (лінійне зондування) на `set`/`get`. Що поверне `get` після колізій?
-
-```js
-class OpenTable {
-  constructor(size = 8) { this.k = new Array(size).fill(undefined); this.v = new Array(size) }
-  #h(key) { let h = 0; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % this.k.length }
-  set(key, val) {
-    let i = this.#h(key)
-    for (let n = 0; n < this.k.length; n++, i = (i + 1) % this.k.length) {
-      if (this.k[i] === undefined || this.k[i] === key) { this.k[i] = key; this.v[i] = val; return true }
-    }
-    return false
-  }
-  get(key) {
-    let i = this.#h(key)
-    for (let n = 0; n < this.k.length; n++, i = (i + 1) % this.k.length) {
-      if (this.k[i] === undefined) return undefined
-      if (this.k[i] === key) return this.v[i]
-    }
-  }
-}
-```
-
-**15.** Що станеться, якщо в таблиці з відкритою адресацією просто обнулити комірку при видаленні? Що поверне пошук ключа, що стояв далі в ланцюжку?
-
-```js
-(() => { const keys = ['a', 'b', 'c']; const idx = () => keys.findIndex(k => k === 'c'); keys[1] = undefined; let found = -1; for (let i = 0; i < keys.length; i++) { if (keys[i] === undefined) break; if (keys[i] === 'c') found = i; } return found; })()
-```
-
-**16.** Напишіть `twoSum(nums, target)` через хеш-таблицю (`Map`).
-
-```js
-function twoSum(nums, target) {
-  const seen = new Map()
-  for (let i = 0; i < nums.length; i++) {
-    if (seen.has(target - nums[i])) return [seen.get(target - nums[i]), i]
-    seen.set(nums[i], i)
-  }
-  return null
-}
-```
-
-### Рівень 3. Нюанси та пастки
-
-**17.** Напишіть `groupAnagrams(words)` через `Map`.
-
-```js
-function groupAnagrams(words) {
-  const m = new Map()
-  for (const w of words) { const k = [...w].sort().join(''); m.set(k, [...(m.get(k) ?? []), w]) }
-  return [...m.values()]
-}
-```
-
-**18.** Напишіть `firstDuplicate(arr)`.
-
-```js
-function firstDuplicate(a) { const s = new Set(); for (const x of a) { if (s.has(x)) return x; s.add(x) } return null }
-```
-
-**19.** Напишіть `subarraySum(nums, k)` — кількість підмасивів із сумою `k` (префіксні суми й `Map`).
-
-```js
-function subarraySum(nums, k) {
-  const m = new Map([[0, 1]]); let sum = 0, cnt = 0
-  for (const x of nums) { sum += x; cnt += m.get(sum - k) ?? 0; m.set(sum, (m.get(sum) ?? 0) + 1) }
-  return cnt
-}
-```
-
-**20.** Напишіть `longestConsecutive(nums)` — довжина найдовшої послідовності підряд (через `Set`).
-
-```js
-function longestConsecutive(nums) {
-  const s = new Set(nums); let best = 0
-  for (const x of s) if (!s.has(x - 1)) { let y = x; while (s.has(y + 1)) y++; best = Math.max(best, y - x + 1) }
-  return best
-}
-```
-
-**21.** Напишіть `isIsomorphic(a, b)` для рядків.
-
-```js
-function isIsomorphic(a, b) {
-  const m = new Map(), used = new Set()
+const isomorphic = (a, b) => {
+  if (a.length !== b.length) return false;
+  const ab = new Map();
+  const ba = new Map();
   for (let i = 0; i < a.length; i++) {
-    if (m.has(a[i])) { if (m.get(a[i]) !== b[i]) return false }
-    else { if (used.has(b[i])) return false; m.set(a[i], b[i]); used.add(b[i]) }
+    if ((ab.get(a[i]) ?? b[i]) !== b[i] || (ba.get(b[i]) ?? a[i]) !== a[i]) return false;
+    ab.set(a[i], b[i]);
+    ba.set(b[i], a[i]);
   }
-  return true
-}
+  return true;
+};
+console.log(isomorphic("egg", "add"), isomorphic("foo", "bar"), isomorphic("paper", "title"), isomorphic("ab", "aa"));
 ```
 
-**22.** Напишіть `topKFrequent(nums, k)`.
+**32.** Що виведе код?
 
 ```js
-const topKFrequent = (nums, k) => { const m = new Map(); nums.forEach(x => m.set(x, (m.get(x) ?? 0) + 1)); return [...m].sort((a, b) => b[1] - a[1]).slice(0, k).map(p => p[0]) }
+const fib = (() => {
+  const memo = new Map();
+  let calls = 0;
+  const f = (n) => {
+    calls++;
+    if (n < 2) return n;
+    if (memo.has(n)) return memo.get(n);
+    const r = f(n - 1) + f(n - 2);
+    memo.set(n, r);
+    return r;
+  };
+  return (n) => [f(n), calls, memo.size];
+})();
+console.log(fib(30), fib(31));
 ```
 
-**23.** Напишіть `intersect(a, b)` — перетин двох масивів з урахуванням кратності.
+**33.** Що виведе код?
 
 ```js
-function intersect(a, b) {
-  const m = new Map(); a.forEach(x => m.set(x, (m.get(x) ?? 0) + 1))
-  const out = []
-  for (const x of b) if (m.get(x) > 0) { out.push(x); m.set(x, m.get(x) - 1) }
-  return out
-}
+const longestUniqueSubstring = (s) => {
+  const last = new Map();
+  let start = 0;
+  let best = "";
+  [...s].forEach((ch, i) => {
+    if (last.has(ch) && last.get(ch) >= start) start = last.get(ch) + 1;
+    last.set(ch, i);
+    if (i - start + 1 > best.length) best = s.slice(start, i + 1);
+  });
+  return best;
+};
+console.log(longestUniqueSubstring("abcabcbb"), longestUniqueSubstring("bbbbb"), longestUniqueSubstring("pwwkew"), longestUniqueSubstring("abba"));
 ```
 
-**24.** Напишіть `wordPattern(pattern, s)`.
+**34.** Що виведе код?
 
 ```js
-function wordPattern(p, s) {
-  const w = s.split(' ')
-  if (w.length !== p.length) return false
-  const a = new Map(), b = new Map()
-  for (let i = 0; i < p.length; i++) {
-    if ((a.has(p[i]) && a.get(p[i]) !== w[i]) || (b.has(w[i]) && b.get(w[i]) !== p[i])) return false
-    a.set(p[i], w[i]); b.set(w[i], p[i])
+const containsNearbyDuplicate = (nums, k) => {
+  const last = new Map();
+  for (let i = 0; i < nums.length; i++) {
+    if (last.has(nums[i]) && i - last.get(nums[i]) <= k) return true;
+    last.set(nums[i], i);
   }
-  return true
-}
+  return false;
+};
+console.log(containsNearbyDuplicate([1, 2, 3, 1], 3), containsNearbyDuplicate([1, 2, 3, 1], 2), containsNearbyDuplicate([1, 0, 1, 1], 1));
 ```
 
-### Рівень 4. Практика й реалізація
-
-**25.** Напишіть `containsNearbyDuplicate(nums, k)`.
+**35.** Що виведе код?
 
 ```js
-function containsNearbyDuplicate(nums, k) {
-  const m = new Map()
-  for (let i = 0; i < nums.length; i++) { if (m.has(nums[i]) && i - m.get(nums[i]) <= k) return true; m.set(nums[i], i) }
-  return false
-}
+const intersect = (a, b) => {
+  const counts = new Map();
+  for (const x of a) counts.set(x, (counts.get(x) ?? 0) + 1);
+  const out = [];
+  for (const x of b) {
+    if (counts.get(x) > 0) {
+      out.push(x);
+      counts.set(x, counts.get(x) - 1);
+    }
+  }
+  return out;
+};
+console.log(intersect([1, 2, 2, 1], [2, 2]), intersect([4, 9, 5], [9, 4, 9, 8, 4]), [...new Set([1, 2, 2, 1]).intersection(new Set([2, 2]))]);
 ```
 
-**26.** Напишіть `fourSumCount(a, b, c, d)` — кількість четвірок із нульовою сумою (через `Map` сум пар).
+**36.** Що виведе код?
 
 ```js
-function fourSumCount(a, b, c, d) {
-  const m = new Map()
-  for (const x of a) for (const y of b) m.set(x + y, (m.get(x + y) ?? 0) + 1)
-  let n = 0
-  for (const x of c) for (const y of d) n += m.get(-(x + y)) ?? 0
-  return n
-}
+const wordPattern = (pattern, s) => {
+  const words = s.split(" ");
+  if (words.length !== pattern.length) return false;
+  const p2w = new Map();
+  const w2p = new Map();
+  return [...pattern].every((p, i) => {
+    const w = words[i];
+    if ((p2w.has(p) && p2w.get(p) !== w) || (w2p.has(w) && w2p.get(w) !== p)) return false;
+    p2w.set(p, w);
+    w2p.set(w, p);
+    return true;
+  });
+};
+console.log(wordPattern("abba", "dog cat cat dog"), wordPattern("abba", "dog cat cat fish"), wordPattern("aaaa", "dog cat cat dog"), wordPattern("abba", "dog dog dog dog"));
 ```
 
-**27.** Напишіть `validAnagram(s, t)` через лічильник.
+**37.** Що виведе код?
 
 ```js
-function validAnagram(s, t) {
-  if (s.length !== t.length) return false
-  const m = new Map()
-  for (const c of s) m.set(c, (m.get(c) ?? 0) + 1)
-  for (const c of t) { if (!m.get(c)) return false; m.set(c, m.get(c) - 1) }
-  return true
-}
+const topK = (words, k) => {
+  const freq = new Map();
+  for (const w of words) freq.set(w, (freq.get(w) ?? 0) + 1);
+  const buckets = [];
+  for (const [w, c] of freq) (buckets[c] ??= []).push(w);
+  const out = [];
+  for (let c = buckets.length - 1; c > 0 && out.length < k; c--) if (buckets[c]) out.push(...buckets[c].sort());
+  return out.slice(0, k);
+};
+console.log(topK(["i", "love", "code", "i", "love", "js"], 2), topK(["a", "b", "c", "a", "b", "a"], 3));
 ```
 
-**28.** Напишіть `majorityElement(nums)` через `Map`.
+### Рівень 5. Питання
 
-```js
-function majorityElement(nums) {
-  const m = new Map(); let best, bc = 0
-  for (const x of nums) { const c = (m.get(x) ?? 0) + 1; m.set(x, c); if (c > bc) { bc = c; best = x } }
-  return best
-}
-```
+**38.** Чому хеш-таблиця дає O(1) у середньому, але O(n) у найгіршому випадку?
 
-**29.** Напишіть `happy(n)` — число щасливе, якщо послідовність сум квадратів цифр доходить до 1 (виявлення циклу через `Set`).
+**39.** Чим відрізняються ланцюжки й відкрита адресація?
 
-```js
-function happy(n) {
-  const seen = new Set()
-  while (n !== 1 && !seen.has(n)) { seen.add(n); n = [...String(n)].reduce((s, d) => s + d * d, 0) }
-  return n === 1
-}
-```
+**40.** Що таке коефіцієнт заповнення і навіщо таблиця змінює розмір?
+
+**41.** Чому об'єкти в `Map` і `Set` порівнюються за посиланням і як працювати зі складеними ключами?
+
+**42.** Що таке атака hash flooding і як від неї захищаються?
+
+**43.** Коли хеш-таблиця — неправильний вибір?
+
+### Рівень 6. Практика
+
+**44.** Реалізуйте `HashMap` з ланцюжками на власних зв'язних списках (`{ key, value, next }`), з FNV-1a для рядків і `String(key)` для інших примітивів, подвоєнням при α > 0.75, зменшенням удвічі при α < 0.1 (але не менше 8 кошиків), ітератором у порядку кошиків і методом `stats()` (ємність, розмір, найдовший ланцюжок).
+
+**45.** Реалізуйте `HashSet` з відкритою адресацією та лінійним зондуванням на `Int32Array` для цілих невід'ємних чисел (порожня комірка — `-1`, надгробок — `-2`), з подвоєнням при заповненні понад 50% (рахуючи надгробки) і методом `probesFor(x)`. Перевірте проти вбудованого `Set` на випадкових операціях.
+
+**46.** Напишіть `CompositeKeyMap` — словник із ключами-масивами за значенням (`[x, y]`, `["user", 7]`), реалізований вкладеними `Map` (дерево за компонентами), з методами `set`, `get`, `has`, `delete` (з прибиранням порожніх гілок) і `size`. Ключі різної довжини не повинні конфліктувати.
+
+**47.** Напишіть `findDuplicateFiles(files)` — групування файлів з однаковим вмістом: спершу групувати за розміром, потім за швидким хешем (FNV-1a перших 4 символів), і лише в групах з однаковим швидким хешем — за повним вмістом. Поверніть групи шляхів і кількість повних порівнянь.
+
+**48.** Реалізуйте консистентне хешування: кільце з віртуальними вузлами (кожен сервер — 100 точок на кільці, відсортований масив хешів), метод `nodeFor(key)` з бінарним пошуком, `addNode` і `removeNode`. Покажіть, що при додаванні четвертого сервера переїжджає приблизно чверть ключів, а при наївному `hash % n` — більшість.
+
+**49.** Продемонструйте атаку hash flooding на власну таблицю з ланцюжками та слабким хешем `h * 31 + code`: вставте 4096 рядків-колізій (комбінації `"Aa"`/`"BB"`) і 4096 звичайних рядків, порахуйте кількість порівнянь ключів. Потім захистіть таблицю випадковим зерном (FNV-1a з зерном, змішаним у початковий стан) і покажіть, що колізії зникли.
+
+**50.** Порівняйте `Map`, звичайний об'єкт і об'єкт без прототипу (`Object.create(null)`) як словник для 200 000 рядкових ключів: запис, читання й видалення половини ключів. Виведіть, чи результати (кількість ключів, сума значень) однакові, і чи `Map` швидший за об'єкт у сценарії з видаленнями.
 
 ### Відповіді
 
-1. Ключ через хеш-функцію перетворюється на індекс масиву; середня складність `O(1)`, у найгіршому випадку (усі ключі в одному кошику) — `O(n)`.
-2. Колізія — коли різні ключі мають однаковий індекс. Способи: ланцюжки (кожен кошик — список) і відкрита адресація (пошук наступної вільної комірки).
-3. `load = count / buckets`; коли він перевищує поріг (наприклад 0.75), таблицю збільшують і перехешують ключі, щоб ланцюжки лишались короткими.
-4. Детермінована, швидка, рівномірно розподіляє ключі, малу зміну ключа перетворює на велику зміну хеша.
-5. `[3105, 1]`
-6. `true`
-7. `[1, 1, 1, 2]`
-8. `[2112, 2112]`
-9. Виклик `(() => { const t = new HashTable(); t.set('a', 1).set('b', 2).set('a', 3); return [t.get('a'), t.get('z'), t.has('b'), t.count, t.delete('b'), t.delete('b'), t.count]; })()` → `[3, undefined, true, 2, true, false, 1]`
-10. Виклик `(() => { const t = new HashTable(4); ['a', 'b', 'c', 'd', 'e'].forEach(k => t.set(k, 1)); return [t.buckets.map(b => b.length), t.count]; })()` → `[[1, 2, 1, 1], 5]`
-11. Виклик `(() => { const t = new HashTable(2); ['a', 'b', 'c', 'd'].forEach((k, i) => t.set(k, i)); const r = resize(t); return [r.buckets.length, r.count, r.get('c')]; })()` → `[4, 4, 2]`
-12. Виклик `(() => { const t = new HashTable(4); t.set('a', 1).set('b', 2); return loadFactor(t); })()` → `0.5`
-13. Виклик `(() => { const t = new HashTable(4); t.set('x', 1).set('y', 2); return keys(t).sort(); })()` → `['x', 'y']`
-14. Виклик `(() => { const t = new OpenTable(4); const r = ['a', 'e', 'i', 'm', 'q'].map((k, i) => t.set(k, i)); return [r, t.get('i'), t.get('zz')]; })()` → `[[true, true, true, true, false], 2, undefined]`
-15. `-1`
-16. Виклик `[twoSum([3, 2, 4], 6), twoSum([1, 2], 9)]` → `[[1, 2], null]`
-17. Виклик `groupAnagrams(['eat', 'tea', 'tan', 'ate', 'nat', 'bat'])` → `[['eat', 'tea', 'ate'], ['tan', 'nat'], ['bat']]`
-18. Виклик `[firstDuplicate([2, 1, 3, 5, 3, 2]), firstDuplicate([1, 2])]` → `[3, null]`
-19. Виклик `[subarraySum([1, 1, 1], 2), subarraySum([1, 2, 3], 3)]` → `[2, 2]`
-20. Виклик `[longestConsecutive([100, 4, 200, 1, 3, 2]), longestConsecutive([])]` → `[4, 0]`
-21. Виклик `[isIsomorphic('egg', 'add'), isIsomorphic('foo', 'bar'), isIsomorphic('ab', 'aa')]` → `[true, false, false]`
-22. Виклик `topKFrequent([1, 1, 1, 2, 2, 3], 2)` → `[1, 2]`
-23. Виклик `intersect([1, 2, 2, 1], [2, 2, 3])` → `[2, 2]`
-24. Виклик `[wordPattern('abba', 'dog cat cat dog'), wordPattern('abba', 'dog cat cat fish')]` → `[true, false]`
-25. Виклик `[containsNearbyDuplicate([1, 2, 3, 1], 3), containsNearbyDuplicate([1, 0, 1, 1], 1), containsNearbyDuplicate([1, 2, 3, 1, 2, 3], 2)]` → `[true, true, false]`
-26. Виклик `fourSumCount([1, 2], [-2, -1], [-1, 2], [0, 2])` → `2`
-27. Виклик `[validAnagram('anagram', 'nagaram'), validAnagram('rat', 'car')]` → `[true, false]`
-28. Виклик `[majorityElement([3, 2, 3]), majorityElement([2, 2, 1, 1, 1, 2, 2])]` → `[3, 2]`
-29. Виклик `[happy(19), happy(2)]` → `[true, false]`
+1. `▶ 294 294 4 0`
+
+2. `▶ 97 3105 true true true`
+
+3. `▶ false 84696351 84696351`
+
+4. `▶ -7 1 1 1`
+
+5. `▶ 4 4 15 0 true false`
+
+6. `▶ false true 0 0`
+
+7. `▶ [ 90, 28, 9 ] true false`
+
+8. `▶ 0.117 0.507 0.97 0.999`
+
+9. `▶ [ [], [ 1, 5, 9 ], [ 2, 6 ], [ 3 ] ] 3`
+
+10. Результат:
+
+   ```text
+   ▶ [ 1, 2, 3, 3, 1, 2 ] [
+   ▶   15, null, null, 3,
+   ▶   11, 19,   4,    7
+   ▶ ]
+   ```
+
+11. Результат:
+
+   ```text
+   ▶ 4
+   ▶ -1 -1
+   ```
+
+12. Результат:
+
+   ```text
+   ▶ 4 -1
+   ▶ [
+   ▶   null, null, 2,
+   ▶   26,   18,   null,
+   ▶   null, null
+   ▶ ] 3
+   ```
+
+13. `▶ [ 5, 6, 7, 0, 1, 2 ] [ 5, 6, 1, 6, 5, 6 ] 3`
+
+14. `▶ [ 3, 8, 2, 7 ] [ 3, 9, 4, 10 ]`
+
+15. Результат:
+
+   ```text
+   ▶ [
+   ▶   'resize to 8 at size 4',
+   ▶   'resize to 16 at size 7',
+   ▶   'resize to 32 at size 13'
+   ▶ ] 32
+   ```
+
+16. `▶ [ 3, 3, 3, 3 ] [ 3, 7, 3, 7 ]`
+
+17. `▶ number string bool undefined 3`
+
+18. `▶ 5 [ NaN, 0, '0', undefined, null ] true false`
+
+19. `▶ 2 2 false`
+
+20. `▶ tree 2 1 B`
+
+21. `▶ found undefined found`
+
+22. `▶ false true`
+
+23. Результат:
+
+   ```text
+   ▶ string function hasOwnProperty() { [native code] }1 function
+   ▶ [ 1, 1, 1 ]
+   ```
+
+24. `▶ [ 'b', 'c', 'a' ] [ 5, 3, 4 ]`
+
+25. `▶ 3 1 undefined 3`
+
+26. `▶ 1 minus zero [ '0', '-0' ] minus zero`
+
+27. `▶ [ [ 'i', 4 ], [ 's', 4 ], [ 'p', 2 ], [ 'm', 1 ] ] i`
+
+28. `▶ [ [ 'eat', 'tea', 'ate' ], [ 'tan', 'nat' ], [ 'bat' ] ]`
+
+29. `▶ 1 c null`
+
+30. `▶ 4 9 0`
+
+31. `▶ true false true false`
+
+32. `▶ [ 832040, 59, 29 ] [ 1346269, 62, 30 ]`
+
+33. `▶ abc b wke ab`
+
+34. `▶ true false true`
+
+35. `▶ [ 2, 2 ] [ 9, 4 ] [ 2 ]`
+
+36. `▶ true false false false`
+
+37. `▶ [ 'i', 'love' ] [ 'a', 'b', 'c' ]`
+
+38. Хеш-функція одразу вказує кошик, у якому може лежати ключ, тож пошук перевіряє не всю колекцію, а лише записи цього кошика. Якщо хеш-функція розподіляє ключі рівномірно, а коефіцієнт заповнення α = n / capacity тримається сталим (таблиця подвоюється при перевищенні порогу), середня кількість записів у кошику — O(α) = O(1), тому вставка, пошук і видалення в середньому O(1), а вставка з урахуванням рідкісних перехешувань — O(1) амортизовано. Але це середнє за припущення «добрих» ключів. Якщо всі ключі потрапили в один кошик — через погану хеш-функцію, неудалий набір даних чи навмисну атаку — таблиця вироджується в список, і кожна операція стає O(n). Тому справжні реалізації використовують якісні хеш-функції з випадковим зерном, а Java ще й перетворює довгі ланцюжки на дерева, обмежуючи найгірший випадок до O(log n).
+
+39. При ланцюжках кожен кошик містить список записів з однаковим індексом; колізії просто додаються в список, видалення тривіальне, коефіцієнт заповнення може перевищувати 1, але кожен запис — окремий вузол, що коштує пам'яті й погіршує локальність кешу. При відкритій адресації всі записи лежать безпосередньо в масиві; при колізії шукається інша комірка за правилом зондування (лінійне, квадратичне, подвійне хешування). Це компактніше і швидше на сучасних процесорах завдяки послідовному доступу до пам'яті, але таблиця мусить мати достатньо вільних комірок (α зазвичай ≤ 0.5–0.875), бо при наближенні до 1 довжина зондування різко зростає, а видалення вимагає надгробків або зсуву записів, щоб не розірвати ланцюжки зондування. Лінійне зондування ще й утворює кластери. Більшість сучасних реалізацій (V8, Python, Rust SwissTable, Go) використовують варіанти відкритої адресації або гібриди; Java `HashMap` — ланцюжки з деревами.
+
+40. Коефіцієнт заповнення α — відношення кількості записів до кількості кошиків. Від нього напряму залежить середня кількість перевірок: при ланцюжках середня довжина ланцюжка дорівнює α, при лінійному зондуванні невдалий пошук займає близько ½(1 + 1/(1 − α)²) перевірок, тобто при α = 0.9 — десятки. Щоб операції лишалися O(1), таблиця при перевищенні порогу (наприклад, 0.75) створює вдвічі більший масив кошиків і перехешовує всі записи, бо індекс `hash mod capacity` залежить від ємності. Перехешування коштує O(n), але завдяки подвоєнню трапляється все рідше, і сумарна вартість n вставок — O(n), тобто амортизовано O(1) на вставку. Деякі таблиці також зменшуються при малому α, щоб звільнити пам'ять, а відкрита адресація ще перебудовується, коли накопичилося багато надгробків.
+
+41. `Map` і `Set` використовують рівність SameValueZero, а для об'єктів вона означає тотожність посилань: хешем об'єкта слугує його ідентичність (V8 присвоює об'єкту випадковий хеш-код при першому використанні як ключа), а не вміст. Порівнювати об'єкти за вмістом було б дорого (глибоке порівняння), неоднозначно (порядок полів, прототипи, цикли) і небезпечно (вміст змінюється, а хеш мусить лишатися сталим, інакше запис губиться). Тому два різні об'єкти `{ x: 1 }` — різні ключі. Для складених ключів за значенням є кілька підходів: серіалізувати ключ у рядок з однозначним роздільником (`${x},${y}`) або канонічний JSON з відсортованими полями; використовувати вкладені `Map` (`map.get(x)?.get(y)`); інтернувати об'єкти, тобто зберігати один екземпляр для кожного значення і використовувати його як ключ; або написати власну таблицю з функціями хешу й рівності. Ключі при цьому мають бути незмінними.
+
+42. Якщо зловмисник знає хеш-функцію, він може згенерувати багато різних ключів з однаковим хешем, наприклад, комбінуючи пари рядків-колізій на кшталт `"Aa"` і `"BB"` для поліноміального хешу. Надіславши їх як поля JSON, параметри запиту чи заголовки, він змушує сервер покласти всі ключі в один кошик: кожна вставка стає O(n), а обробка одного запиту з n полів — O(n²), що для десятків тисяч полів означає секунди процесорного часу. У 2011 році так атакували PHP, Java, Python, Ruby, Node.js. Захист: хеш-функції з випадковим зерном, яке обирається при старті процесу і невідоме зовні (V8 для рядків, SipHash у Python і Rust); обмеження розміру тіла запиту й кількості полів; перетворення довгих ланцюжків на збалансовані дерева (Java 8+), що обмежує найгірший випадок до O(log n).
+
+43. Хеш-таблиця не зберігає порядок за ключем, тому запити «мінімальний чи максимальний ключ», «k-й за порядком», «усі ключі в діапазоні», «найближчий більший ключ» вимагають повного перебору — для них потрібні збалансовані дерева пошуку, списки з пропусками або відсортовані масиви з бінарним пошуком. Хеш-таблиця погана, коли потрібен гарантований час кожної операції (реальний час): рідкісні перехешування коштують O(n), а найгірший випадок — O(n). Для малої кількості ключів (кілька штук) звичайний масив або об'єкт зі сталою формою швидший. Для ключів, що є щільними малими цілими числами, звичайний масив чи `TypedArray` за індексом швидший і компактніший. Якщо пам'ять дуже обмежена, а допустимі хибнопозитивні відповіді, краще ймовірнісні структури на кшталт фільтра Блума. І якщо ключі змінні, хеш-таблиця небезпечна без копіювання чи заморожування ключів.
+
+44. Один з розв'язків:
+
+   ```js
+   class HashMap {
+     #buckets;
+     #size = 0;
+
+     constructor(capacity = 8) {
+       this.#buckets = new Array(capacity).fill(null);
+     }
+
+     #index(key, capacity = this.#buckets.length) {
+       const s = typeof key + ":" + String(key);
+       let h = 0x811c9dc5;
+       for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+       return (h >>> 0) % capacity;
+     }
+
+     #resize(capacity) {
+       const old = this.#buckets;
+       this.#buckets = new Array(capacity).fill(null);
+       for (let head of old) {
+         while (head) {
+           const next = head.next;
+           const i = this.#index(head.key);
+           head.next = this.#buckets[i];
+           this.#buckets[i] = head;
+           head = next;
+         }
+       }
+     }
+
+     set(key, value) {
+       const i = this.#index(key);
+       for (let n = this.#buckets[i]; n; n = n.next) {
+         if (Object.is(n.key, key)) {
+           n.value = value;
+           return this;
+         }
+       }
+       this.#buckets[i] = { key, value, next: this.#buckets[i] };
+       this.#size++;
+       if (this.#size > this.#buckets.length * 0.75) this.#resize(this.#buckets.length * 2);
+       return this;
+     }
+
+     get(key) {
+       for (let n = this.#buckets[this.#index(key)]; n; n = n.next) if (Object.is(n.key, key)) return n.value;
+       return undefined;
+     }
+
+     has(key) {
+       for (let n = this.#buckets[this.#index(key)]; n; n = n.next) if (Object.is(n.key, key)) return true;
+       return false;
+     }
+
+     delete(key) {
+       const i = this.#index(key);
+       let prev = null;
+       for (let n = this.#buckets[i]; n; prev = n, n = n.next) {
+         if (!Object.is(n.key, key)) continue;
+         if (prev) prev.next = n.next;
+         else this.#buckets[i] = n.next;
+         this.#size--;
+         if (this.#buckets.length > 8 && this.#size < this.#buckets.length * 0.1) this.#resize(this.#buckets.length / 2);
+         return true;
+       }
+       return false;
+     }
+
+     get size() {
+       return this.#size;
+     }
+
+     *[Symbol.iterator]() {
+       for (const head of this.#buckets) for (let n = head; n; n = n.next) yield [n.key, n.value];
+     }
+
+     stats() {
+       let longest = 0;
+       for (const head of this.#buckets) {
+         let len = 0;
+         for (let n = head; n; n = n.next) len++;
+         longest = Math.max(longest, len);
+       }
+       return { capacity: this.#buckets.length, size: this.#size, longest };
+     }
+   }
+
+   const hm = new HashMap();
+   for (let i = 0; i < 1000; i++) hm.set(`k${i}`, i);
+   hm.set(1, "number one").set("1", "string one");
+   const grown = hm.stats();
+   for (let i = 0; i < 990; i++) hm.delete(`k${i}`);
+   const shrunk = hm.stats();
+   console.log(grown, shrunk, hm.get(1), hm.get("1"), hm.get("k995"), hm.has("k0"), [...hm].length);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ { capacity: 2048, size: 1002, longest: 5 } { capacity: 64, size: 12, longest: 1 } number one string one 995 false 12
+   ```
+
+45. Один з розв'язків:
+
+   ```js
+   class IntHashSet {
+     static EMPTY = -1;
+     static DEAD = -2;
+     #table;
+     #size = 0;
+     #used = 0;
+
+     constructor(capacity = 16) {
+       this.#table = new Int32Array(capacity).fill(IntHashSet.EMPTY);
+     }
+
+     #hash(x) {
+       return Math.imul(x, 0x9e3779b1) >>> 0;
+     }
+
+     #slot(x) {
+       const t = this.#table;
+       const mask = t.length - 1;
+       let free = -1;
+       let probes = 0;
+       for (let i = this.#hash(x) & mask; ; i = (i + 1) & mask) {
+         probes++;
+         if (t[i] === IntHashSet.EMPTY) return { found: false, i: free >= 0 ? free : i, probes };
+         if (t[i] === IntHashSet.DEAD) {
+           if (free < 0) free = i;
+         } else if (t[i] === x) return { found: true, i, probes };
+       }
+     }
+
+     add(x) {
+       const { found, i } = this.#slot(x);
+       if (found) return this;
+       if (this.#table[i] === IntHashSet.EMPTY) this.#used++;
+       this.#table[i] = x;
+       this.#size++;
+       if (this.#used * 2 > this.#table.length) this.#rehash(this.#size * 4 > this.#table.length ? this.#table.length * 2 : this.#table.length);
+       return this;
+     }
+
+     has(x) {
+       return this.#slot(x).found;
+     }
+
+     delete(x) {
+       const { found, i } = this.#slot(x);
+       if (!found) return false;
+       this.#table[i] = IntHashSet.DEAD;
+       this.#size--;
+       return true;
+     }
+
+     probesFor(x) {
+       return this.#slot(x).probes;
+     }
+
+     #rehash(capacity) {
+       const old = this.#table;
+       this.#table = new Int32Array(capacity).fill(IntHashSet.EMPTY);
+       this.#size = this.#used = 0;
+       for (const x of old) if (x >= 0) this.add(x);
+     }
+
+     get size() {
+       return this.#size;
+     }
+
+     get capacity() {
+       return this.#table.length;
+     }
+   }
+
+   let seed = 9;
+   const rand = (m) => (seed = (seed * 16807) % 2147483647) % m;
+   const mine = new IntHashSet();
+   const ref = new Set();
+   let agree = true;
+   for (let step = 0; step < 20000; step++) {
+     const x = rand(3000);
+     const op = rand(3);
+     if (op === 0) {
+       mine.add(x);
+       ref.add(x);
+     } else if (op === 1) agree &&= mine.delete(x) === ref.delete(x);
+     else agree &&= mine.has(x) === ref.has(x);
+   }
+   const avgProbes = [...ref].reduce((s, x) => s + mine.probesFor(x), 0) / ref.size;
+   console.log(agree, mine.size === ref.size, mine.capacity, avgProbes < 2);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true true 8192 true
+   ```
+
+46. Один з розв'язків:
+
+   ```js
+   class CompositeKeyMap {
+     #root = new Map();
+     #size = 0;
+     static #VALUE = Symbol("value");
+
+     #path(key, create) {
+       let node = this.#root;
+       for (const part of [key.length, ...key]) {
+         if (!node.has(part)) {
+           if (!create) return null;
+           node.set(part, new Map());
+         }
+         node = node.get(part);
+       }
+       return node;
+     }
+
+     set(key, value) {
+       const node = this.#path(key, true);
+       if (!node.has(CompositeKeyMap.#VALUE)) this.#size++;
+       node.set(CompositeKeyMap.#VALUE, value);
+       return this;
+     }
+
+     get(key) {
+       return this.#path(key, false)?.get(CompositeKeyMap.#VALUE);
+     }
+
+     has(key) {
+       return this.#path(key, false)?.has(CompositeKeyMap.#VALUE) ?? false;
+     }
+
+     delete(key) {
+       const parts = [key.length, ...key];
+       const stack = [this.#root];
+       for (const part of parts) {
+         const next = stack.at(-1).get(part);
+         if (!next) return false;
+         stack.push(next);
+       }
+       const leaf = stack.at(-1);
+       if (!leaf.delete(CompositeKeyMap.#VALUE)) return false;
+       for (let i = parts.length - 1; i >= 0 && stack[i + 1].size === 0; i--) stack[i].delete(parts[i]);
+       this.#size--;
+       return true;
+     }
+
+     get size() {
+       return this.#size;
+     }
+
+     get rootSize() {
+       return this.#root.size;
+     }
+   }
+
+   const ckm = new CompositeKeyMap();
+   const obj = { id: 1 };
+   ckm.set([1, 2], "point").set(["user", 7], "Ann").set([1], "one").set([1, 2, 3], "triple").set([obj, "x"], "objKey");
+   const log = [ckm.get([1, 2]), ckm.get([2, 1]), ckm.get([1]), ckm.get([1, 2, 3]), ckm.get([obj, "x"]), ckm.get([{ id: 1 }, "x"]), ckm.size];
+   log.push(ckm.delete([1, 2]), ckm.has([1, 2]), ckm.get([1, 2, 3]), ckm.delete([1, 2]), ckm.size);
+   for (const k of [[1], [1, 2, 3], ["user", 7], [obj, "x"]]) ckm.delete(k);
+   log.push(ckm.size, ckm.rootSize);
+   console.log(log);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   'point',  undefined,
+   ▶   'one',    'triple',
+   ▶   'objKey', undefined,
+   ▶   5,        true,
+   ▶   false,    'triple',
+   ▶   false,    4,
+   ▶   0,        0
+   ▶ ]
+   ```
+
+47. Один з розв'язків:
+
+   ```js
+   const fnv1a = (s) => {
+     let h = 0x811c9dc5;
+     for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+     return h >>> 0;
+   };
+
+   function groupBy(items, keyFn) {
+     const groups = new Map();
+     for (const item of items) {
+       const key = keyFn(item);
+       if (!groups.has(key)) groups.set(key, []);
+       groups.get(key).push(item);
+     }
+     return [...groups.values()];
+   }
+
+   function findDuplicateFiles(files) {
+     let fullReads = 0;
+     const result = [];
+     for (const sameSize of groupBy(files, (f) => f.content.length)) {
+       if (sameSize.length < 2) continue;
+       for (const sameQuick of groupBy(sameSize, (f) => fnv1a(f.content.slice(0, 4)))) {
+         if (sameQuick.length < 2) continue;
+         for (const same of groupBy(sameQuick, (f) => (fullReads++, f.content))) if (same.length > 1) result.push(same.map((f) => f.path).sort());
+       }
+     }
+     return { groups: result.sort(), fullReads };
+   }
+
+   console.log(
+     findDuplicateFiles([
+       { path: "/a/1.txt", content: "hello world" },
+       { path: "/b/2.txt", content: "hello world" },
+       { path: "/c/3.txt", content: "hello there" },
+       { path: "/d/4.txt", content: "abc" },
+       { path: "/e/5.txt", content: "xyz" },
+       { path: "/f/6.txt", content: "abc" },
+       { path: "/g/7.txt", content: "unique file" },
+     ]),
+   );
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ {
+   ▶   groups: [ [ '/a/1.txt', '/b/2.txt' ], [ '/d/4.txt', '/f/6.txt' ] ],
+   ▶   fullReads: 5
+   ▶ }
+   ```
+
+48. Один з розв'язків:
+
+   ```js
+   const fnv1a = (s) => {
+     let h = 0x811c9dc5;
+     for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+     h ^= h >>> 16;
+     h = Math.imul(h, 0x85ebca6b);
+     h ^= h >>> 13;
+     return h >>> 0;
+   };
+
+   class ConsistentHashRing {
+     #points = [];
+
+     constructor(nodes = [], replicas = 100) {
+       this.replicas = replicas;
+       nodes.forEach((n) => this.addNode(n));
+     }
+
+     addNode(node) {
+       for (let r = 0; r < this.replicas; r++) this.#points.push({ hash: fnv1a(`${node}#${r}`), node });
+       this.#points.sort((a, b) => a.hash - b.hash);
+     }
+
+     removeNode(node) {
+       this.#points = this.#points.filter((p) => p.node !== node);
+     }
+
+     nodeFor(key) {
+       const h = fnv1a(key);
+       let lo = 0;
+       let hi = this.#points.length;
+       while (lo < hi) {
+         const mid = (lo + hi) >> 1;
+         if (this.#points[mid].hash < h) lo = mid + 1;
+         else hi = mid;
+       }
+       return this.#points[lo % this.#points.length].node;
+     }
+   }
+
+   const keys = Array.from({ length: 10000 }, (_, i) => `user:${i}`);
+   const ring = new ConsistentHashRing(["s1", "s2", "s3"]);
+   const before = keys.map((k) => ring.nodeFor(k));
+   ring.addNode("s4");
+   const after = keys.map((k) => ring.nodeFor(k));
+   const movedRing = before.filter((n, i) => n !== after[i]).length / keys.length;
+   const naive = (k, n) => `s${(fnv1a(k) % n) + 1}`;
+   const movedNaive = keys.filter((k) => naive(k, 3) !== naive(k, 4)).length / keys.length;
+   const movedOnlyToNew = before.every((n, i) => n === after[i] || after[i] === "s4");
+   ring.removeNode("s4");
+   const restored = keys.every((k, i) => ring.nodeFor(k) === before[i]);
+   console.log(movedRing > 0.15 && movedRing < 0.35, movedNaive > 0.6, movedOnlyToNew, restored);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true true true true
+   ```
+
+49. Один з розв'язків:
+
+   ```js
+   const weak = (s) => {
+     let h = 0;
+     for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
+     return h >>> 0;
+   };
+
+   const seeded = (seed) => (s) => {
+     let h = 0x811c9dc5 ^ seed;
+     for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+     return (h ^ (h >>> 15)) >>> 0;
+   };
+
+   const measure = (hash, keys, capacity = 8192) => {
+     const buckets = Array.from({ length: capacity }, () => []);
+     let comparisons = 0;
+     for (const k of keys) {
+       const b = buckets[hash(k) % capacity];
+       for (const existing of b) {
+         comparisons++;
+         if (existing === k) break;
+       }
+       b.push(k);
+     }
+     return { comparisons, longest: Math.max(...buckets.map((b) => b.length)) };
+   };
+
+   let attack = [""];
+   while (attack.length < 4096) attack = attack.flatMap((w) => [w + "Aa", w + "BB"]);
+   const normal = Array.from({ length: 4096 }, (_, i) => `key-${i}`);
+   const weakAttack = measure(weak, attack);
+   const weakNormal = measure(weak, normal);
+   const defended = measure(seeded(0x5eed1234), attack);
+   console.log(weakAttack.longest, weakAttack.comparisons, weakNormal.longest < 10, defended.longest < 10, defended.comparisons < 5000);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 4096 8386560 true true true
+   ```
+
+50. Один з розв'язків:
+
+   ```js
+   const N = 200_000;
+   const keys = Array.from({ length: N }, (_, i) => `id_${(i * 2654435761) % 1_000_003}`);
+
+   const time = (fn) => {
+     const t = performance.now();
+     const r = fn();
+     return [r, performance.now() - t];
+   };
+
+   const runMap = () => {
+     const m = new Map();
+     keys.forEach((k, i) => m.set(k, i));
+     let sum = 0;
+     for (const k of keys) sum += m.get(k);
+     for (let i = 0; i < N; i += 2) m.delete(keys[i]);
+     return [m.size, sum];
+   };
+
+   const runObject = (make) => () => {
+     const o = make();
+     keys.forEach((k, i) => (o[k] = i));
+     let sum = 0;
+     for (const k of keys) sum += o[k];
+     for (let i = 0; i < N; i += 2) delete o[keys[i]];
+     return [Object.keys(o).length, sum];
+   };
+
+   const [rMap, tMap] = time(runMap);
+   const [rObj, tObj] = time(runObject(() => ({})));
+   const [rNull, tNull] = time(runObject(() => Object.create(null)));
+   console.log(JSON.stringify(rMap) === JSON.stringify(rObj) && JSON.stringify(rObj) === JSON.stringify(rNull), rMap, tMap < tObj);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true [ 100000, 19999900000 ] true
+   ```

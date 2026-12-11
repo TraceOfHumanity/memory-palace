@@ -1,885 +1,1748 @@
-# Queue — черга: «першим прийшов — першим пішов» (FIFO)
+# Черга і дек — перший прийшов, перший пішов
 
-> Черга — дзеркало стека. Як у магазині: хто став першим, того й обслужать першим. У JS окремого класу немає, і **наївна черга на масиві з `shift()` — повільна** (O(n)). Тому правильна реалізація — теж тема для вивчення.
+Черга — абстрактний тип даних з дисципліною **FIFO** (first in, first out): елементи додаються в **хвіст** (`enqueue`), а забираються з **голови** (`dequeue`). Як черга в магазині: хто першим став, той першим і обслуговується. **Дек** (deque, double-ended queue) — узагальнення, де додавати й забирати можна з обох кінців; він одночасно і стек, і черга. Черги лежать в основі event loop JavaScript (черги задач і мікрозадач), обходу в ширину (BFS), буферизації потоків, планувальників задач, черг повідомлень (BullMQ, RabbitMQ, Kafka), обмеження швидкості та «ковзного вікна». У JavaScript немає вбудованої черги, а очевидне рішення — масив з `shift` — має пастку продуктивності, тому реалізації черги варто знати добре.
 
-## 1. Ідея
+Пов'язані нотатки: [Stack.md](../Stack/Stack.md), [Array.md](../Array/Array.md), [TypedArray.md](../Array/TypedArray.md), [LinkedList.md](../LinkedList/LinkedList.md), [Heap.md](../Heap/Heap.md), [Graph.md](../Graph/Graph.md), [bfs.md](../../../../computer-science/algorithms/graphs/bfs.md), [sliding-window.md](../../../../computer-science/algorithms/techniques/sliding-window.md), [12.4-events-scheduling-and-queues.md](../../../node/nest/12.4-events-scheduling-and-queues.md).
 
-```
-  дістаємо (dequeue)                      додаємо (enqueue)
-        ▼                                        ▼
-     ┌───┬───┬───┬───┐
- ◀── │ 1 │ 2 │ 3 │ 4 │ ◀──
-     └───┴───┴───┴───┘
-     first             last
-```
+## 1. Інтерфейс
 
-Додаємо в **кінець** (`last`), забираємо з **початку** (`first`). **FIFO** (First In, First Out).
-
-| Операція | Що робить | Складність |
+| Операція | Опис | Цільова складність |
 |---|---|---|
-| `enqueue(x)` | додати в кінець | O(1) |
-| `dequeue()` | забрати з початку | O(1) |
-| `peek()` | подивитись на перший | O(1) |
-| `length`, `isEmpty()` | розмір | O(1) |
+| `enqueue(x)` / `push` / `offer` | додати в хвіст | O(1) |
+| `dequeue()` / `shift` / `poll` | забрати з голови | O(1) |
+| `peek()` / `front()` | подивитися голову | O(1) |
+| `size`, `isEmpty()` | розмір | O(1) |
 
-### Де черги живуть насправді
-
-- **Event loop** JS: черги макро- і мікрозавдань (`setTimeout`, `Promise`);
-- **BFS** — обхід графа/дерева вшир;
-- принтер, планувальник задач, буфер повідомлень (RabbitMQ, Kafka — це черги у великому масштабі);
-- **Rate limiting**, потокова обробка, ігрові ходи;
-- кешування (FIFO-кеш), керування запитами.
-
-## 2. Твоя реалізація (`algorithms/src/algorithms/TS/queue.ts`)
-
-```ts
-class QueueNode {
-  value: number;
-  next: QueueNode | null;
-
-  constructor(value: number) {
-    this.value = value;
-    this.next = null;
-  }
-}
-
-class Queue {
-  first: QueueNode | null;
-  last: QueueNode | null;
-  length: number;
-
-  constructor(value: number) {
-    const newNode = new QueueNode(value);
-    this.first = newNode;
-    this.last = newNode;
-    this.length = 1;
-  }
-
-  enqueue(value: number) {
-    const newNode = new QueueNode(value);
-    if (this.length === 0) {
-      this.first = newNode;
-      this.last = newNode;
-    } else {
-      this.last!.next = newNode;
-      this.last = newNode;
-    }
-    this.length++;
-    return this;
-  }
-
-  dequeue() {
-    if (this.length === 0) return undefined;
-    const temp = this.first;
-    if (this.length === 1) {
-      this.first = null;
-      this.last = null;
-    } else {
-      this.first = this.first!.next;
-    }
-    this.length--;
-    return temp;
-  }
-}
-```
-
-### Що добре
-- правильна модель: `first`, `last`, `length`; черга на списку — і `enqueue`, і `dequeue` — O(1);
-- окремі гілки для порожньої черги та черги з одного елемента;
-- `dequeue` на порожній — `undefined`.
-
-### Що виправити
-
-1. **Конструктор вимагає значення** (як і в Stack/LinkedList): порожню чергу створити неможливо.
-2. **`dequeue` не відчіплює вузол.** Перевірено: після `enqueue(2)` результат `dequeue()` — це `{value:1, next:{value:2,…}}`: видалений вузол досі тримає посилання на всю чергу. Треба `node.next = null`.
-3. **`dequeue` повертає вузол**, а не значення — внутрішній вузол «витікає» назовні.
-4. Немає `peek`, `isEmpty`, ітерації; тип лише `number`.
-5. Гілку `length === 0` у `dequeue` можна спростити: після `first = first.next` достатньо перевірити `first === null`.
-
-## 3. Виправлена реалізація (варіант 1: черга на зв'язному списку)
-
-```ts
-class QNode<T> {
-  value: T;
-  next: QNode<T> | null = null;
-  constructor(value: T) {
-    this.value = value;
-  }
-}
-
-class Queue<T> implements Iterable<T> {
-  private first: QNode<T> | null = null;
-  private last: QNode<T> | null = null;
-  private size = 0;
-
-  get length(): number {
-    return this.size;
-  }
-  isEmpty(): boolean {
-    return this.size === 0;
-  }
-
-  // O(1): додати в кінець
-  enqueue(value: T): this {
-    const node = new QNode(value);
-    if (this.last === null) this.first = node;
-    else this.last.next = node;
-    this.last = node;
-    this.size++;
-    return this;
-  }
-
-  // O(1): забрати з початку
-  dequeue(): T | undefined {
-    if (this.first === null) return undefined;
-    const node = this.first;
-    this.first = node.next;
-    if (this.first === null) this.last = null;
-    node.next = null;
-    this.size--;
-    return node.value;
-  }
-
-  peek(): T | undefined {
-    return this.first?.value;
-  }
-
-  *[Symbol.iterator](): Iterator<T> {
-    for (let n = this.first; n; n = n.next) yield n.value;
-  }
-}
-```
-
-
-Порядок присвоєнь у `enqueue`: **спершу** `last.next = node`, **потім** `last = node`. У `dequeue`: після зсуву `first`, якщо черга спорожніла, обов'язково `last = null`.
-
-```
-enqueue(4):                     dequeue():
-first → [1] → [2] → [3]         node = first ([1])
-                 last           first = node.next → [2]
-[3].next = [4]; last = [4]      node.next = null     повертаємо 1
-first → [1] → [2] → [3] → [4]   first → [2] → [3] → [4]
-                         last
-```
-
-## 4. Чому не `Array.shift()`?
-
-`arr.shift()` забирає перший елемент, а **усі решта зсуваються** на одну позицію — це O(n). Для черги з мільйоном елементів і мільйоном `shift` — це 10¹² операцій. V8 вміє оптимізувати shift для невеликих масивів, але розраховувати на це не можна.
+Для дека додаються `pushFront`, `pushBack`, `popFront`, `popBack`, `peekFront`, `peekBack` — усі O(1).
 
 ```js
-// ✗ повільно на великих даних
-while (queue.length) { const x = queue.shift(); … }
-
-// ✓ індекс голови: нічого не зсуваємо
-for (let head = 0; head < queue.length; head++) { const x = queue[head]; … }
+const queue = [];
+queue.push("a");
+queue.push("b", "c");
+console.log(queue.shift(), queue[0], queue.shift(), queue.length, queue.shift(), queue.shift());
 ```
 
-## 5. Варіант 2: черга на масиві з індексом голови
-
-```ts
-class ArrayQueue<T> {
-  private items: (T | undefined)[] = [];
-  private head = 0;
-
-  get length(): number {
-    return this.items.length - this.head;
-  }
-  enqueue(value: T): this {
-    this.items.push(value);
-    return this;
-  }
-  dequeue(): T | undefined {
-    if (this.head === this.items.length) return undefined;
-    const value = this.items[this.head];
-    this.items[this.head] = undefined; // дозволити збирачу сміття прибрати значення
-    this.head++;
-    // коли «мертвих» клітинок стало більше половини — стискаємо масив (амортизовано O(1))
-    if (this.head > 32 && this.head * 2 >= this.items.length) {
-      this.items = this.items.slice(this.head);
-      this.head = 0;
-    }
-    return value;
-  }
-  peek(): T | undefined {
-    return this.items[this.head];
-  }
-}
+```text
+▶ a b b 1 c undefined
 ```
 
+## 2. Чому `Array.prototype.shift` — пастка
 
-- `head` — індекс першого живого елемента; `dequeue` просто збільшує його (O(1));
-- «мертві» клітинки занулюємо, щоб збирач сміття звільнив значення;
-- коли мертвих більше половини, масив стискається — **амортизована** складність залишається O(1);
-- це найпрактичніший варіант для JS.
-
-## 6. Варіант 3: кільцева черга (circular buffer) фіксованої ємності
-
-```ts
-class RingQueue<T> {
-  private buf: (T | undefined)[];
-  private head = 0; // індекс першого елемента
-  private size = 0;
-  constructor(private capacity: number) {
-    this.buf = new Array(capacity);
-  }
-  get length(): number {
-    return this.size;
-  }
-  isFull(): boolean {
-    return this.size === this.capacity;
-  }
-  enqueue(value: T): boolean {
-    if (this.isFull()) return false;
-    this.buf[(this.head + this.size) % this.capacity] = value;
-    this.size++;
-    return true;
-  }
-  dequeue(): T | undefined {
-    if (this.size === 0) return undefined;
-    const value = this.buf[this.head];
-    this.buf[this.head] = undefined;
-    this.head = (this.head + 1) % this.capacity;
-    this.size--;
-    return value;
-  }
-  peek(): T | undefined {
-    return this.size === 0 ? undefined : this.buf[this.head];
-  }
-}
-```
-
-
-Ідея: масив фіксованого розміру, який «зациклюється». `head` — перший елемент, наступний вільний слот — `(head + size) % capacity`.
-
-```
-capacity = 5            enqueue/dequeue «крутять» голову по колу
-
-індекс:   0   1   2   3   4
-         [ ] [B] [C] [D] [ ]       head = 1, size = 3
-enqueue(E): слот (1+3)%5 = 4        → [ ][B][C][D][E]
-enqueue(F): слот (1+4)%5 = 0        → [F][B][C][D][E]  (повна: size = 5)
-dequeue():  читаємо [1] = B, head = 2
-```
-
-Плюси: **жодних алокацій** після створення, швидко, передбачувана пам'ять. Використовують у буферах аудіо/відео, мережі, логах. Мінус: ємність фіксована (або треба вміти рости).
-
-## 7. Варіант 4: черга з двох стеків
-
-```ts
-class TwoStackQueue<T> {
-  private inbox: T[] = [];
-  private outbox: T[] = [];
-  get length(): number {
-    return this.inbox.length + this.outbox.length;
-  }
-  enqueue(value: T): void {
-    this.inbox.push(value);
-  }
-  private shift(): void {
-    if (this.outbox.length === 0) while (this.inbox.length) this.outbox.push(this.inbox.pop()!);
-  }
-  dequeue(): T | undefined {
-    this.shift();
-    return this.outbox.pop();
-  }
-  peek(): T | undefined {
-    this.shift();
-    return this.outbox[this.outbox.length - 1];
-  }
-}
-```
-
-
-**Ідея:** `inbox` приймає нові елементи (`push`), `outbox` віддає (`pop`). Коли `outbox` порожній — **переливаємо** весь `inbox` в нього: порядок розвертається, і найстаріший опиняється зверху.
-
-```
-enqueue 1,2,3:   inbox: 1 2 3 (верх — 3)     outbox: (порожній)
-dequeue():       outbox порожній → переливаємо:
-                 inbox: (порожній)           outbox: 3 2 1 (верх — 1)
-                 pop outbox → 1
-enqueue 4:       inbox: 4                    outbox: 3 2
-dequeue():       pop outbox → 2
-```
-
-Кожен елемент переливається **один раз**, тому `dequeue` — амортизовано O(1). Класична співбесідна задача («реалізуй чергу двома стеками»).
-
-## 8. Дек (Deque) — двостороння черга
-
-Додавати й забирати можна з **обох** кінців: `pushFront`, `pushBack`, `popFront`, `popBack`. Це стек + черга в одному.
-
-```ts
-class Deque<T> {
-  private buf: (T | undefined)[] = new Array(4);
-  private head = 0;
-  private size = 0;
-  get length(): number {
-    return this.size;
-  }
-  private grow(): void {
-    const bigger = new Array(this.buf.length * 2);
-    for (let i = 0; i < this.size; i++) bigger[i] = this.buf[(this.head + i) % this.buf.length];
-    this.buf = bigger;
-    this.head = 0;
-  }
-  pushBack(v: T): void {
-    if (this.size === this.buf.length) this.grow();
-    this.buf[(this.head + this.size) % this.buf.length] = v;
-    this.size++;
-  }
-  pushFront(v: T): void {
-    if (this.size === this.buf.length) this.grow();
-    this.head = (this.head - 1 + this.buf.length) % this.buf.length;
-    this.buf[this.head] = v;
-    this.size++;
-  }
-  popFront(): T | undefined {
-    if (this.size === 0) return undefined;
-    const v = this.buf[this.head];
-    this.buf[this.head] = undefined;
-    this.head = (this.head + 1) % this.buf.length;
-    this.size--;
-    return v;
-  }
-  popBack(): T | undefined {
-    if (this.size === 0) return undefined;
-    const i = (this.head + this.size - 1) % this.buf.length;
-    const v = this.buf[i];
-    this.buf[i] = undefined;
-    this.size--;
-    return v;
-  }
-}
-```
-
-
-Дек на кільцевому буфері, що **росте вдвічі** при переповненні (як динамічний масив). Альтернатива — двозв'язний список зі сторожами (див. [LinkedList-variants](../LinkedList/LinkedList-variants.md)). Застосування: ковзне вікно (sliding window), палiндроми, алгоритм 0-1 BFS.
-
-## 9. Складність
-
-| Операція | Список | Масив + head | Кільцева | Два стеки |
-|---|---|---|---|---|
-| enqueue | O(1) | O(1)* | O(1) | O(1) |
-| dequeue | O(1) | O(1)* | O(1) | O(1)* |
-| peek | O(1) | O(1) | O(1) | O(1)* |
-| `Array.shift` | — | **O(n)** | — | — |
-
-\* амортизовано.
-
-## 10. Типові помилки
-
-1. **`shift()` у циклі** по великому масиву — квадратична складність.
-2. Не відчіпити `next` у `dequeue` — «протікання» зв'язків.
-3. Не обнулити `last`, коли черга спорожніла — наступний `enqueue` пише у вже видалений вузол.
-4. `while (x = queue.shift())` — зупиниться на хибному значенні (`0`, `""`); перевіряй `length`.
-5. Кільцевий буфер: плутанина `head`/`tail` та `size` (повна й порожня черги виглядають однаково, якщо не тримати `size`).
-6. Плутати чергу зі стеком (FIFO vs LIFO).
-7. Чекати, що `peek` на порожній черзі кине помилку.
-
-## 11. Алгоритм: коли бачиш чергу
-
-1. Порядок обробки = порядок надходження? → черга.
-2. Обхід «рівень за рівнем» (BFS)? → черга.
-3. Потрібен буфер фіксованого розміру? → кільцева черга.
-4. Потрібні обидва кінці? → дек.
-5. Потрібен пріоритет, а не порядок надходження? → [Heap/PriorityQueue](../Heap/Heap.md).
-6. Реалізація в JS: масив + індекс голови (за замовчуванням), список для навчання.
-
-## Задачі для закріплення
-
-Сорок задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
-
-### Рівень 1. Основи
-
-**1.** Яка дисципліна доступу в черги: FIFO чи LIFO? Що вилучиться першим, якщо додати `1, 2, 3`?
-
-**2.** Яка складність `enqueue`, `dequeue`, `peek` у черги на зв'язному списку і на масиві з індексом голови?
-
-**3.** Чому `Array.shift()` як `dequeue` вважається повільним для великих масивів?
-
-**4.** Чим дек (deque) відрізняється від черги?
-
-**5.** У якому порядку вилучаться елементи через `shift` з `[1, 2, 3]`?
+`shift` видаляє перший елемент і **зсуває** всі інші на одну позицію вліво — O(n). Черга з n елементів, яку повністю обробили через `shift`, коштує O(n²). Для десятків елементів це непомітно, для сотень тисяч — секунди. (V8 має оптимізацію «left-trimming», яка іноді робить `shift` дешевшим для малих масивів, але покладатися на неї не можна: для великих масивів і масивів з «дірками» вона не працює.)
 
 ```js
-(() => { const q = [1, 2, 3], o = []; while (q.length) o.push(q.shift()); return o; })()
+const N = 100_000;
+const time = (fn) => {
+  const t = performance.now();
+  fn();
+  return performance.now() - t;
+};
+const tShift = time(() => {
+  const q = Array.from({ length: N }, (_, i) => i);
+  while (q.length) q.shift();
+});
+const tIndex = time(() => {
+  const q = Array.from({ length: N }, (_, i) => i);
+  let head = 0;
+  while (head < q.length) q[head++];
+});
+console.log(tShift > tIndex);
 ```
 
-**6.** Що поверне `shift()` порожнього масиву?
-
-```js
-[].shift()
+```text
+▶ true
 ```
 
-**7.** Що поверне послідовність `push(1), push(2), shift(), push(3), shift()` для черги-масиву?
+## 3. Реалізації
+
+### Масив з індексом голови
+
+Замість зсуву — індекс `head`, що просто рухається вперед. Щоб пам'ять не росла безмежно, коли голова «відстала» далеко, масив періодично ущільнюють (`slice(head)`), — амортизовано O(1).
 
 ```js
-(() => { const q = []; q.push(1); q.push(2); const a = q.shift(); q.push(3); return [a, q.shift(), q]; })()
-```
+class ArrayQueue {
+  #items = [];
+  #head = 0;
 
-**8.** Що дасть `unshift` і `pop` як реалізація черги з іншого боку?
-
-```js
-(() => { const q = []; q.unshift(1); q.unshift(2); return [q.pop(), q]; })()
-```
-
-**9.** Що дасть `concat` двох черг-масивів і чи зберігається порядок?
-
-```js
-[1, 2].concat([3, 4])
-```
-
-**10.** Як отримати перший елемент черги-масиву без вилучення?
-
-```js
-[5, 6, 7][0]
-```
-
-### Рівень 2. Методи й поведінка
-
-**11.** Який розмір черги-масиву після `enqueue(a), enqueue(b), dequeue()`?
-
-```js
-(() => { const q = []; q.push('a'); q.push('b'); q.shift(); return q.length; })()
-```
-
-**12.** Що поверне `shift` після того, як чергу очистили `length = 0`?
-
-```js
-(() => { const q = [1, 2]; q.length = 0; return q.shift(); })()
-```
-
-**13.** Чому черга з індексом голови не міняє індекси елементів при `dequeue`?
-
-```js
-(() => { const items = ['a', 'b', 'c']; let head = 0; const x = items[head++]; return [x, items.length, head, items.length - head]; })()
-```
-
-**14.** Що дасть вираз `(head + 1) % cap` для кільцевого буфера ємністю 4 при `head = 3`?
-
-```js
-(3 + 1) % 4
-```
-
-**15.** Як у кільцевій черзі обчислити індекс запису при `head = 2`, `size = 3`, `cap = 4`?
-
-```js
-(2 + 3) % 4
-```
-
-**16.** Що виведе цикл `for...of` по черзі-масиву під час `push` у процесі обходу?
-
-```js
-(() => { const q = [1]; const seen = []; for (const x of q) { seen.push(x); if (x < 3) q.push(x + 1); } return seen; })()
-```
-
-**17.** Що поверне `Array.from({ length: 3 }, (_, i) => i).shift()`?
-
-```js
-Array.from({ length: 3 }, (_, i) => i).shift()
-```
-
-**18.** Чому BFS на черзі знаходить найкоротший шлях за кількістю ребер? Скільки рівнів у шляху `a→b→d→e`?
-
-```js
-['a', 'b', 'd', 'e'].length - 1
-```
-
-**19.** Що буде, якщо в BFS не позначати вузли як відвідані, а граф має цикл? Які перші елементи черги для `a↔b`?
-
-```js
-(() => { const g = { a: ['b'], b: ['a'] }; const q = ['a'], out = []; for (let i = 0; i < 6; i++) { const v = q[i]; out.push(v); q.push(...g[v]); } return out; })()
-```
-
-**20.** Реалізуйте `Queue` на масиві з індексом голови (`enqueue`, `dequeue`, `peek`, `size`). Що дасть послідовність?
-
-```js
-class Queue {
-  #head = 0
-  #items = []
-  enqueue(x) { this.#items.push(x); return this }
-  dequeue() {
-    if (this.#head >= this.#items.length) return undefined
-    const x = this.#items[this.#head]
-    this.#items[this.#head++] = undefined
-    if (this.#head > 16 && this.#head * 2 >= this.#items.length) { this.#items = this.#items.slice(this.#head); this.#head = 0 }
-    return x
-  }
-  peek() { return this.#items[this.#head] }
-  get size() { return this.#items.length - this.#head }
-}
-```
-
-### Рівень 3. Нюанси та пастки
-
-**21.** Реалізуйте чергу на зв'язному списку з вказівниками `head` і `tail`. Що дасть послідовність?
-
-```js
-class LQueue {
-  head = null
-  tail = null
-  size = 0
-  enqueue(v) {
-    const n = { v, next: null }
-    this.tail ? (this.tail.next = n) : (this.head = n)
-    this.tail = n
-    this.size++
-  }
-  dequeue() {
-    if (!this.head) return undefined
-    const v = this.head.v
-    this.head = this.head.next
-    if (!this.head) this.tail = null
-    this.size--
-    return v
-  }
-}
-```
-
-**22.** Реалізуйте кільцеву чергу фіксованої ємності. Що дасть послідовність із переповненням?
-
-```js
-class RingQueue {
-  #buf
-  #head = 0
-  #size = 0
-  constructor(cap) { this.#buf = new Array(cap) }
   enqueue(x) {
-    if (this.#size === this.#buf.length) return false
-    this.#buf[(this.#head + this.#size++) % this.#buf.length] = x
-    return true
+    this.#items.push(x);
   }
+
   dequeue() {
-    if (!this.#size) return undefined
-    const x = this.#buf[this.#head]
-    this.#head = (this.#head + 1) % this.#buf.length
-    this.#size--
-    return x
+    if (this.#head === this.#items.length) return undefined;
+    const value = this.#items[this.#head];
+    this.#items[this.#head++] = undefined;
+    if (this.#head > 1024 && this.#head * 2 > this.#items.length) {
+      this.#items = this.#items.slice(this.#head);
+      this.#head = 0;
+    }
+    return value;
+  }
+
+  peek() {
+    return this.#items[this.#head];
+  }
+
+  get size() {
+    return this.#items.length - this.#head;
   }
 }
+const aq = new ArrayQueue();
+for (let i = 0; i < 5000; i++) aq.enqueue(i);
+let last;
+for (let i = 0; i < 4000; i++) last = aq.dequeue();
+console.log(last, aq.peek(), aq.size);
 ```
 
-**23.** Реалізуйте чергу з двох стеків. Що дасть послідовність?
+```text
+▶ 3999 4000 1000
+```
+
+Запис `undefined` на місце забраного елемента звільняє посилання для збирача сміття ще до ущільнення.
+
+### Зв'язний список
+
+Тримаємо посилання на голову й хвіст. `enqueue` чіпляє новий вузол до хвоста, `dequeue` переносить голову на наступний вузол. Кожна операція строго O(1), черга не має межі ємності, але кожен елемент — окремий об'єкт.
+
+```js
+class LinkedQueue {
+  #head = null;
+  #tail = null;
+  #size = 0;
+
+  enqueue(value) {
+    const node = { value, next: null };
+    if (this.#tail) this.#tail.next = node;
+    else this.#head = node;
+    this.#tail = node;
+    this.#size++;
+  }
+
+  dequeue() {
+    if (!this.#head) return undefined;
+    const { value } = this.#head;
+    this.#head = this.#head.next;
+    if (!this.#head) this.#tail = null;
+    this.#size--;
+    return value;
+  }
+
+  get size() {
+    return this.#size;
+  }
+
+  *[Symbol.iterator]() {
+    for (let n = this.#head; n; n = n.next) yield n.value;
+  }
+}
+const lq = new LinkedQueue();
+["a", "b", "c"].forEach((x) => lq.enqueue(x));
+console.log(lq.dequeue(), [...lq], lq.size, lq.dequeue(), lq.dequeue(), lq.dequeue(), lq.size);
+```
+
+```text
+▶ a [ 'b', 'c' ] 2 b c undefined 0
+```
+
+Типова помилка — забути обнулити `tail`, коли черга спорожніла: наступний `enqueue` причепить вузол до «мертвого» хвоста, і голова його не побачить.
+
+### Кільцевий буфер
+
+Масив фіксованої ємності, у якому голова й хвіст рухаються по колу: індекс `(head + size) % capacity`. Немає ні зсувів, ні виділення пам'яті під час роботи — ідеально для потокових даних, аудіо, логів «останні N подій», черг у системах реального часу. Коли буфер заповнений, або відмовляють у записі, або **перезаписують найстаріший** елемент.
+
+```js
+class RingBuffer {
+  #data;
+  #head = 0;
+  #size = 0;
+
+  constructor(capacity) {
+    this.#data = new Array(capacity);
+  }
+
+  push(x) {
+    const cap = this.#data.length;
+    this.#data[(this.#head + this.#size) % cap] = x;
+    if (this.#size < cap) this.#size++;
+    else this.#head = (this.#head + 1) % cap;
+  }
+
+  shift() {
+    if (this.#size === 0) return undefined;
+    const x = this.#data[this.#head];
+    this.#head = (this.#head + 1) % this.#data.length;
+    this.#size--;
+    return x;
+  }
+
+  toArray() {
+    return Array.from({ length: this.#size }, (_, i) => this.#data[(this.#head + i) % this.#data.length]);
+  }
+}
+const lastThree = new RingBuffer(3);
+for (const e of ["e1", "e2", "e3", "e4", "e5"]) lastThree.push(e);
+console.log(lastThree.toArray(), lastThree.shift(), lastThree.toArray());
+```
+
+```text
+▶ [ 'e3', 'e4', 'e5' ] e3 [ 'e4', 'e5' ]
+```
+
+Якщо ємність — степінь двійки, `% cap` замінюють на `& (cap - 1)`, а для чисел беруть `Float64Array`/`Int32Array`.
+
+### Черга з двох стеків
+
+Вхідний стек приймає `enqueue`; коли треба `dequeue`, а вихідний стек порожній, усі елементи перекладаються з вхідного у вихідний — порядок перевертається, і найстаріший опиняється на вершині. Кожен елемент перекладається рівно раз, тому амортизовано O(1). Ця конструкція важлива в функціональному програмуванні (черга з двох незмінних списків) і як класична задача на співбесідах.
 
 ```js
 class TwoStackQueue {
-  #in = []
-  #out = []
-  enqueue(x) { this.#in.push(x) }
+  #in = [];
+  #out = [];
+  moves = 0;
+  enqueue(x) {
+    this.#in.push(x);
+  }
   dequeue() {
-    if (!this.#out.length) while (this.#in.length) this.#out.push(this.#in.pop())
-    return this.#out.pop()
+    if (!this.#out.length) {
+      while (this.#in.length) {
+        this.#out.push(this.#in.pop());
+        this.moves++;
+      }
+    }
+    return this.#out.pop();
   }
 }
+const tq = new TwoStackQueue();
+[1, 2, 3].forEach((x) => tq.enqueue(x));
+const got = [tq.dequeue()];
+tq.enqueue(4);
+got.push(tq.dequeue(), tq.dequeue(), tq.dequeue(), tq.dequeue());
+console.log(got, tq.moves);
 ```
 
-**24.** Реалізуйте `Deque` із `pushFront`, `pushBack`, `popFront`, `popBack` (на масиві). Що дасть послідовність?
+```text
+▶ [ 1, 2, 3, 4, undefined ] 4
+```
+
+| Реалізація | enqueue | dequeue | Пам'ять | Коли |
+|---|---|---|---|---|
+| масив + `shift` | O(1) | O(n) | компактно | лише малі черги |
+| масив + індекс голови | O(1) амортизовано | O(1) амортизовано | компактно, з ущільненням | універсально |
+| зв'язний список | O(1) | O(1) | об'єкт на елемент | необмежені черги, строгі гарантії |
+| кільцевий буфер | O(1) | O(1) | фіксована | потоки, «останні N», реальний час |
+| два стеки | O(1) | O(1) амортизовано | два масиви | незмінні структури, співбесіди |
+
+## 4. Дек
+
+Дек дозволяє `push`/`pop` з обох кінців за O(1). Масив з `unshift` для цього не годиться (O(n)), тому дек будують на кільцевому буфері, що росте (подвоюється при заповненні), або на двозв'язному списку.
 
 ```js
 class Deque {
-  #a = []
-  pushFront(x) { this.#a.unshift(x) }
-  pushBack(x) { this.#a.push(x) }
-  popFront() { return this.#a.shift() }
-  popBack() { return this.#a.pop() }
-  toArray() { return [...this.#a] }
-}
-```
+  #data = new Array(4);
+  #head = 0;
+  #size = 0;
 
-**25.** Напишіть `bfs(graph, start)` через чергу.
-
-```js
-function bfs(graph, start) {
-  const seen = new Set([start]), q = [start], out = []
-  for (let i = 0; i < q.length; i++) {
-    const v = q[i]
-    out.push(v)
-    for (const n of graph[v]) if (!seen.has(n)) { seen.add(n); q.push(n) }
+  #grow() {
+    const old = this.#data;
+    this.#data = new Array(old.length * 2);
+    for (let i = 0; i < this.#size; i++) this.#data[i] = old[(this.#head + i) % old.length];
+    this.#head = 0;
   }
-  return out
-}
-```
 
-**26.** Напишіть `shortestPath(graph, from, to)` — найкоротший шлях у неваговому графі (BFS).
-
-```js
-function shortestPath(g, from, to) {
-  const prev = new Map([[from, null]]), q = [from]
-  for (let i = 0; i < q.length; i++) {
-    const v = q[i]
-    if (v === to) break
-    for (const n of g[v]) if (!prev.has(n)) { prev.set(n, v); q.push(n) }
+  pushBack(x) {
+    if (this.#size === this.#data.length) this.#grow();
+    this.#data[(this.#head + this.#size++) % this.#data.length] = x;
   }
-  if (!prev.has(to)) return null
-  const path = []
-  for (let v = to; v !== null; v = prev.get(v)) path.push(v)
-  return path.reverse()
-}
-```
 
-**27.** Напишіть `levelOrder(root)` — обхід дерева по рівнях (BFS) з поділом на рівні.
-
-```js
-function levelOrder(root) {
-  if (!root) return []
-  const out = [], q = [root]
-  while (q.length) {
-    const level = []
-    for (let n = q.length; n > 0; n--) {
-      const node = q.shift()
-      level.push(node.v)
-      if (node.l) q.push(node.l)
-      if (node.r) q.push(node.r)
-    }
-    out.push(level)
+  pushFront(x) {
+    if (this.#size === this.#data.length) this.#grow();
+    this.#head = (this.#head - 1 + this.#data.length) % this.#data.length;
+    this.#data[this.#head] = x;
+    this.#size++;
   }
-  return out
+
+  popFront() {
+    if (!this.#size) return undefined;
+    const x = this.#data[this.#head];
+    this.#data[this.#head] = undefined;
+    this.#head = (this.#head + 1) % this.#data.length;
+    this.#size--;
+    return x;
+  }
+
+  popBack() {
+    if (!this.#size) return undefined;
+    const i = (this.#head + --this.#size) % this.#data.length;
+    const x = this.#data[i];
+    this.#data[i] = undefined;
+    return x;
+  }
+
+  get size() {
+    return this.#size;
+  }
+
+  *[Symbol.iterator]() {
+    for (let i = 0; i < this.#size; i++) yield this.#data[(this.#head + i) % this.#data.length];
+  }
 }
+const d = new Deque();
+for (let i = 1; i <= 5; i++) (i % 2 ? d.pushBack(i) : d.pushFront(i));
+console.log([...d], d.popFront(), d.popBack(), [...d], d.size);
 ```
 
-**28.** Напишіть `slidingWindowMax(nums, k)` — максимум у вікні через дек індексів.
+```text
+▶ [ 4, 2, 1, 3, 5 ] 4 5 [ 2, 1, 3 ] 3
+```
+
+### Монотонний дек і ковзне вікно
+
+Класичне застосування дека — максимум у ковзному вікні за O(n): дек зберігає індекси з **спадними** значеннями; новий елемент виштовхує з хвоста всі менші, а голова, що вийшла за межі вікна, знімається з голови.
 
 ```js
-function slidingWindowMax(nums, k) {
-  const dq = [], out = []
+const slidingMax = (nums, k) => {
+  const dq = [];
+  let head = 0;
+  const out = [];
   nums.forEach((x, i) => {
-    while (dq.length && nums[dq.at(-1)] <= x) dq.pop()
-    dq.push(i)
-    if (dq[0] <= i - k) dq.shift()
-    if (i >= k - 1) out.push(nums[dq[0]])
-  })
-  return out
-}
+    while (dq.length > head && nums[dq.at(-1)] <= x) dq.pop();
+    dq.push(i);
+    if (dq[head] <= i - k) head++;
+    if (i >= k - 1) out.push(nums[dq[head]]);
+  });
+  return out;
+};
+console.log(slidingMax([1, 3, -1, -3, 5, 3, 6, 7], 3));
 ```
 
-**29.** Напишіть `RecentCounter` — скільки запитів за останні 3000 мс (черга).
-
-```js
-class RecentCounter {
-  q = []
-  ping(t) {
-    this.q.push(t)
-    while (this.q[0] < t - 3000) this.q.shift()
-    return this.q.length
-  }
-}
+```text
+▶ [ 3, 3, 5, 5, 6, 7 ]
 ```
 
-**30.** Напишіть `josephus(n, k)` — хто лишиться, якщо кожного `k`-го викреслювати з кола (черга).
+## 5. Черги в JavaScript-рушії
+
+Event loop — це кілька черг:
+
+- **черга макрозадач** (task queue): колбеки `setTimeout`, `setInterval`, I/O, події DOM;
+- **черга мікрозадач**: `.then`/`await`, `queueMicrotask`, `MutationObserver`; вона спорожнюється повністю після кожної макрозадачі;
+- у Node.js ще `process.nextTick` і фази libuv (таймери, poll, check для `setImmediate`).
+
+Порядок усередині кожної черги — FIFO. Черга `nextTick` обробляється перед мікрозадачами, коли завершується синхронний код у CommonJS-модулі. Але тіло ES-модуля (`.mjs`, `"type": "module"`) саме виконується як частина асинхронного обчислення модуля, тому мікрозадачі, поставлені в ньому, встигають виконатися до `nextTick`; у прикладі нижче (ES-модуль) `tick` стоїть після мікрозадач, а в CommonJS був би одразу після `sync`.
 
 ```js
-function josephus(n, k) {
-  const q = Array.from({ length: n }, (_, i) => i + 1)
-  while (q.length > 1) {
-    for (let i = 1; i < k; i++) q.push(q.shift())
-    q.shift()
-  }
-  return q[0]
-}
+const order = [];
+setTimeout(() => order.push("timeout 1"));
+setTimeout(() => order.push("timeout 2"));
+queueMicrotask(() => order.push("micro 1"));
+Promise.resolve().then(() => order.push("micro 2"));
+process.nextTick(() => order.push("tick"));
+order.push("sync");
+setTimeout(() => console.log(order), 5);
 ```
 
-### Рівень 4. Практика й реалізація
-
-**31.** Напишіть `hotPotato(names, k)` — хто вибув останнім після `k` передач за раз.
-
-```js
-function hotPotato(names, k) {
-  const q = [...names], out = []
-  while (q.length) {
-    for (let i = 1; i < k; i++) q.push(q.shift())
-    out.push(q.shift())
-  }
-  return out
-}
+```text
+▶ [ 'sync', 'micro 1', 'micro 2', 'tick', 'timeout 1', 'timeout 2' ]
 ```
 
-**32.** Напишіть `taskScheduler` — виконує завдання з пріоритетами `high` перед `low`, зберігаючи FIFO всередині пріоритету (дві черги).
+## 6. Застосування
+
+### Обхід у ширину
+
+BFS обробляє вершини в порядку віддалення від старту, тому дає найкоротші шляхи в незваженому графі. Детально — у [bfs.md](../../../../computer-science/algorithms/graphs/bfs.md).
 
 ```js
-class Scheduler {
-  high = []
-  low = []
-  add(t, p) { (p === 'high' ? this.high : this.low).push(t) }
-  next() { return this.high.length ? this.high.shift() : this.low.shift() }
-}
-```
-
-**33.** Напишіть `binaryNumbers(n)` — перші `n` двійкових чисел через чергу (`1`, `10`, `11`, …).
-
-```js
-function binaryNumbers(n) {
-  const q = ['1'], out = []
-  while (out.length < n) {
-    const s = q.shift()
-    out.push(s)
-    q.push(s + '0', s + '1')
-  }
-  return out
-}
-```
-
-**34.** Напишіть `rottingOranges(grid)` — хвилин, поки всі апельсини зігнилі (BFS по сітці; 0 порожньо, 1 свіжий, 2 гнилий). `-1`, якщо неможливо.
-
-```js
-function rottingOranges(g) {
-  const q = [], rows = g.length, cols = g[0].length
-  let fresh = 0
-  g = g.map(r => [...r])
-  g.forEach((r, i) => r.forEach((v, j) => { if (v === 2) q.push([i, j, 0]); if (v === 1) fresh++ }))
-  let t = 0
-  for (let h = 0; h < q.length; h++) {
-    const [i, j, d] = q[h]
-    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const a = i + di, b = j + dj
-      if (a >= 0 && b >= 0 && a < rows && b < cols && g[a][b] === 1) { g[a][b] = 2; fresh--; q.push([a, b, d + 1]); t = d + 1 }
-    }
-  }
-  return fresh ? -1 : t
-}
-```
-
-**35.** Напишіть `numIslands(grid)` — кількість островів `'1'` (BFS).
-
-```js
-function numIslands(grid) {
-  const g = grid.map(r => [...r]); let n = 0
-  for (let i = 0; i < g.length; i++) for (let j = 0; j < g[0].length; j++) {
-    if (g[i][j] !== '1') continue
-    n++; g[i][j] = '0'
-    const q = [[i, j]]
-    for (let h = 0; h < q.length; h++) {
-      const [x, y] = q[h]
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const a = x + dx, b = y + dy
-        if (g[a]?.[b] === '1') { g[a][b] = '0'; q.push([a, b]) }
+const grid = ["S..#", ".#..", "...E"];
+const bfs = () => {
+  const queue = [[0, 0, 0]];
+  const seen = new Set(["0,0"]);
+  for (let head = 0; head < queue.length; head++) {
+    const [r, c, dist] = queue[head];
+    if (grid[r][c] === "E") return dist;
+    for (const [dr, dc] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+      const nr = r + dr;
+      const nc = c + dc;
+      if (grid[nr]?.[nc] && grid[nr][nc] !== "#" && !seen.has(`${nr},${nc}`)) {
+        seen.add(`${nr},${nc}`);
+        queue.push([nr, nc, dist + 1]);
       }
     }
   }
-  return n
-}
+  return -1;
+};
+console.log(bfs());
 ```
 
-**36.** Напишіть `wordLadder(begin, end, words)` — найкоротша довжина перетворення слова зі зміною однієї літери (BFS).
+```text
+▶ 5
+```
+
+Прийом `for (let head = 0; head < queue.length; head++)` — черга на масиві з індексом голови без окремого класу: найпростіший і найшвидший спосіб написати BFS у JavaScript.
+
+### Обмеження паралельності
+
+Черга задач з пулом виконавців: одночасно працює не більше `limit` задач, решта чекає в черзі. Так обмежують кількість одночасних HTTP-запитів чи з'єднань з базою.
 
 ```js
-function wordLadder(begin, end, words) {
-  const dict = new Set(words)
-  if (!dict.has(end)) return 0
-  const q = [[begin, 1]]
-  for (let h = 0; h < q.length; h++) {
-    const [w, d] = q[h]
-    if (w === end) return d
-    for (let i = 0; i < w.length; i++) for (let c = 97; c < 123; c++) {
-      const n = w.slice(0, i) + String.fromCharCode(c) + w.slice(i + 1)
-      if (dict.has(n)) { dict.delete(n); q.push([n, d + 1]) }
+const createLimiter = (limit) => {
+  const waiting = [];
+  let active = 0;
+  const next = () => {
+    if (active >= limit || !waiting.length) return;
+    active++;
+    const { task, resolve, reject } = waiting.shift();
+    task()
+      .then(resolve, reject)
+      .finally(() => {
+        active--;
+        next();
+      });
+  };
+  return (task) =>
+    new Promise((resolve, reject) => {
+      waiting.push({ task, resolve, reject });
+      next();
+    });
+};
+const limit = createLimiter(2);
+const log = [];
+let running = 0;
+const job = (name, ms) => async () => {
+  running++;
+  log.push(`${name} start (${running})`);
+  await new Promise((r) => setTimeout(r, ms));
+  running--;
+  return name;
+};
+const results = await Promise.all([limit(job("a", 30)), limit(job("b", 10)), limit(job("c", 10)), limit(job("d", 10))]);
+console.log(results, log);
+```
+
+```text
+▶ [ 'a', 'b', 'c', 'd' ] [ 'a start (1)', 'b start (2)', 'c start (2)', 'd start (2)' ]
+```
+
+### Інші застосування
+
+- **Буферизація**: потоки Node.js (`Readable` має внутрішню чергу чанків і `highWaterMark`), черги повідомлень між сервісами.
+- **Планувальники**: черги задач з повторними спробами (BullMQ на Redis), round-robin у планувальниках ОС.
+- **Обмеження швидкості**: ковзне вікно часових міток запитів.
+- **Черга з пріоритетом** — не FIFO, а «найважливіший першим»; реалізується купою ([Heap.md](../Heap/Heap.md)).
+
+## Кілька способів зрозуміти
+
+**1. Як черга в магазині.** Нові стають у хвіст, обслуговують з голови; ніхто не проходить без черги. Тому порядок виходу збігається з порядком входу — це і є «справедливість» черги.
+
+**2. Як буфер між виробником і споживачем.** Одна сторона кладе дані швидше чи повільніше, ніж інша забирає; черга згладжує різницю темпів і зберігає порядок. Так працюють потоки, мережеві буфери, черги повідомлень і event loop.
+
+**3. Як «хвиля» в обході.** BFS — це хвиля, що розходиться від старту: у черзі завжди лежать вершини поточної відстані, а за ними — наступної. Черга гарантує, що ближчі вершини обробляються раніше дальших.
+
+**4. Як дві вказівки на масив.** Будь-яку чергу можна уявити як масив з двома індексами — голова і хвіст, що рухаються вперед. Різні реалізації відрізняються лише тим, що роблять з пам'яттю позаду голови: зсувають (`shift`), ущільнюють, перевикористовують по колу (кільцевий буфер) або взагалі не мають масиву (зв'язний список).
+
+## Типові помилки
+
+| Помилка | Що відбувається | Як правильно |
+|---|---|---|
+| велика черга на `shift` | O(n²) на обробку всієї черги | індекс голови, кільцевий буфер, список |
+| дек на `unshift` | O(n) на кожне додавання спереду | кільцевий буфер або двозв'язний список |
+| не обнулити `tail` у списку, коли черга спорожніла | нові елементи «губляться» | `if (!head) tail = null` |
+| індекс голови без ущільнення | пам'ять росте без меж | періодичний `slice(head)` або кільцевий буфер |
+| забраний елемент лишається в масиві | витік пам'яті | записати `undefined` на його місце |
+| `(head - 1) % cap` для від'ємного індексу | у JS `%` повертає від'ємне число | `(head - 1 + cap) % cap` |
+| позначати вершину відвіданою при вийманні з черги в BFS | одна вершина потрапляє в чергу багато разів | позначати при додаванні |
+| плутати чергу з пріоритетною чергою | порядок FIFO замість «найменший першим» | купа |
+| `Promise.all` без обмеження для тисяч запитів | вичерпання з'єднань і лімітів API | черга з пулом виконавців |
+
+## Шпаргалка
+
+```js
+масив + індекс: for (let head = 0; head < q.length; head++) { const x = q[head]; ...; q.push(next) }
+список: enqueue → tail.next = node; tail = node   dequeue → head = head.next; if (!head) tail = null
+кільцевий буфер: write (head + size) % cap; read head; head = (head + 1) % cap
+дек: pushFront → head = (head - 1 + cap) % cap; ріст подвоєнням
+два стеки: in.push; out порожній → перекласти все з in; out.pop
+ковзний максимум: монотонний дек індексів зі спадними значеннями
+event loop: sync → nextTick (CommonJS) → мікрозадачі → макрозадачі, кожна черга FIFO; у тілі ESM мікрозадачі раніше за nextTick
+```
+
+## Задачі для закріплення
+
+### Рівень 1. Основи
+
+**1.** Що виведе код?
+
+```js
+const q = [];
+q.push(1);
+q.push(2);
+q.shift();
+q.push(3);
+q.push(4);
+console.log(q.shift(), q.shift(), q.shift(), q.shift(), q.length);
+```
+
+**2.** Що виведе код?
+
+```js
+const q = ["a", "b", "c"];
+const s = ["a", "b", "c"];
+console.log(q.shift(), s.pop(), q, s);
+```
+
+**3.** Що виведе код?
+
+```js
+const q = [];
+const out = [];
+for (const x of [1, 2, 3, 4, 5, 6]) {
+  q.push(x);
+  if (x % 3 === 0) out.push(q.shift());
+}
+console.log(out, q);
+```
+
+**4.** Що виведе код?
+
+```js
+const q = [1, 2, 3, 4, 5];
+for (let i = 0; i < 2; i++) q.push(q.shift());
+console.log(q);
+```
+
+**5.** Що виведе код?
+
+```js
+const queue = [10, 20, 30];
+let head = 0;
+const a = queue[head++];
+queue.push(40);
+const b = queue[head++];
+console.log(a, b, queue.length - head, queue.slice(head), queue);
+```
+
+**6.** Що виведе код?
+
+```js
+const people = ["Ann", "Bob", "Cid", "Dan", "Eve"];
+const q = [...people];
+const out = [];
+while (q.length > 1) {
+  q.push(q.shift());
+  out.push(q.shift());
+}
+console.log(out, q[0]);
+```
+
+**7.** Що виведе код?
+
+```js
+const q = [];
+q.unshift(1);
+q.unshift(2);
+q.push(3);
+console.log(q, q.pop(), q.shift(), q);
+```
+
+**8.** Що виведе код?
+
+```js
+const make = () => {
+  const items = [];
+  return {
+    enqueue: (x) => items.push(x),
+    dequeue: () => items.shift(),
+    get size() {
+      return items.length;
+    },
+  };
+};
+const q = make();
+console.log(q.enqueue("x"), q.enqueue("y"), q.size, q.dequeue(), q.size);
+```
+
+**9.** Що виведе код?
+
+```js
+const ring = new Array(3);
+let head = 0;
+let size = 0;
+const push = (x) => {
+  ring[(head + size) % 3] = x;
+  if (size < 3) size++;
+  else head = (head + 1) % 3;
+};
+[1, 2, 3, 4].forEach(push);
+console.log(ring, head, size, Array.from({ length: size }, (_, i) => ring[(head + i) % 3]));
+```
+
+**10.** Що виведе код?
+
+```js
+console.log(-1 % 4, (0 - 1) % 4, (0 - 1 + 4) % 4, 5 % 4, 5 & 3);
+```
+
+### Рівень 2. Реалізації
+
+**11.** Що виведе код?
+
+```js
+let head = null;
+let tail = null;
+const enqueue = (value) => {
+  const node = { value, next: null };
+  if (tail) tail.next = node;
+  else head = node;
+  tail = node;
+};
+const dequeue = () => {
+  const v = head.value;
+  head = head.next;
+  return v;
+};
+enqueue(1);
+console.log(dequeue());
+enqueue(2);
+console.log(head, tail.value);
+```
+
+**12.** Що виведе код?
+
+```js
+const inbox = [];
+const outbox = [];
+const enqueue = (x) => inbox.push(x);
+const dequeue = () => {
+  if (!outbox.length) while (inbox.length) outbox.push(inbox.pop());
+  return outbox.pop();
+};
+enqueue(1);
+enqueue(2);
+console.log(dequeue(), inbox, outbox);
+enqueue(3);
+console.log(dequeue(), dequeue(), inbox, outbox);
+```
+
+**13.** Що виведе код?
+
+```js
+const cap = 4;
+const data = new Array(cap);
+let head = 0;
+let size = 0;
+const pushFront = (x) => {
+  head = (head - 1 + cap) % cap;
+  data[head] = x;
+  size++;
+};
+const pushBack = (x) => {
+  data[(head + size) % cap] = x;
+  size++;
+};
+pushBack("b");
+pushFront("a");
+pushBack("c");
+pushFront("z");
+console.log(data, head, Array.from({ length: size }, (_, i) => data[(head + i) % cap]));
+```
+
+**14.** Що виведе код?
+
+```js
+const q = Array.from({ length: 6 }, (_, i) => i);
+let head = 0;
+while (head < 4) {
+  q[head] = undefined;
+  head++;
+}
+const compacted = q.slice(head);
+console.log(q, compacted, compacted.length);
+```
+
+**15.** Що виведе код?
+
+```js
+const buf = new Int16Array(4);
+let w = 0;
+for (const x of [1, 2, 3, 4, 5, 6]) buf[w++ & 3] = x;
+console.log([...buf], w, w & 3);
+```
+
+**16.** Що виведе код?
+
+```js
+class Queue {
+  #items = [];
+  enqueue(...xs) {
+    this.#items.push(...xs);
+    return this;
+  }
+  *[Symbol.iterator]() {
+    while (this.#items.length) yield this.#items.shift();
+  }
+}
+const q = new Queue().enqueue(1, 2, 3);
+const first = [...q];
+const second = [...q];
+console.log(first, second);
+```
+
+**17.** Що виведе код?
+
+```js
+const N = 60_000;
+const time = (fn) => {
+  const t = performance.now();
+  fn();
+  return performance.now() - t;
+};
+const viaShift = time(() => {
+  const q = [];
+  for (let i = 0; i < N; i++) q.push(i);
+  let s = 0;
+  while (q.length) s += q.shift();
+});
+const viaUnshift = time(() => {
+  const q = [];
+  for (let i = 0; i < N; i++) q.unshift(i);
+});
+const viaHead = time(() => {
+  const q = [];
+  for (let i = 0; i < N; i++) q.push(i);
+  let s = 0;
+  for (let h = 0; h < q.length; h++) s += q[h];
+});
+console.log(viaUnshift > viaHead, viaShift >= 0);
+```
+
+### Рівень 3. Event loop
+
+**18.** Що виведе код?
+
+```js
+const order = [];
+setTimeout(() => order.push("T1"));
+Promise.resolve().then(() => order.push("P1"));
+queueMicrotask(() => order.push("M1"));
+setTimeout(() => order.push("T2"));
+Promise.resolve().then(() => order.push("P2"));
+order.push("S");
+setTimeout(() => console.log(order.join(" ")), 5);
+```
+
+**19.** Що виведе код?
+
+```js
+const order = [];
+setTimeout(() => {
+  order.push("T1");
+  Promise.resolve().then(() => order.push("T1-micro"));
+});
+setTimeout(() => order.push("T2"));
+Promise.resolve().then(() => {
+  order.push("P1");
+  setTimeout(() => order.push("P1-timeout"));
+  queueMicrotask(() => order.push("P1-micro"));
+});
+setTimeout(() => console.log(order.join(" ")), 10);
+```
+
+**20.** Що виведе код?
+
+```js
+const order = [];
+Promise.resolve().then(() => order.push("promise"));
+process.nextTick(() => order.push("tick 1"));
+setImmediate(() => order.push("immediate"));
+process.nextTick(() => order.push("tick 2"));
+setTimeout(() => console.log(order.join(" ")), 10);
+```
+
+**21.** Що виведе код?
+
+```js
+const order = [];
+const a = async () => {
+  order.push("a1");
+  await null;
+  order.push("a2");
+  await null;
+  order.push("a3");
+};
+const b = async () => {
+  order.push("b1");
+  await null;
+  order.push("b2");
+};
+a();
+b();
+order.push("sync");
+setTimeout(() => console.log(order.join(" ")), 5);
+```
+
+### Рівень 4. Застосування
+
+**22.** Що виведе код?
+
+```js
+const graph = { A: ["B", "C"], B: ["D"], C: ["D", "E"], D: ["F"], E: ["F"], F: [] };
+const bfs = (start) => {
+  const dist = { [start]: 0 };
+  const queue = [start];
+  for (let h = 0; h < queue.length; h++) {
+    const node = queue[h];
+    for (const next of graph[node]) {
+      if (!(next in dist)) {
+        dist[next] = dist[node] + 1;
+        queue.push(next);
+      }
     }
   }
-  return 0
-}
+  return [queue, dist];
+};
+console.log(bfs("A"));
 ```
 
-**37.** Напишіть `MovingAverage(size)` — ковзне середнє останніх `size` значень (черга).
+**23.** Що виведе код?
 
 ```js
-class MovingAverage {
-  q = []
-  sum = 0
-  constructor(size) { this.size = size }
-  next(v) {
-    this.q.push(v); this.sum += v
-    if (this.q.length > this.size) this.sum -= this.q.shift()
-    return this.sum / this.q.length
+const tree = { v: 1, kids: [{ v: 2, kids: [{ v: 4, kids: [] }] }, { v: 3, kids: [{ v: 5, kids: [] }, { v: 6, kids: [] }] }] };
+const levels = [];
+let level = [tree];
+while (level.length) {
+  levels.push(level.map((n) => n.v));
+  level = level.flatMap((n) => n.kids);
+}
+console.log(levels);
+```
+
+**24.** Що виведе код?
+
+```js
+const hits = [];
+const allow = (t, limit = 3, windowMs = 1000) => {
+  while (hits.length && hits[0] <= t - windowMs) hits.shift();
+  if (hits.length >= limit) return false;
+  hits.push(t);
+  return true;
+};
+console.log([0, 100, 200, 300, 1000, 1050, 1150, 1200, 2300].map((t) => allow(t)));
+```
+
+**25.** Що виведе код?
+
+```js
+const tasks = [
+  ["A", 3],
+  ["B", 1],
+  ["C", 2],
+];
+const quantum = 1;
+const queue = tasks.map(([name, left]) => ({ name, left }));
+const timeline = [];
+while (queue.length) {
+  const t = queue.shift();
+  timeline.push(t.name);
+  t.left -= quantum;
+  if (t.left > 0) queue.push(t);
+}
+console.log(timeline.join(""));
+```
+
+**26.** Що виведе код?
+
+```js
+const movingAverage = (size) => {
+  const win = [];
+  let sum = 0;
+  return (x) => {
+    win.push(x);
+    sum += x;
+    if (win.length > size) sum -= win.shift();
+    return sum / win.length;
+  };
+};
+const avg = movingAverage(3);
+console.log([1, 10, 3, 5, 8].map(avg));
+```
+
+**27.** Що виведе код?
+
+```js
+const grid = ["2110", "1100", "0011"];
+const rotten = [];
+const fresh = new Set();
+grid.forEach((row, r) => [...row].forEach((ch, c) => (ch === "2" ? rotten.push([r, c, 0]) : ch === "1" && fresh.add(`${r},${c}`))));
+let minutes = 0;
+for (let h = 0; h < rotten.length; h++) {
+  const [r, c, t] = rotten[h];
+  minutes = Math.max(minutes, t);
+  for (const [dr, dc] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+    const key = `${r + dr},${c + dc}`;
+    if (fresh.delete(key)) rotten.push([r + dr, c + dc, t + 1]);
   }
 }
+console.log(fresh.size ? -1 : minutes, [...fresh]);
 ```
 
-**38.** Напишіть `firstNonRepeating(stream)` — перший неповторюваний символ після кожного символу потоку (черга).
+**28.** Що виведе код?
 
 ```js
-function firstNonRepeating(s) {
-  const cnt = {}, q = [], out = []
-  for (const ch of s) {
-    cnt[ch] = (cnt[ch] ?? 0) + 1
-    q.push(ch)
-    while (q.length && cnt[q[0]] > 1) q.shift()
-    out.push(q[0] ?? '#')
+const dq = [];
+const nums = [4, 2, 12, 3, 8, 1];
+const k = 2;
+const mins = [];
+nums.forEach((x, i) => {
+  while (dq.length && nums[dq.at(-1)] >= x) dq.pop();
+  dq.push(i);
+  if (dq[0] <= i - k) dq.shift();
+  if (i >= k - 1) mins.push(nums[dq[0]]);
+});
+console.log(mins);
+```
+
+**29.** Що виведе код?
+
+```js
+const isPal = (s) => {
+  const d = [...s.toLowerCase()].filter((c) => /[a-z0-9]/.test(c));
+  while (d.length > 1) if (d.shift() !== d.pop()) return false;
+  return true;
+};
+console.log(isPal("Never odd or even"), isPal("Queue"), isPal("a"));
+```
+
+**30.** Що виведе код?
+
+```js
+const reverseFirstK = (q, k) => {
+  const st = q.slice(0, k);
+  const rest = q.slice(k);
+  const out = [];
+  while (st.length) out.push(st.pop());
+  return [...out, ...rest];
+};
+console.log(reverseFirstK([1, 2, 3, 4, 5], 3), reverseFirstK([1, 2], 2));
+```
+
+**31.** Що виведе код?
+
+```js
+const firstUnique = (stream) => {
+  const counts = new Map();
+  const queue = [];
+  let head = 0;
+  const out = [];
+  for (const ch of stream) {
+    counts.set(ch, (counts.get(ch) ?? 0) + 1);
+    queue.push(ch);
+    while (head < queue.length && counts.get(queue[head]) > 1) head++;
+    out.push(head < queue.length ? queue[head] : "#");
   }
-  return out.join('')
-}
+  return out.join("");
+};
+console.log(firstUnique("aabcbcd"), firstUnique("abba"));
 ```
 
-**39.** Напишіть `topologicalSort(n, edges)` (алгоритм Кана через чергу). Для циклу поверніть `null`.
+**32.** Що виведе код?
 
 ```js
-function topologicalSort(n, edges) {
-  const indeg = Array(n).fill(0), adj = Array.from({ length: n }, () => [])
-  for (const [a, b] of edges) { adj[a].push(b); indeg[b]++ }
-  const q = indeg.flatMap((d, i) => (d === 0 ? [i] : [])), out = []
-  for (let h = 0; h < q.length; h++) {
-    out.push(q[h])
-    for (const m of adj[q[h]]) if (--indeg[m] === 0) q.push(m)
+const binaries = (n) => {
+  const q = ["1"];
+  const out = [];
+  while (out.length < n) {
+    const x = q.shift();
+    out.push(x);
+    q.push(x + "0", x + "1");
   }
-  return out.length === n ? out : null
-}
+  return out;
+};
+console.log(binaries(7));
 ```
 
-**40.** Напишіть `shortestBridge`-спрощення: `minMoves(grid)` — найкоротший шлях з `(0,0)` до нижнього правого кута по `0` (проходи), `1` — стіна. `-1` якщо немає.
+**33.** Що виведе код?
 
 ```js
-function minMoves(g) {
-  const R = g.length, C = g[0].length
-  if (g[0][0] || g[R - 1][C - 1]) return -1
-  const q = [[0, 0, 0]], seen = new Set(['0,0'])
-  for (let h = 0; h < q.length; h++) {
-    const [x, y, d] = q[h]
-    if (x === R - 1 && y === C - 1) return d
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const a = x + dx, b = y + dy, k = a + ',' + b
-      if (g[a]?.[b] === 0 && !seen.has(k)) { seen.add(k); q.push([a, b, d + 1]) }
+const order = [];
+const producer = [];
+const consume = () => order.push(`consume ${producer.shift() ?? "none"}`);
+const produce = (x) => {
+  producer.push(x);
+  order.push(`produce ${x}`);
+};
+produce(1);
+produce(2);
+consume();
+produce(3);
+consume();
+consume();
+consume();
+console.log(order);
+```
+
+**34.** Що виведе код?
+
+```js
+const minStepsToOne = (n) => {
+  const queue = [[n, 0]];
+  const seen = new Set([n]);
+  for (let h = 0; h < queue.length; h++) {
+    const [x, steps] = queue[h];
+    if (x === 1) return steps;
+    for (const next of [x - 1, x % 2 ? null : x / 2, x % 3 ? null : x / 3]) {
+      if (next && !seen.has(next)) {
+        seen.add(next);
+        queue.push([next, steps + 1]);
+      }
     }
   }
-  return -1
-}
+};
+console.log(minStepsToOne(10), minStepsToOne(1), minStepsToOne(27));
 ```
+
+### Рівень 5. Питання
+
+**35.** Чому черга на `Array.prototype.shift` погана для великих обсягів і які є альтернативи?
+
+**36.** Як працює кільцевий буфер і де він застосовується?
+
+**37.** Чому черга з двох стеків працює за амортизовану O(1)?
+
+**38.** Що таке дек і як за його допомогою знайти максимум у ковзному вікні за O(n)?
+
+**39.** Які черги існують в event loop JavaScript і в якому порядку вони обробляються?
+
+**40.** Чим черга відрізняється від черги з пріоритетом і коли потрібна кожна?
+
+### Рівень 6. Практика
+
+**41.** Реалізуйте клас `Queue` на зв'язному списку з методами `enqueue`, `dequeue`, `peek`, `size`, `isEmpty`, `clear`, ітератором, що не змінює чергу, і статичним методом `from(iterable)`. Перевірте граничні випадки (спорожнення й повторне заповнення).
+
+**42.** Реалізуйте `CircularQueue(capacity)` з методами `enqueue` (повертає `false`, якщо повна), `dequeue`, `front`, `rear`, `isFull`, `isEmpty` на `Int32Array`.
+
+**43.** Реалізуйте `Deque` на двозв'язному списку з методами `pushFront`, `pushBack`, `popFront`, `popBack`, `peekFront`, `peekBack`, `size` і ітератором. Перевірте, що його можна використовувати і як стек, і як чергу.
+
+**44.** Напишіть `shortestPath(grid)` — найкоротший шлях з `S` в `E` у сітці (`#` — стіна) через BFS із відновленням маршруту. Поверніть довжину й список клітинок шляху або `null`.
+
+**45.** Напишіть `createTaskQueue({ concurrency, retries })` — асинхронну чергу задач, що виконує не більше `concurrency` задач одночасно, повторює невдалі задачі до `retries` разів (ставлячи їх у кінець черги) і має метод `onIdle()`, що повертає проміс, який виконується, коли черга порожня і нічого не виконується.
+
+**46.** Напишіть `slidingWindowMax(nums, k)` на власному деку з індексом голови (без `shift`) і перевірте його на випадковому масиві з 2 000 елементів проти наївного розв'язку O(n·k).
+
+**47.** Напишіть `createRateLimiter(limit, windowMs)`, що використовує кільцевий буфер з `limit` часових міток (`Float64Array`): запит дозволено, якщо в буфері ще є місце або найстаріша мітка старша за вікно. Час передається явно.
+
+**48.** Напишіть асинхронну чергу `AsyncQueue` з методами `push(value)`, `close()` і асинхронним ітератором: споживач `for await` чекає нових елементів, поки черга не закрита. Продемонструйте виробника, що пише з затримкою, і споживача.
+
+**49.** Напишіть `wallsAndGates(grid)` — мультиджерельний BFS: для кожної порожньої клітинки (`Infinity`) запишіть відстань до найближчих «воріт» (`0`); `-1` — стіна. Усі ворота кладуться в чергу одночасно.
+
+**50.** Порівняйте швидкість обробки 200 000 елементів чотирма реалізаціями черги: масив з `shift`, масив з індексом голови, зв'язний список, черга з двох стеків. Виведіть, чи всі суми однакові, саму суму і чи `shift` повільніший за індекс голови.
 
 ### Відповіді
 
-1. FIFO — «першим прийшов, першим пішов»; першим вилучається `1`.
-2. Усі `O(1)` (на масиві з індексом голови — амортизовано).
-3. `shift` зсуває всі елементи, складність `O(n)`; рушії частково оптимізують, але на великих масивах це все одно дорого.
-4. У деку додавати й вилучати можна з обох кінців: `pushFront`, `pushBack`, `popFront`, `popBack`.
-5. `[1, 2, 3]`
-6. `undefined`
-7. `[1, 2, [3]]`
-8. `[1, [2]]`
-9. `[1, 2, 3, 4]`
-10. `5`
-11. `1`
-12. `undefined`
-13. `['a', 3, 1, 2]`
-14. `0`
-15. `1`
-16. `[1, 2, 3]`
-17. `0`
-18. `3`
-19. `['a', 'b', 'a', 'b', 'a', 'b']`
-20. Виклик `(() => { const q = new Queue(); q.enqueue(1).enqueue(2).enqueue(3); return [q.dequeue(), q.peek(), q.size, q.dequeue(), q.dequeue(), q.dequeue()]; })()` → `[1, 2, 2, 2, 3, undefined]`
-21. Виклик `(() => { const q = new LQueue(); q.enqueue('a'); q.enqueue('b'); return [q.dequeue(), q.dequeue(), q.dequeue(), q.size, q.tail]; })()` → `['a', 'b', undefined, 0, null]`
-22. Виклик `(() => { const q = new RingQueue(2); const r = [q.enqueue(1), q.enqueue(2), q.enqueue(3)]; r.push(q.dequeue(), q.enqueue(4), q.dequeue(), q.dequeue(), q.dequeue()); return r; })()` → `[true, true, false, 1, true, 2, 4, undefined]`
-23. Виклик `(() => { const q = new TwoStackQueue(); q.enqueue(1); q.enqueue(2); return [q.dequeue(), (q.enqueue(3), q.dequeue()), q.dequeue(), q.dequeue()]; })()` → `[1, 2, 3, undefined]`
-24. Виклик `(() => { const d = new Deque(); d.pushBack(1); d.pushBack(2); d.pushFront(0); const r = [d.toArray(), d.popFront(), d.popBack(), d.toArray()]; return r; })()` → `[[0, 1, 2], 0, 2, [1]]`
-25. Виклик `bfs({ a: ['b', 'c'], b: ['d'], c: ['d'], d: [] }, 'a')` → `['a', 'b', 'c', 'd']`
-26. Виклик `[shortestPath({ a: ['b', 'c'], b: ['d'], c: ['d'], d: ['e'], e: [] }, 'a', 'e'), shortestPath({ a: [], b: [] }, 'a', 'b')]` → `[['a', 'b', 'd', 'e'], null]`
-27. Виклик `levelOrder({ v: 1, l: { v: 2, l: { v: 4 }, r: null }, r: { v: 3, r: { v: 5 } } })` → `[[1], [2, 3], [4, 5]]`
-28. Виклик `slidingWindowMax([1, 3, -1, -3, 5, 3, 6, 7], 3)` → `[3, 3, 5, 5, 6, 7]`
-29. Виклик `(() => { const r = new RecentCounter(); return [r.ping(1), r.ping(100), r.ping(3001), r.ping(3002)]; })()` → `[1, 2, 3, 3]`
-30. Виклик `[josephus(7, 3), josephus(5, 2)]` → `[4, 3]`
-31. Виклик `hotPotato(['A', 'B', 'C', 'D'], 2)` → `['B', 'D', 'C', 'A']`
-32. Виклик `(() => { const s = new Scheduler(); s.add('a', 'low'); s.add('b', 'high'); s.add('c', 'low'); s.add('d', 'high'); return [s.next(), s.next(), s.next(), s.next(), s.next()]; })()` → `['b', 'd', 'a', 'c', undefined]`
-33. Виклик `binaryNumbers(6)` → `['1', '10', '11', '100', '101', '110']`
-34. Виклик `[rottingOranges([[2, 1, 1], [1, 1, 0], [0, 1, 1]]), rottingOranges([[2, 1, 1], [0, 1, 1], [1, 0, 1]]), rottingOranges([[0, 2]])]` → `[4, -1, 0]`
-35. Виклик `numIslands([['1', '1', '0', '0'], ['1', '0', '0', '1'], ['0', '0', '1', '1']])` → `2`
-36. Виклик `[wordLadder('hit', 'cog', ['hot', 'dot', 'dog', 'lot', 'log', 'cog']), wordLadder('hit', 'cog', ['hot', 'dot', 'dog', 'lot', 'log'])]` → `[5, 0]`
-37. Виклик `(() => { const m = new MovingAverage(3); return [1, 10, 3, 5].map(v => m.next(v)); })()` → `[1, 5.5, 4.666666666666667, 6]`
-38. Виклик `firstNonRepeating('aabc')` → `'a#bb'`
-39. Виклик `[topologicalSort(4, [[0, 1], [0, 2], [1, 3], [2, 3]]), topologicalSort(2, [[0, 1], [1, 0]])]` → `[[0, 1, 2, 3], null]`
-40. Виклик `[minMoves([[0, 0, 0], [1, 1, 0], [0, 0, 0]]), minMoves([[0, 1], [1, 0]])]` → `[4, -1]`
+1. `▶ 2 3 4 undefined 0`
+
+2. `▶ a c [ 'b', 'c' ] [ 'a', 'b' ]`
+
+3. `▶ [ 1, 2 ] [ 3, 4, 5, 6 ]`
+
+4. `▶ [ 3, 4, 5, 1, 2 ]`
+
+5. `▶ 10 20 2 [ 30, 40 ] [ 10, 20, 30, 40 ]`
+
+6. `▶ [ 'Bob', 'Dan', 'Ann', 'Eve' ] Cid`
+
+7. `▶ [ 1 ] 3 2 [ 1 ]`
+
+8. `▶ 1 2 2 x 1`
+
+9. `▶ [ 4, 2, 3 ] 1 3 [ 2, 3, 4 ]`
+
+10. `▶ -1 -1 3 1 1`
+
+11. Результат:
+
+   ```text
+   ▶ 1
+   ▶ null 2
+   ```
+
+12. Результат:
+
+   ```text
+   ▶ 1 [] [ 2 ]
+   ▶ 2 3 [] []
+   ```
+
+13. `▶ [ 'b', 'c', 'z', 'a' ] 2 [ 'z', 'a', 'b', 'c' ]`
+
+14. `▶ [ undefined, undefined, undefined, undefined, 4, 5 ] [ 4, 5 ] 2`
+
+15. `▶ [ 5, 6, 3, 4 ] 6 2`
+
+16. `▶ [ 1, 2, 3 ] []`
+
+17. `▶ true true`
+
+18. `▶ S P1 M1 P2 T1 T2`
+
+19. `▶ P1 P1-micro T1 T1-micro T2 P1-timeout`
+
+20. `▶ promise tick 1 tick 2 immediate`
+
+21. `▶ a1 b1 sync a2 b2 a3`
+
+22. Результат:
+
+   ```text
+   ▶ [
+   ▶   [ 'A', 'B', 'C', 'D', 'E', 'F' ],
+   ▶   { A: 0, B: 1, C: 1, D: 2, E: 2, F: 3 }
+   ▶ ]
+   ```
+
+23. `▶ [ [ 1 ], [ 2, 3 ], [ 4, 5, 6 ] ]`
+
+24. Результат:
+
+   ```text
+   ▶ [
+   ▶   true,  true, true,
+   ▶   false, true, false,
+   ▶   true,  true, true
+   ▶ ]
+   ```
+
+25. `▶ ABCACA`
+
+26. `▶ [ 1, 5.5, 4.666666666666667, 6, 5.333333333333333 ]`
+
+27. `▶ -1 [ '2,2', '2,3' ]`
+
+28. `▶ [ 2, 2, 3, 3, 1 ]`
+
+29. `▶ true false true`
+
+30. `▶ [ 3, 2, 1, 4, 5 ] [ 2, 1 ]`
+
+31. `▶ a#bbc#d aaa#`
+
+32. Результат:
+
+   ```text
+   ▶ [
+   ▶   '1',   '10',
+   ▶   '11',  '100',
+   ▶   '101', '110',
+   ▶   '111'
+   ▶ ]
+   ```
+
+33. Результат:
+
+   ```text
+   ▶ [
+   ▶   'produce 1',
+   ▶   'produce 2',
+   ▶   'consume 1',
+   ▶   'produce 3',
+   ▶   'consume 2',
+   ▶   'consume 3',
+   ▶   'consume none'
+   ▶ ]
+   ```
+
+34. `▶ 3 0 3`
+
+35. `shift` видаляє елемент з початку масиву і зсуває всі інші елементи на одну позицію, тому його складність — O(n), а обробка черги з n елементів коштує O(n²). Для сотень тисяч елементів це секунди замість мілісекунд. Альтернативи: масив з індексом голови (елементи не зсуваються, голова просто рухається вперед, а масив періодично ущільнюється), зв'язний список з посиланнями на голову й хвіст (строго O(1), але об'єкт на кожен елемент), кільцевий буфер фіксованої або подвоюваної ємності (без виділень пам'яті під час роботи) і черга з двох стеків (амортизовано O(1)). Для BFS найпростіше писати `for (let head = 0; head < queue.length; head++)` без окремого класу. Для малих черг (десятки елементів) `shift` прийнятний.
+
+36. Кільцевий буфер — масив фіксованої ємності `cap` з індексом голови `head` і розміром `size`. Запис іде в позицію `(head + size) % cap`, читання — з `head`, після читання `head = (head + 1) % cap`; індекси «загортаються» по колу, тому пам'ять перевикористовується і ні зсувів, ні нових виділень немає. Коли буфер заповнений, можна або відмовити в записі (обмежена черга з тиском назад), або перезаписати найстаріший елемент, зсунувши голову (буфер «останні N»). Для ємності-степеня двійки `% cap` замінюють на `& (cap - 1)`. Застосування: аудіо- й відеопотоки, мережеві буфери, журнали останніх подій, ковзні вікна метрик, черги між потоками в системах реального часу, `SharedArrayBuffer`-черги між воркерами, внутрішня реалізація деків, що ростуть подвоєнням.
+
+37. `enqueue` кладе елемент у вхідний стек — O(1). `dequeue` знімає з вихідного стека; якщо він порожній, усі елементи перекладаються з вхідного у вихідний, і їхній порядок перевертається, тож найстаріший опиняється на вершині. Окреме перекладання може коштувати O(n), але кожен елемент за весь свій час у черзі перекладається рівно один раз: він потрапляє у вхідний стек, раз переходить у вихідний і раз знімається. Тому сумарна робота на n операцій — O(n), тобто в середньому O(1) на операцію. Порядок FIFO зберігається, бо вихідний стек завжди містить старіші елементи, ніж вхідний, і його спорожнюють повністю перед наступним перекладанням.
+
+38. Дек — двостороння черга з операціями додавання й видалення з обох кінців за O(1); будують його на кільцевому буфері, що росте подвоєнням, або на двозв'язному списку. Для ковзного максимуму в деку тримають індекси елементів так, щоб їхні значення спадали від голови до хвоста. Новий елемент спершу виштовхує з хвоста всі індекси з меншими або рівними значеннями — вони вже ніколи не стануть максимумом, бо новий елемент більший і проживе у вікні довше. Потім, якщо індекс у голові вийшов за межі вікна, його знімають з голови. Голова тоді завжди вказує на максимум поточного вікна. Кожен індекс додається й видаляється не більше одного разу, тому загальна складність — O(n) замість O(n·k).
+
+39. Після виконання синхронного коду (поточної макрозадачі) рушій повністю спорожнює чергу мікрозадач: колбеки `.then`/`.catch`/`.finally`, продовження після `await`, `queueMicrotask`, `MutationObserver`; мікрозадачі, додані під час цього, теж виконуються до наступної макрозадачі. Потім береться наступна макрозадача: таймер, подія I/O, подія DOM, повідомлення `postMessage`; у браузері між макрозадачами може відбуватися рендеринг. У Node.js після кожного колбека є ще черга `process.nextTick`, що йде перед мікрозадачами (виняток — тіло ES-модуля, яке саме виконується як асинхронне обчислення, тож його мікрозадачі встигають раніше), а макрозадачі розкладені по фазах libuv: таймери, очікувані колбеки, poll (I/O), check (`setImmediate`), close. У межах кожної черги порядок FIFO. Наслідки: мікрозадачі завжди випереджають таймери, а нескінченний ланцюг мікрозадач блокує таймери, I/O і рендеринг.
+
+40. Звичайна черга видає елементи в порядку надходження (FIFO), усі операції O(1); вона потрібна, коли важлива справедливість і порядок: BFS у незваженому графі, буферизація потоків, обробка запитів і подій у порядку надходження, round-robin планування. Черга з пріоритетом видає першим елемент з найменшим (або найбільшим) ключем незалежно від часу надходження; її реалізують двійковою купою з операціями O(log n). Вона потрібна, коли важливість важливіша за порядок: алгоритм Дейкстри й A*, планувальники задач з пріоритетами й дедлайнами, таймери (найближчий спрацьовує першим), злиття k відсортованих потоків, top-k. Чергу з пріоритетом можна зробити стабільною (FIFO серед рівних пріоритетів), додаючи до ключа лічильник надходження.
+
+41. Один з розв'язків:
+
+   ```js
+   class Queue {
+     #head = null;
+     #tail = null;
+     #size = 0;
+
+     static from(iterable) {
+       const q = new Queue();
+       for (const x of iterable) q.enqueue(x);
+       return q;
+     }
+
+     enqueue(value) {
+       const node = { value, next: null };
+       if (this.#tail) this.#tail.next = node;
+       else this.#head = node;
+       this.#tail = node;
+       this.#size++;
+       return this;
+     }
+
+     dequeue() {
+       if (!this.#head) return undefined;
+       const { value } = this.#head;
+       this.#head = this.#head.next;
+       if (!this.#head) this.#tail = null;
+       this.#size--;
+       return value;
+     }
+
+     peek() {
+       return this.#head?.value;
+     }
+
+     get size() {
+       return this.#size;
+     }
+
+     isEmpty() {
+       return this.#size === 0;
+     }
+
+     clear() {
+       this.#head = this.#tail = null;
+       this.#size = 0;
+     }
+
+     *[Symbol.iterator]() {
+       for (let n = this.#head; n; n = n.next) yield n.value;
+     }
+   }
+
+   const q = Queue.from("abc");
+   const log = [q.dequeue(), q.dequeue(), q.dequeue(), q.dequeue(), q.isEmpty()];
+   q.enqueue("x").enqueue("y");
+   log.push([...q], q.peek(), q.size, [...q].length);
+   q.clear();
+   log.push(q.size, q.peek());
+   console.log(log);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   'a',       'b',
+   ▶   'c',       undefined,
+   ▶   true,      [ 'x', 'y' ],
+   ▶   'x',       2,
+   ▶   2,         0,
+   ▶   undefined
+   ▶ ]
+   ```
+
+42. Один з розв'язків:
+
+   ```js
+   class CircularQueue {
+     #data;
+     #head = 0;
+     #size = 0;
+
+     constructor(capacity) {
+       this.#data = new Int32Array(capacity);
+     }
+
+     enqueue(x) {
+       if (this.isFull()) return false;
+       this.#data[(this.#head + this.#size) % this.#data.length] = x;
+       this.#size++;
+       return true;
+     }
+
+     dequeue() {
+       if (this.isEmpty()) return undefined;
+       const x = this.#data[this.#head];
+       this.#head = (this.#head + 1) % this.#data.length;
+       this.#size--;
+       return x;
+     }
+
+     front() {
+       return this.isEmpty() ? -1 : this.#data[this.#head];
+     }
+
+     rear() {
+       return this.isEmpty() ? -1 : this.#data[(this.#head + this.#size - 1) % this.#data.length];
+     }
+
+     isFull() {
+       return this.#size === this.#data.length;
+     }
+
+     isEmpty() {
+       return this.#size === 0;
+     }
+   }
+
+   const cq = new CircularQueue(3);
+   console.log([cq.enqueue(1), cq.enqueue(2), cq.enqueue(3), cq.enqueue(4), cq.rear(), cq.isFull(), cq.dequeue(), cq.enqueue(4), cq.front(), cq.rear(), cq.dequeue(), cq.dequeue(), cq.dequeue(), cq.dequeue(), cq.front()]);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   true,  true,      true,
+   ▶   false, 3,         true,
+   ▶   1,     true,      2,
+   ▶   4,     2,         3,
+   ▶   4,     undefined, -1
+   ▶ ]
+   ```
+
+43. Один з розв'язків:
+
+   ```js
+   class Deque {
+     #head = null;
+     #tail = null;
+     #size = 0;
+
+     pushFront(value) {
+       const node = { value, prev: null, next: this.#head };
+       if (this.#head) this.#head.prev = node;
+       else this.#tail = node;
+       this.#head = node;
+       this.#size++;
+     }
+
+     pushBack(value) {
+       const node = { value, prev: this.#tail, next: null };
+       if (this.#tail) this.#tail.next = node;
+       else this.#head = node;
+       this.#tail = node;
+       this.#size++;
+     }
+
+     popFront() {
+       const node = this.#head;
+       if (!node) return undefined;
+       this.#head = node.next;
+       if (this.#head) this.#head.prev = null;
+       else this.#tail = null;
+       this.#size--;
+       return node.value;
+     }
+
+     popBack() {
+       const node = this.#tail;
+       if (!node) return undefined;
+       this.#tail = node.prev;
+       if (this.#tail) this.#tail.next = null;
+       else this.#head = null;
+       this.#size--;
+       return node.value;
+     }
+
+     peekFront() {
+       return this.#head?.value;
+     }
+
+     peekBack() {
+       return this.#tail?.value;
+     }
+
+     get size() {
+       return this.#size;
+     }
+
+     *[Symbol.iterator]() {
+       for (let n = this.#head; n; n = n.next) yield n.value;
+     }
+   }
+
+   const asStack = new Deque();
+   [1, 2, 3].forEach((x) => asStack.pushBack(x));
+   const stackOut = [asStack.popBack(), asStack.popBack(), asStack.popBack()];
+   const asQueue = new Deque();
+   [1, 2, 3].forEach((x) => asQueue.pushBack(x));
+   const queueOut = [asQueue.popFront(), asQueue.popFront(), asQueue.popFront()];
+   const mixed = new Deque();
+   mixed.pushBack("b");
+   mixed.pushFront("a");
+   mixed.pushBack("c");
+   console.log(stackOut, queueOut, [...mixed], mixed.peekFront(), mixed.peekBack(), mixed.popBack(), mixed.popFront(), [...mixed], mixed.size);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 3, 2, 1 ] [ 1, 2, 3 ] [ 'a', 'b', 'c' ] a c c a [ 'b' ] 1
+   ```
+
+44. Один з розв'язків:
+
+   ```js
+   function shortestPath(grid) {
+     const find = (ch) => {
+       for (let r = 0; r < grid.length; r++) {
+         const c = grid[r].indexOf(ch);
+         if (c >= 0) return [r, c];
+       }
+     };
+     const [sr, sc] = find("S");
+     const [er, ec] = find("E");
+     const key = (r, c) => `${r},${c}`;
+     const parent = new Map([[key(sr, sc), null]]);
+     const queue = [[sr, sc]];
+     for (let h = 0; h < queue.length; h++) {
+       const [r, c] = queue[h];
+       if (r === er && c === ec) break;
+       for (const [dr, dc] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+         const nr = r + dr;
+         const nc = c + dc;
+         if (!grid[nr]?.[nc] || grid[nr][nc] === "#" || parent.has(key(nr, nc))) continue;
+         parent.set(key(nr, nc), key(r, c));
+         queue.push([nr, nc]);
+       }
+     }
+     if (!parent.has(key(er, ec))) return null;
+     const path = [];
+     for (let k = key(er, ec); k; k = parent.get(k)) path.push(k);
+     path.reverse();
+     return [path.length - 1, path];
+   }
+
+   console.log(shortestPath(["S.#.", "..#E", "#...", "...."]));
+   console.log(shortestPath(["S#", "#E"]));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   6,
+   ▶   [
+   ▶     '0,0', '0,1',
+   ▶     '1,1', '2,1',
+   ▶     '2,2', '2,3',
+   ▶     '1,3'
+   ▶   ]
+   ▶ ]
+   ▶ null
+   ```
+
+45. Один з розв'язків:
+
+   ```js
+   function createTaskQueue({ concurrency, retries }) {
+     const queue = [];
+     let active = 0;
+     let idleResolvers = [];
+     const results = [];
+
+     const checkIdle = () => {
+       if (active === 0 && queue.length === 0) {
+         idleResolvers.forEach((r) => r(results));
+         idleResolvers = [];
+       }
+     };
+
+     const run = () => {
+       while (active < concurrency && queue.length) {
+         const item = queue.shift();
+         active++;
+         item
+           .fn(item.attempt)
+           .then(
+             (value) => results.push(`${item.name}: ${value} (attempt ${item.attempt})`),
+             (error) => {
+               if (item.attempt < retries + 1) queue.push({ ...item, attempt: item.attempt + 1 });
+               else results.push(`${item.name}: failed (${error.message})`);
+             },
+           )
+           .finally(() => {
+             active--;
+             run();
+             checkIdle();
+           });
+       }
+     };
+
+     return {
+       add(name, fn) {
+         queue.push({ name, fn, attempt: 1 });
+         run();
+       },
+       onIdle: () => new Promise((resolve) => (idleResolvers.push(resolve), checkIdle())),
+     };
+   }
+
+   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+   let peak = 0;
+   let running = 0;
+   const tracked = (fn) => async (attempt) => {
+     running++;
+     peak = Math.max(peak, running);
+     try {
+       return await fn(attempt);
+     } finally {
+       running--;
+     }
+   };
+
+   const tq = createTaskQueue({ concurrency: 2, retries: 2 });
+   tq.add("ok", tracked(async () => (await sleep(10), "done")));
+   tq.add("flaky", tracked(async (attempt) => {
+     await sleep(5);
+     if (attempt < 3) throw new Error("flaky");
+     return "recovered";
+   }));
+   tq.add("broken", tracked(async () => {
+     await sleep(5);
+     throw new Error("always");
+   }));
+   tq.add("fast", tracked(async () => "instant"));
+   console.log((await tq.onIdle()).toSorted(), peak);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   'broken: failed (always)',
+   ▶   'fast: instant (attempt 1)',
+   ▶   'flaky: recovered (attempt 3)',
+   ▶   'ok: done (attempt 1)'
+   ▶ ] 2
+   ```
+
+46. Один з розв'язків:
+
+   ```js
+   function slidingWindowMax(nums, k) {
+     const dq = new Int32Array(nums.length);
+     let head = 0;
+     let tail = 0;
+     const out = [];
+     for (let i = 0; i < nums.length; i++) {
+       while (tail > head && nums[dq[tail - 1]] <= nums[i]) tail--;
+       dq[tail++] = i;
+       if (dq[head] <= i - k) head++;
+       if (i >= k - 1) out.push(nums[dq[head]]);
+     }
+     return out;
+   }
+
+   const naive = (nums, k) => Array.from({ length: nums.length - k + 1 }, (_, i) => Math.max(...nums.slice(i, i + k)));
+
+   let seed = 7;
+   const rand = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) % 1000;
+   const data = Array.from({ length: 2000 }, rand);
+   const sameForAll = [1, 2, 5, 50, 2000].every((k) => JSON.stringify(slidingWindowMax(data, k)) === JSON.stringify(naive(data, k)));
+   console.log(slidingWindowMax([1, 3, -1, -3, 5, 3, 6, 7], 3), slidingWindowMax([9, 8, 7], 1), sameForAll);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [ 3, 3, 5, 5, 6, 7 ] [ 9, 8, 7 ] true
+   ```
+
+47. Один з розв'язків:
+
+   ```js
+   function createRateLimiter(limit, windowMs) {
+     const stamps = new Float64Array(limit);
+     let head = 0;
+     let size = 0;
+     return (now) => {
+       if (size < limit) {
+         stamps[(head + size++) % limit] = now;
+         return true;
+       }
+       if (now - stamps[head] >= windowMs) {
+         stamps[head] = now;
+         head = (head + 1) % limit;
+         return true;
+       }
+       return false;
+     };
+   }
+
+   const allow = createRateLimiter(3, 1000);
+   console.log([0, 10, 20, 30, 999, 1000, 1005, 1010, 1011, 2500].map((t) => `${t}:${allow(t) ? "Y" : "n"}`).join(" "));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ 0:Y 10:Y 20:Y 30:n 999:n 1000:Y 1005:n 1010:Y 1011:n 2500:Y
+   ```
+
+48. Один з розв'язків:
+
+   ```js
+   class AsyncQueue {
+     #items = [];
+     #waiters = [];
+     #closed = false;
+
+     push(value) {
+       if (this.#closed) throw new Error("queue closed");
+       const waiter = this.#waiters.shift();
+       if (waiter) waiter({ value, done: false });
+       else this.#items.push(value);
+     }
+
+     close() {
+       this.#closed = true;
+       for (const waiter of this.#waiters.splice(0)) waiter({ value: undefined, done: true });
+     }
+
+     [Symbol.asyncIterator]() {
+       return {
+         next: () => {
+           if (this.#items.length) return Promise.resolve({ value: this.#items.shift(), done: false });
+           if (this.#closed) return Promise.resolve({ value: undefined, done: true });
+           return new Promise((resolve) => this.#waiters.push(resolve));
+         },
+       };
+     }
+   }
+
+   const q = new AsyncQueue();
+   const log = [];
+   const consumer = (async () => {
+     for await (const msg of q) log.push(`got ${msg}`);
+     log.push("consumer done");
+   })();
+   q.push("a");
+   for (const msg of ["b", "c"]) {
+     await new Promise((r) => setTimeout(r, 5));
+     log.push(`push ${msg}`);
+     q.push(msg);
+   }
+   q.close();
+   await consumer;
+   try {
+     q.push("late");
+   } catch (e) {
+     log.push(e.message);
+   }
+   console.log(log);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ [
+   ▶   'got a',
+   ▶   'push b',
+   ▶   'got b',
+   ▶   'push c',
+   ▶   'got c',
+   ▶   'consumer done',
+   ▶   'queue closed'
+   ▶ ]
+   ```
+
+49. Один з розв'язків:
+
+   ```js
+   function wallsAndGates(grid) {
+     const rooms = grid.map((row) => [...row]);
+     const queue = [];
+     rooms.forEach((row, r) => row.forEach((v, c) => v === 0 && queue.push([r, c])));
+     for (let h = 0; h < queue.length; h++) {
+       const [r, c] = queue[h];
+       for (const [dr, dc] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+         const nr = r + dr;
+         const nc = c + dc;
+         if (rooms[nr]?.[nc] === Infinity) {
+           rooms[nr][nc] = rooms[r][c] + 1;
+           queue.push([nr, nc]);
+         }
+       }
+     }
+     return rooms;
+   }
+
+   const INF = Infinity;
+   const result = wallsAndGates([
+     [INF, -1, 0, INF],
+     [INF, INF, INF, -1],
+     [INF, -1, INF, -1],
+     [0, -1, INF, INF],
+   ]);
+   console.log(result.map((row) => row.map((v) => String(v).padStart(2)).join(" ")).join("\n"));
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶  3 -1  0  1
+   ▶  2  2  1 -1
+   ▶  1 -1  2 -1
+   ▶  0 -1  3  4
+   ```
+
+50. Один з розв'язків:
+
+   ```js
+   const N = 200_000;
+   const bench = (fn) => {
+     const t = performance.now();
+     const sum = fn();
+     return [sum, performance.now() - t];
+   };
+
+   const viaShift = () => {
+     const q = [];
+     for (let i = 0; i < N; i++) q.push(i);
+     let s = 0;
+     while (q.length) s += q.shift();
+     return s;
+   };
+
+   const viaHead = () => {
+     const q = [];
+     for (let i = 0; i < N; i++) q.push(i);
+     let s = 0;
+     for (let h = 0; h < q.length; h++) s += q[h];
+     return s;
+   };
+
+   const viaList = () => {
+     let head = null;
+     let tail = null;
+     for (let i = 0; i < N; i++) {
+       const node = { value: i, next: null };
+       if (tail) tail.next = node;
+       else head = node;
+       tail = node;
+     }
+     let s = 0;
+     for (; head; head = head.next) s += head.value;
+     return s;
+   };
+
+   const viaStacks = () => {
+     const input = [];
+     const output = [];
+     for (let i = 0; i < N; i++) input.push(i);
+     let s = 0;
+     for (let i = 0; i < N; i++) {
+       if (!output.length) while (input.length) output.push(input.pop());
+       s += output.pop();
+     }
+     return s;
+   };
+
+   const results = [viaShift, viaHead, viaList, viaStacks].map(bench);
+   console.log(results.every(([s]) => s === results[0][0]), results[0][0], results[0][1] > results[1][1]);
+   ```
+
+   Перевірка:
+
+   ```text
+   ▶ true 19999900000 true
+   ```
