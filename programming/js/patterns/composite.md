@@ -227,7 +227,7 @@ console.log([...root].filter((n) => n instanceof FileNode).reduce((s, f) => s + 
 - Iterator: обхід дерева (розділ 4);
 - Builder: зручно збирати складні дерева ([builder.md](builder.md));
 - Visitor: додає нові операції до дерева без зміни класів;
-- реальні приклади: DOM (`Node` → `Element`/`Text`), React/Vue компоненти, AST у Babel/ESLint/TypeScript, файлові системи, Nest-модулі (модуль містить модулі — `node/nest/modules.md`), права доступу (група → групи → користувачі).
+- реальні приклади: DOM (`Node` → `Element`/`Text`), React/Vue компоненти, AST у Babel/ESLint/TypeScript, файлові системи, Nest-модулі (модуль містить модулі — `node/nest/04-modules.md`), права доступу (група → групи → користувачі).
 
 ## Підсумок
 

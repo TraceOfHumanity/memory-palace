@@ -2,7 +2,7 @@
 
 Автентифікація відповідає на питання «хто це?», авторизація — «що йому можна?». Ця нотатка про першу половину: як запит доводить, від чийого імені він прийшов (кукі сесії, bearer-токен, API-ключ), як Nest перевіряє це guard'ом до виклику обробника, як зберігати паролі, чим сесії відрізняються від JWT і чому refresh-токени обертаються. Спершу механізм збирається вручну з `@nestjs/jwt`, guard'а і двох декораторів — щоб було видно, з чого все складається. Потім той самий результат дає офіційний пакет `@nestjs/authentication` (Nest 12), який бере на себе сесії, хешування, токени, CSRF і десятки деталей, у яких легко помилитися. Наприкінці — Passport, на якому написано більшість наявних проєктів.
 
-Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [guards.md](guards.md), [custom-decorators-and-execution-context.md](custom-decorators-and-execution-context.md), [authorization.md](authorization.md), [configuration.md](configuration.md), [exception-filters.md](exception-filters.md), [middleware.md](middleware.md), [testing.md](testing.md).
+Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [06.3-guards.md](06.3-guards.md), [07.2-custom-decorators-and-execution-context.md](07.2-custom-decorators-and-execution-context.md), [11-authorization.md](11-authorization.md), [08.1-configuration.md](08.1-configuration.md), [06.5-exception-filters.md](06.5-exception-filters.md), [06.1-middleware.md](06.1-middleware.md), [13-testing.md](13-testing.md).
 
 Під прикладами стоїть блок результатів: `▶` — вивід `console.log`, рядки `[Nest] …` — лог Nest, `GET /path` і `→ 401 …` — запит і відповідь (під нею — вибрані заголовки), `✗ рядок N, TSxxxx` — помилка компіляції TypeScript. Приклади, що самі надсилають запити (`fetch`), запускають сервер на випадковому порту.
 
@@ -21,9 +21,9 @@ HTTP не пам'ятає попередніх запитів, тож **коже
 Відповідь, коли довести не вдалося, має два коди, і плутати їх не можна:
 
 - **401 Unauthorized** — «я не знаю, хто ти»: даних немає або вони недійсні. Увійди (або онови токен) і повтори. Відповідь містить заголовок `WWW-Authenticate`, що каже, які дані сервер приймає.
-- **403 Forbidden** — «я знаю, хто ти, і тобі не можна». Повторний вхід нічого не змінить. Це вже авторизація ([authorization.md](authorization.md)).
+- **403 Forbidden** — «я знаю, хто ти, і тобі не можна». Повторний вхід нічого не змінить. Це вже авторизація ([11-authorization.md](11-authorization.md)).
 
-У Nest автентифікацію робить **guard** ([guards.md](guards.md)): він виконується після middleware і до interceptor'ів, pipes та обробника, має `ExecutionContext` (а отже, і метадані маршруту, як-от «цей маршрут публічний»), і може відмовити, кинувши виняток. Знайденого користувача guard кладе в `request.user`, а параметр-декоратор дістає його звідти в обробник.
+У Nest автентифікацію робить **guard** ([06.3-guards.md](06.3-guards.md)): він виконується після middleware і до interceptor'ів, pipes та обробника, має `ExecutionContext` (а отже, і метадані маршруту, як-от «цей маршрут публічний»), і може відмовити, кинувши виняток. Знайденого користувача guard кладе в `request.user`, а параметр-декоратор дістає його звідти в обробник.
 
 ## 2. Вручну: JWT, guard і два декоратори
 
@@ -101,7 +101,7 @@ console.log("decode ignores the signature:", jwt.decode(candidates.tampered).rol
 
 ### Guard, `@Public()` і `@CurrentUser()`
 
-Типова схема: guard глобальний (усе закрито за замовчуванням), а відкриті маршрути явно позначено декоратором. Метадані читає `Reflector` ([guards.md](guards.md)), користувача дістає параметр-декоратор ([custom-decorators-and-execution-context.md](custom-decorators-and-execution-context.md)):
+Типова схема: guard глобальний (усе закрито за замовчуванням), а відкриті маршрути явно позначено декоратором. Метадані читає `Reflector` ([06.3-guards.md](06.3-guards.md)), користувача дістає параметр-декоратор ([07.2-custom-decorators-and-execution-context.md](07.2-custom-decorators-and-execution-context.md)):
 
 ```ts
 import { CanActivate, Controller, createParamDecorator, ExecutionContext, Get, Injectable, Module, Post, UnauthorizedException } from "@nestjs/common";
@@ -418,7 +418,7 @@ try {
 | `@CurrentUser()`, `@CurrentUser("id")` | користувач або його властивість |
 | `@CurrentSession()` | сесія з погляду провайдера: запис сесії, claims токена, запис ключа |
 
-Код глибше за контролер читає користувача з **`AuthenticationContext`** — singleton'а, що бере поточний запит з `AsyncLocalStorage`, який модуль відкриває навколо кожного обробника. Тож він коректний при будь-якій кількості паралельних запитів і не потребує request scope ([injection-scopes-and-module-ref.md](injection-scopes-and-module-ref.md)):
+Код глибше за контролер читає користувача з **`AuthenticationContext`** — singleton'а, що бере поточний запит з `AsyncLocalStorage`, який модуль відкриває навколо кожного обробника. Тож він коректний при будь-якій кількості паралельних запитів і не потребує request scope ([05.2-injection-scopes-and-module-ref.md](05.2-injection-scopes-and-module-ref.md)):
 
 ```ts
 import { Controller, Get, Injectable, Module } from "@nestjs/common";
@@ -958,10 +958,10 @@ await app.close();
 - Браузер — серверна сесія в кукі `HttpOnly; Secure; SameSite`; токени — для мобільних клієнтів і сервісів. JWT у `localStorage` вкраде будь-який XSS.
 - Access token живе хвилини, refresh token одноразовий і ротується, повторне використання відкликає сім'ю.
 - У JWT — `sub` і факти про вхід; не ролі, не персональні дані, не секрети. `decode` не перевіряє підпис.
-- Секрети — з конфігурації ([configuration.md](configuration.md)), щонайменше 32 байти, окремі для тестів; ніколи в коді.
+- Секрети — з конфігурації ([08.1-configuration.md](08.1-configuration.md)), щонайменше 32 байти, окремі для тестів; ніколи в коді.
 - Стан автентифікації — у спільному сховищі з атомарними операціями; `NODE_ENV=production` має бути встановлено.
 - Після зміни пароля чи ввімкнення 2FA — завершити інші сесії і refresh-токени; на зміну привілеїв — ротація сесії.
-- Обмеження частоти спроб входу ([caching-and-rate-limiting.md](caching-and-rate-limiting.md)) і аудит подій входу.
+- Обмеження частоти спроб входу ([09.4-caching-and-rate-limiting.md](09.4-caching-and-rate-limiting.md)) і аудит подій входу.
 
 ## Кілька способів зрозуміти
 
@@ -2426,7 +2426,7 @@ await app.close();
 
 12. `▶ { sub: 'u42', email: 'ann@example.com', passwordHash: '$scrypt$...' }`. Тіло JWT лише закодоване base64url, а не зашифроване: його читає будь-хто, у кого токен (клієнт, проксі, лог, розширення браузера). У payload кладуть мінімум: `sub` і факти про вхід. Персональні дані, хеші, внутрішні ідентифікатори — ні.
 
-13. `💥 UnknownDependenciesException: Nest can't resolve dependencies of the JWT_MODULE_OPTIONS (?). Please make sure that the argument ConfigService at index [0] is available in the JwtModule module.`. Фабрика `registerAsync` виконується в контексті `JwtModule`, а `ConfigModule.forRoot()` без `isGlobal: true` не робить `ConfigService` видимим іншим модулям. Виправлення — `imports: [ConfigModule]` поруч з `inject` у `registerAsync` або `isGlobal: true` у `ConfigModule.forRoot()` ([configuration.md](configuration.md), [dynamic-modules.md](dynamic-modules.md)). Тоді програма надрукує `900`.
+13. `💥 UnknownDependenciesException: Nest can't resolve dependencies of the JWT_MODULE_OPTIONS (?). Please make sure that the argument ConfigService at index [0] is available in the JwtModule module.`. Фабрика `registerAsync` виконується в контексті `JwtModule`, а `ConfigModule.forRoot()` без `isGlobal: true` не робить `ConfigService` видимим іншим модулям. Виправлення — `imports: [ConfigModule]` поруч з `inject` у `registerAsync` або `isGlobal: true` у `ConfigModule.forRoot()` ([08.1-configuration.md](08.1-configuration.md), [05.1-dynamic-modules.md](05.1-dynamic-modules.md)). Тоді програма надрукує `900`.
 
 14. Перевірка JWT — лише криптографія і годинник: сервер не звертається до сховища, тож не може дізнатися, що токен «скасовано». Це й перевага (масштабування без спільного стану), і проблема (вихід, зміна пароля, блокування діють не одразу). Підходи. 1) Короткий access token (5–15 хв) плюс refresh token у сховищі: відкликають refresh, і доступ зникає щонайпізніше через TTL. Ціна — частіші оновлення. 2) Завантаження користувача на кожен запит (`validate()`): видалений чи заблокований користувач отримує 401 одразу. Ціна — один запит до бази (кешується). 3) Версія токенів у користувача (`tokenVersion` у payload; «вийти всюди» збільшує її в базі, `validate()` порівнює). Ціна — та сама перевірка в базі. 4) Список відкликаних `jti` до закінчення їхнього `exp` (Redis). Ціна — спільне сховище, тобто втрачається головна перевага JWT. Якщо миттєве відкликання критичне для браузера, простіше використати серверну сесію.
 
@@ -2910,4 +2910,4 @@ await app.close();
 
 49. 1) Підключити `AuthenticationModule` з `globalGuard: false` і зареєструвати `JwtBearerProvider` з тим самим секретом, `issuer` і `audience`, що й Passport (`validate()` — той самий пошук користувача): старі access-токени перевіряються новим кодом. 2) Перевести маршрути з `AuthGuard("jwt")` на `AuthenticationGuard`; `@Public()` пакета замість власного; `@CurrentUser()` пакета — `request.user` той самий. Тести на 401/403 мають пройти без змін. 3) Увімкнути глобальний guard пакета і прибрати Passport-guard. 4) Паролі: при вході спершу пробувати `PasswordHasher.verify`, а для bcrypt-хешів (`needsRehash() === true`) — старий `bcrypt.compare`; після успіху зберегти scrypt-хеш. Через кілька місяців решту bcrypt-хешів скинути через reset пароля. 5) Refresh-токени: новий `/auth/token/refresh` на `TokenService`; старий endpoint ще якийсь час приймає старі токени і в обмін видає нові через `TokenService.issue()` — так користувачі переходять на ротацію без повторного входу. 6) Сховище: реалізувати `RefreshTokenStore` (і `SessionStore`, якщо з'являться сесії) і прогнати контрактні тести з `concurrent: true`. 7) Встановити `NODE_ENV=production`, увімкнути аудит подій і rate limiting, видалити `@nestjs/passport`, стратегії та стару таблицю.
 
-50. Глобальний guard, усі відкриті маршрути явно `@Public()`, перевірено тестом, що випадковий новий маршрут повертає 401. Секрет JWT ≥ 32 байти із secret manager, окремий для кожного середовища; `iss`, `aud`, короткий `ttl` для access token; ротація refresh-токенів. Паролі — scrypt/argon2id, однакова відповідь і час для невідомої адреси, мінімальна довжина при реєстрації, перехешування при вході. Сесії й токени — у спільному сховищі з атомарними операціями, контрактні тести на PostgreSQL з `concurrent: true`, `NODE_ENV=production` встановлено (інакше пакет мовчки працює в пам'яті). HTTPS, кукі `__Host-`, `HttpOnly`, `Secure`, `SameSite`; `trustedOrigins` і `enableCsrfProtection()`; CORS з конкретними origin. Rate limiting на вхід і видачу токенів зі спільним сховищем (Redis) і `trust proxy`. Після зміни пароля, увімкнення 2FA, скидання пароля — завершення інших сесій і `TokenService.revokeAll()`. Листи (підтвердження, скидання) — через справжнього провайдера, посилання ведуть на сторінки, що надсилають токен POST-запитом. Аудит подій входу і reuse refresh-токенів у сховищі, яке бачить команда безпеки, з алертами. Жодних токенів, паролів і кук у логах (`redact`, [logging.md](logging.md)).
+50. Глобальний guard, усі відкриті маршрути явно `@Public()`, перевірено тестом, що випадковий новий маршрут повертає 401. Секрет JWT ≥ 32 байти із secret manager, окремий для кожного середовища; `iss`, `aud`, короткий `ttl` для access token; ротація refresh-токенів. Паролі — scrypt/argon2id, однакова відповідь і час для невідомої адреси, мінімальна довжина при реєстрації, перехешування при вході. Сесії й токени — у спільному сховищі з атомарними операціями, контрактні тести на PostgreSQL з `concurrent: true`, `NODE_ENV=production` встановлено (інакше пакет мовчки працює в пам'яті). HTTPS, кукі `__Host-`, `HttpOnly`, `Secure`, `SameSite`; `trustedOrigins` і `enableCsrfProtection()`; CORS з конкретними origin. Rate limiting на вхід і видачу токенів зі спільним сховищем (Redis) і `trust proxy`. Після зміни пароля, увімкнення 2FA, скидання пароля — завершення інших сесій і `TokenService.revokeAll()`. Листи (підтвердження, скидання) — через справжнього провайдера, посилання ведуть на сторінки, що надсилають токен POST-запитом. Аудит подій входу і reuse refresh-токенів у сховищі, яке бачить команда безпеки, з алертами. Жодних токенів, паролів і кук у логах (`redact`, [08.2-logging.md](08.2-logging.md)).

@@ -292,7 +292,7 @@ Log(Service.prototype, "load"); // те, що зробив би @Log
 console.log(new Service().load(7)); //   @Log load(7) → data 7
 ```
 
-У NestJS декоратори (`@Controller`, `@Injectable`, `@Get`, `@UseGuards`) здебільшого реєструють метадані (`reflect-metadata`), а не обгортають виклики — детально `node/nest/controllers.md`, `node/nest/modules.md`. TypeScript-декоратори: legacy (`experimentalDecorators`, Nest) і нові стандартні (TS 5+ / TC39 Stage 3) мають різні сигнатури.
+У NestJS декоратори (`@Controller`, `@Injectable`, `@Get`, `@UseGuards`) здебільшого реєструють метадані (`reflect-metadata`), а не обгортають виклики — детально `node/nest/02-controllers.md`, `node/nest/04-modules.md`. TypeScript-декоратори: legacy (`experimentalDecorators`, Nest) і нові стандартні (TS 5+ / TC39 Stage 3) мають різні сигнатури.
 
 ## 8. Decorator vs Proxy vs Inheritance vs Composite
 

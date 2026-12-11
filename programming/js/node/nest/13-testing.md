@@ -2,7 +2,7 @@
 
 Головна перевага Nest для тестів — той самий контейнер залежностей, що й у продакшені. Тест збирає модуль із потрібних частин, підміняє лише те, що ходить назовні (база, пошта, платіжний шлюз, годинник), і перевіряє поведінку через справжні класи. Ця нотатка — про те, як це робити правильно: від ізольованого unit-тесту без Nest до e2e-тесту з HTTP-запитами, підміною глобальних guard'ів, перевіркою логів, request-scoped провайдерами і базою даних.
 
-Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [providers-and-dependency-injection.md](providers-and-dependency-injection.md), [modules.md](modules.md), [dynamic-modules.md](dynamic-modules.md), [injection-scopes-and-module-ref.md](injection-scopes-and-module-ref.md), [lifecycle-events.md](lifecycle-events.md), [guards.md](guards.md), [logging.md](logging.md), [database-typeorm.md](database-typeorm.md), [request-lifecycle.md](request-lifecycle.md).
+Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [03-providers-and-dependency-injection.md](03-providers-and-dependency-injection.md), [04-modules.md](04-modules.md), [05.1-dynamic-modules.md](05.1-dynamic-modules.md), [05.2-injection-scopes-and-module-ref.md](05.2-injection-scopes-and-module-ref.md), [05.3-lifecycle-events.md](05.3-lifecycle-events.md), [06.3-guards.md](06.3-guards.md), [08.2-logging.md](08.2-logging.md), [09.1-database-typeorm.md](09.1-database-typeorm.md), [07.1-request-lifecycle.md](07.1-request-lifecycle.md).
 
 Під прикладами стоїть блок результатів: `▶` — вивід `console.log`, `💥` — виняток, що завершив програму, `✗ рядок N, TSxxxx` — помилка компіляції TypeScript. Блоки `sh` — команди в каталозі проєкту, під ними — їхній вивід (час виконання тестів прибрано).
 

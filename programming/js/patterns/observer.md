@@ -233,7 +233,7 @@ person.age = 21; // age: 20 → 21
 person.name = "Maria"; // name: Olya → Maria
 ```
 
-У Nest: `@nestjs/event-emitter` (`EventEmitter2`, декоратор `@OnEvent`) — Observer як модуль, зручний, щоб розчепити сервіси (`node/nest/providers-and-dependency-injection.md`). Зв'язок з іншими патернами: Singleton нерідко виступає глобальним EventBus ([singleton.md](singleton.md)) — з усіма його мінусами прихованої глобальності.
+У Nest: `@nestjs/event-emitter` (`EventEmitter2`, декоратор `@OnEvent`) — Observer як модуль, зручний, щоб розчепити сервіси (`node/nest/03-providers-and-dependency-injection.md`). Зв'язок з іншими патернами: Singleton нерідко виступає глобальним EventBus ([singleton.md](singleton.md)) — з усіма його мінусами прихованої глобальності.
 
 ## Підсумок
 

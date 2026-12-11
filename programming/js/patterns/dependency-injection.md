@@ -217,7 +217,7 @@ const testContainer = new Container()
 console.log(testContainer.resolve("userService").getName(9)); // Test user
 ```
 
-Це прямий аналог Nest: `@Injectable()` + providers у модулі + constructor-параметри. Nest сам читає типи параметрів (через `reflect-metadata`) замість явного масиву `deps` — детально `node/nest/providers-and-dependency-injection.md` та `node/nest/modules.md`. Scope singleton/transient/request у Nest — та сама ідея прапорця `singleton`; зв'язок з [singleton.md](singleton.md).
+Це прямий аналог Nest: `@Injectable()` + providers у модулі + constructor-параметри. Nest сам читає типи параметрів (через `reflect-metadata`) замість явного масиву `deps` — детально `node/nest/03-providers-and-dependency-injection.md` та `node/nest/04-modules.md`. Scope singleton/transient/request у Nest — та сама ідея прапорця `singleton`; зв'язок з [singleton.md](singleton.md).
 
 ## 8. Циклічні залежності
 

@@ -4,7 +4,7 @@
 
 Ця нотатка — серце Nest. Модулі, guards, interceptors, pipes, репозиторії баз даних, конфігурація — усе це провайдери, і все отримується через той самий механізм.
 
-Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [overview.md](overview.md), [modules.md](modules.md), [dynamic-modules.md](dynamic-modules.md), [injection-scopes-and-module-ref.md](injection-scopes-and-module-ref.md), [testing.md](testing.md).
+Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [01-overview.md](01-overview.md), [04-modules.md](04-modules.md), [05.1-dynamic-modules.md](05.1-dynamic-modules.md), [05.2-injection-scopes-and-module-ref.md](05.2-injection-scopes-and-module-ref.md), [13-testing.md](13-testing.md).
 
 Під прикладами стоїть блок результатів: `▶` — вивід у консоль, `GET /path` і `→ 200 …` — запит і відповідь, `💥` — виняток під час запуску, `✗ рядок N, TSxxxx` — помилка компіляції TypeScript. Більшість прикладів створює контекст застосунку без HTTP (`NestFactory.createApplicationContext`) — DI в ньому той самий.
 
@@ -78,7 +78,7 @@ await app.close();
 Під час запуску Nest для кожного провайдера:
 
 1. читає токени залежностей (з `design:paramtypes` або з `@Inject()`);
-2. знаходить для кожного токена провайдер — у тому самому модулі або в експортах імпортованих модулів ([modules.md](modules.md));
+2. знаходить для кожного токена провайдер — у тому самому модулі або в експортах імпортованих модулів ([04-modules.md](04-modules.md));
 3. рекурсивно створює залежності, потім сам клас;
 4. запам'ятовує екземпляр — наступні запити того самого токена отримують його ж.
 
@@ -127,7 +127,7 @@ await app.close();
 
 `DbService` створено один раз і передано обом репозиторіям: так спільно використовують пул з'єднань, кеш, клієнт API. Порядок у масиві `providers` значення не має. Усі одинаки створюються **жадібно** під час запуску, навіть якщо їх ніхто не просить: помилки конфігурації видно одразу, а не на першому запиті.
 
-Одинак — поведінка за замовчуванням (`Scope.DEFAULT`). Інші області — `REQUEST` (екземпляр на кожен запит) і `TRANSIENT` (новий для кожного споживача) — у [injection-scopes-and-module-ref.md](injection-scopes-and-module-ref.md).
+Одинак — поведінка за замовчуванням (`Scope.DEFAULT`). Інші області — `REQUEST` (екземпляр на кожен запит) і `TRANSIENT` (новий для кожного споживача) — у [05.2-injection-scopes-and-module-ref.md](05.2-injection-scopes-and-module-ref.md).
 
 ## 4. Токени
 
@@ -609,7 +609,7 @@ await app.close();
 ▶ orders users
 ```
 
-Важливо: у конструкторі ще не можна користуватися циклічною залежністю (порядок створення не визначено) — лише в методах. Крім того, клас із `forwardRef`-залежністю Nest підміняє заздалегідь створеною заглушкою, на яку копіює поля: такий клас не може мати `#private`-полів, а `this`, захоплений у конструкторі (таймер, слухач події), вказує не на той об'єкт. Але `forwardRef` — пластир. Цикл зазвичай означає, що два сервіси мають спільну відповідальність, яку варто винести в третій, або що один має повідомляти інший подією ([events-scheduling-and-queues.md](events-scheduling-and-queues.md)). Цикли між **модулями** розв'язують так само: `imports: [forwardRef(() => UsersModule)]` ([modules.md](modules.md)).
+Важливо: у конструкторі ще не можна користуватися циклічною залежністю (порядок створення не визначено) — лише в методах. Крім того, клас із `forwardRef`-залежністю Nest підміняє заздалегідь створеною заглушкою, на яку копіює поля: такий клас не може мати `#private`-полів, а `this`, захоплений у конструкторі (таймер, слухач події), вказує не на той об'єкт. Але `forwardRef` — пластир. Цикл зазвичай означає, що два сервіси мають спільну відповідальність, яку варто винести в третій, або що один має повідомляти інший подією ([12.4-events-scheduling-and-queues.md](12.4-events-scheduling-and-queues.md)). Цикли між **модулями** розв'язують так само: `imports: [forwardRef(() => UsersModule)]` ([04-modules.md](04-modules.md)).
 
 ## 10. Дістати провайдер вручну
 
@@ -644,7 +644,7 @@ await app.close();
 ▶ UnknownElementException
 ```
 
-Якщо токена немає, `get()` кидає `UnknownElementException`; `{ strict: false }` (типово) лише дозволяє шукати в усіх модулях, а не повертає `undefined`. Всередині класів для динамічного пошуку використовують `ModuleRef` ([injection-scopes-and-module-ref.md](injection-scopes-and-module-ref.md)).
+Якщо токена немає, `get()` кидає `UnknownElementException`; `{ strict: false }` (типово) лише дозволяє шукати в усіх модулях, а не повертає `undefined`. Всередині класів для динамічного пошуку використовують `ModuleRef` ([05.2-injection-scopes-and-module-ref.md](05.2-injection-scopes-and-module-ref.md)).
 
 ## 11. DI вручну і в Nest
 

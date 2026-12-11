@@ -305,7 +305,7 @@ try {
 - Vue 3: реактивність (`reactive()`) побудована на Proxy; раніше Vue 2 використовував `Object.defineProperty`;
 - MobX, Immer (draft-об'єкти в `produce()`) — проксі для відстеження змін;
 - ORM/RPC-клієнти (Prisma, tRPC): виклики методів → запити;
-- NestJS: інтерцептори, гарди, кеш (`@CacheInterceptor`) — по суті проксі навколо обробників (`node/nest/controllers.md`); AOP-декоратори обгортають методи так само;
+- NestJS: інтерцептори, гарди, кеш (`@CacheInterceptor`) — по суті проксі навколо обробників (`node/nest/02-controllers.md`); AOP-декоратори обгортають методи так само;
 - Observer через Proxy: [observer.md](observer.md) (розділ 8);
 - тести: шпигуни й моки (`jest.fn`/`spyOn`) — замісники методів;
 - CDN, reverse proxy (nginx), API gateway — Proxy на рівні мережі.

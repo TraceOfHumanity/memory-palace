@@ -2,7 +2,7 @@
 
 **Модуль** — клас з декоратором `@Module()`, який групує пов'язані контролери й провайдери і визначає **межі видимості**: що модуль має всередині, що він бере в інших і що віддає назовні. Застосунок — це граф модулів з коренем `AppModule`. Модулі роблять великий проєкт керованим: кожна предметна область (користувачі, замовлення, платежі) живе у своєму модулі з явним публічним API, а випадкові залежності між частинами коду неможливі — Nest не дасть впровадити те, що модуль не експортував.
 
-Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [providers-and-dependency-injection.md](providers-and-dependency-injection.md), [dynamic-modules.md](dynamic-modules.md), [lifecycle-events.md](lifecycle-events.md), [architecture-and-best-practices.md](architecture-and-best-practices.md).
+Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [03-providers-and-dependency-injection.md](03-providers-and-dependency-injection.md), [05.1-dynamic-modules.md](05.1-dynamic-modules.md), [05.3-lifecycle-events.md](05.3-lifecycle-events.md), [14-architecture-and-best-practices.md](14-architecture-and-best-practices.md).
 
 Під прикладами стоїть блок результатів: `▶` — вивід у консоль, `GET /path` і `→ 200 …` — запит і відповідь, `💥` — виняток під час запуску. Якщо в прикладі немає власного запуску, застосунок створено з `AppModule` звичайним `NestFactory.create()`.
 
@@ -352,11 +352,11 @@ await app.close();
 - `@Global()` робить доступними лише **експорти** модуля, а не всі провайдери;
 - глобальність — виняток, а не норма: явні `imports` документують залежності модуля. Глобальними роблять інфраструктуру (конфігурація, логування, база), але не доменні модулі.
 
-Динамічний модуль може стати глобальним полем `global: true` у результаті `forRoot()` — так влаштовані `ConfigModule.forRoot({ isGlobal: true })` і подібні ([dynamic-modules.md](dynamic-modules.md)).
+Динамічний модуль може стати глобальним полем `global: true` у результаті `forRoot()` — так влаштовані `ConfigModule.forRoot({ isGlobal: true })` і подібні ([05.1-dynamic-modules.md](05.1-dynamic-modules.md)).
 
 ## 7. Модуль як клас: впровадження і хуки
 
-Клас модуля — теж учасник DI: його конструктор може отримувати провайдери (свої або імпортовані), а сам клас може мати хуки життєвого циклу і метод `configure()` для middleware ([middleware.md](middleware.md)).
+Клас модуля — теж учасник DI: його конструктор може отримувати провайдери (свої або імпортовані), а сам клас може мати хуки життєвого циклу і метод `configure()` для middleware ([06.1-middleware.md](06.1-middleware.md)).
 
 ```ts
 import { Injectable, Module, OnModuleInit } from "@nestjs/common";
@@ -440,7 +440,7 @@ await app.close();
 ▶ AppModule init
 ```
 
-Тому модуль може покладатися на те, що імпортовані модулі вже ініціалізовано, коли викликається його `onModuleInit`. Детально — [lifecycle-events.md](lifecycle-events.md).
+Тому модуль може покладатися на те, що імпортовані модулі вже ініціалізовано, коли викликається його `onModuleInit`. Детально — [05.3-lifecycle-events.md](05.3-lifecycle-events.md).
 
 ## 9. Циклічні імпорти модулів
 
@@ -2168,4 +2168,4 @@ GET /api/orders
    GET /api/orders
    → 200 orders
    ```
-   Модулі не створюють власних префіксів шляхів: маршрути всіх модулів потрапляють в одну таблицю. Префікс за модулем дає `RouterModule` ([http-features.md](http-features.md)).
+   Модулі не створюють власних префіксів шляхів: маршрути всіх модулів потрапляють в одну таблицю. Префікс за модулем дає `RouterModule` ([09.3-http-features.md](09.3-http-features.md)).

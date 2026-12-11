@@ -443,7 +443,7 @@ console.log(new Date(Date.UTC(-1, 0, 1)).toISOString()); // -000001-01-01T00:00:
 
 Зв'язок з іншими темами:
 
-- Nest/DTO: рядки з JSON у `Date` треба перетворювати явно ([node/nest/controllers.md](../node/nest/controllers.md) — валідація/pipes);
+- Nest/DTO: рядки з JSON у `Date` треба перетворювати явно ([node/nest/02-controllers.md](../node/nest/02-controllers.md) — валідація/pipes);
 - TypeScript: тип `Date`; серіалізація в JSON дає `string`;
 - Buffer/бінарні формати: unix-timestamp у секундах (32 біти) — будьте уважні: `Date` працює в мілісекундах ([bitwise-operations.md](bitwise-operations.md) про 32-бітні обмеження та проблему 2038 року).
 

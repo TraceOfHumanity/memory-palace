@@ -1,8 +1,8 @@
 # NestJS: контролери
 
-Контролер — клас, який приймає HTTP-запити і повертає відповіді. Він описує **API**: які шляхи і методи існують, звідки брати дані запиту (шлях, query-рядок, тіло, заголовки), який статус і заголовки відповіді поставити. Сама робота — запити до бази, обчислення — належить сервісам ([providers-and-dependency-injection.md](providers-and-dependency-injection.md)). Хороший обробник у контролері — кілька рядків: дістати дані, викликати сервіс, повернути результат.
+Контролер — клас, який приймає HTTP-запити і повертає відповіді. Він описує **API**: які шляхи і методи існують, звідки брати дані запиту (шлях, query-рядок, тіло, заголовки), який статус і заголовки відповіді поставити. Сама робота — запити до бази, обчислення — належить сервісам ([03-providers-and-dependency-injection.md](03-providers-and-dependency-injection.md)). Хороший обробник у контролері — кілька рядків: дістати дані, викликати сервіс, повернути результат.
 
-Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [overview.md](overview.md), [pipes-and-validation.md](pipes-and-validation.md), [exception-filters.md](exception-filters.md), [custom-decorators-and-execution-context.md](custom-decorators-and-execution-context.md), [http-features.md](http-features.md).
+Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [01-overview.md](01-overview.md), [06.2-pipes-and-validation.md](06.2-pipes-and-validation.md), [06.5-exception-filters.md](06.5-exception-filters.md), [07.2-custom-decorators-and-execution-context.md](07.2-custom-decorators-and-execution-context.md), [09.3-http-features.md](09.3-http-features.md).
 
 Під прикладами стоїть блок результатів: `GET /path` — запит, рядки `Ім'я: значення` під ним — заголовки запиту, `→ 200 …` — статус і тіло відповіді (`[HTML]` — текст HTML-сторінки), рядки з відступом під відповіддю — її заголовки, `▶` — вивід у консоль, `✗ рядок N, TSxxxx` — помилка TypeScript, `💥` — виняток під час запуску. Якщо в прикладі немає власного запуску, застосунок створено з `AppModule` звичайним `NestFactory.create()`.
 
@@ -93,7 +93,7 @@ GET /me/info
 → 200 {"name":"Ann"}
 ```
 
-Повна форма `@Controller({ path, host, version, scope })` додає піддомен ([§12](#12-піддомени-host)), версію API ([http-features.md](http-features.md)) і область видимості ([injection-scopes-and-module-ref.md](injection-scopes-and-module-ref.md)).
+Повна форма `@Controller({ path, host, version, scope })` додає піддомен ([§12](#12-піддомени-host)), версію API ([09.3-http-features.md](09.3-http-features.md)) і область видимості ([05.2-injection-scopes-and-module-ref.md](05.2-injection-scopes-and-module-ref.md)).
 
 ## 2. Шаблони шляхів: wildcard і необов'язкові частини
 
@@ -168,7 +168,7 @@ GET /users/7/orders
 
 - `@Param("id")` — одне значення, `@Param()` — об'єкт усіх параметрів.
 - Параметри можуть бути і в префіксі контролера.
-- Значення **завжди рядок**. Анотація `id: number` нічого не перетворює — вона лише бреше компілятору. Перетворення і перевірку роблять pipes: `@Param("id", ParseIntPipe) id: number` ([pipes-and-validation.md](pipes-and-validation.md)).
+- Значення **завжди рядок**. Анотація `id: number` нічого не перетворює — вона лише бреше компілятору. Перетворення і перевірку роблять pipes: `@Param("id", ParseIntPipe) id: number` ([06.2-pipes-and-validation.md](06.2-pipes-and-validation.md)).
 
 ```ts
 import { Controller, Get, Module, Param, ParseIntPipe } from "@nestjs/common";
@@ -304,7 +304,7 @@ POST /cats hello
 
 Три важливі речі:
 
-1. **DTO — лише тип.** Без `ValidationPipe` з `transform: true` `dto` — звичайний об'єкт, не екземпляр класу; рядок `"3"` не стає числом; зайве поле `admin` проходить усередину. Перевірку, перетворення і відсіювання зайвих полів дає валідація ([pipes-and-validation.md](pipes-and-validation.md)).
+1. **DTO — лише тип.** Без `ValidationPipe` з `transform: true` `dto` — звичайний об'єкт, не екземпляр класу; рядок `"3"` не стає числом; зайве поле `admin` проходить усередину. Перевірку, перетворення і відсіювання зайвих полів дає валідація ([06.2-pipes-and-validation.md](06.2-pipes-and-validation.md)).
 2. **DTO — клас, а не інтерфейс.** Інтерфейси зникають при компіляції, а клас лишається в метаданих `design:paramtypes` — з нього `ValidationPipe` знає, що перевіряти.
 3. Форма `x-www-form-urlencoded` розбирається в об'єкт рядків. Тіло з непідтримуваним `Content-Type` (тут `text/plain`) не розбирається взагалі: `@Body()` дає `undefined`, і звернення `dto.age` без перевірки впало б з `500`.
 
@@ -351,9 +351,9 @@ X-Request-Id: r-1
 | `@Req()` / `@Request()` | об'єкт запиту платформи |
 | `@Res()` / `@Response()` | об'єкт відповіді платформи |
 | `@Next()` | функція `next` платформи |
-| `@UploadedFile()` | завантажений файл ([http-features.md](http-features.md)) |
+| `@UploadedFile()` | завантажений файл ([09.3-http-features.md](09.3-http-features.md)) |
 
-`@Param`, `@Query`, `@Body` і `@RawBody` другим аргументом (або в об'єкті опцій) приймають pipes, а з v12 — і схему Standard Schema (`@Body({ schema })`), див. [pipes-and-validation.md](pipes-and-validation.md).
+`@Param`, `@Query`, `@Body` і `@RawBody` другим аргументом (або в об'єкті опцій) приймають pipes, а з v12 — і схему Standard Schema (`@Body({ schema })`), див. [06.2-pipes-and-validation.md](06.2-pipes-and-validation.md).
 
 ## 7. Що повертає обробник і як це стає відповіддю
 
@@ -493,7 +493,7 @@ GET /stream/response
   x-job: 17
 ```
 
-Тип першого фрагмента визначає `Content-Type`: рядки — `text/plain`, двійкові дані — `application/octet-stream`, об'єкти — по рядку JSON на об'єкт (NDJSON). `Response` — це вся відповідь: його статус і заголовки мають пріоритет. Файли віддають через `StreamableFile`, а Server-Sent Events — через `@Sse()` ([http-features.md](http-features.md)).
+Тип першого фрагмента визначає `Content-Type`: рядки — `text/plain`, двійкові дані — `application/octet-stream`, об'єкти — по рядку JSON на об'єкт (NDJSON). `Response` — це вся відповідь: його статус і заголовки мають пріоритет. Файли віддають через `StreamableFile`, а Server-Sent Events — через `@Sse()` ([09.3-http-features.md](09.3-http-features.md)).
 
 ## 8. Статус-код, заголовки, редирект
 
@@ -564,7 +564,7 @@ GET /cats/docs?version=11
 - `@Redirect(url, status)` — статичний редирект; обробник може повернути `{ url, statusCode }` і перевизначити його. Повернення нічого (`undefined`) лишає значення з декоратора.
 - `HttpStatus` — перелік усіх кодів (`HttpStatus.CREATED === 201`), читабельніший за числа.
 
-Статус, що залежить від логіки (наприклад, `404`, коли запису немає), задають **винятком**: `throw new NotFoundException()` ([exception-filters.md](exception-filters.md)).
+Статус, що залежить від логіки (наприклад, `404`, коли запису немає), задають **винятком**: `throw new NotFoundException()` ([06.5-exception-filters.md](06.5-exception-filters.md)).
 
 ## 9. Об'єкти запиту і відповіді платформи: `@Req()` і `@Res()`
 
@@ -888,7 +888,7 @@ expressApp.get("/todos/:id", async (req, res) => {
 
 **3. Через межу відповідальності.** Контролер — «митний пункт» між HTTP і доменом: на вході HTTP-дані (рядки, заголовки) перетворюються на типізовані значення, на виході доменні об'єкти — на HTTP-відповідь (статус, JSON). Усередині сервісу немає ні `req`, ні статусів — лише `id: number`.
 
-**4. Через тест.** Контролер — звичайний клас: `new TodosController(fakeService).findOne(1)` викликає метод без HTTP. Усе HTTP-специфічне (шлях, статус, pipes) — у метаданих, які Nest застосовує лише під час справжнього запиту. Тому unit-тест перевіряє логіку методу, а e2e-тест — метадані ([testing.md](testing.md)).
+**4. Через тест.** Контролер — звичайний клас: `new TodosController(fakeService).findOne(1)` викликає метод без HTTP. Усе HTTP-специфічне (шлях, статус, pipes) — у метаданих, які Nest застосовує лише під час справжнього запиту. Тому unit-тест перевіряє логіку методу, а e2e-тест — метадані ([13-testing.md](13-testing.md)).
 
 ## Типові помилки
 
@@ -2224,7 +2224,7 @@ GET /flags?active=false
    GET /user
    → 200 {"name":"Ann"}
    ```
-   Nest серіалізує через `JSON.stringify`, тож `toJSON()` вирішує, що потрапить у відповідь. Геттери й прототипні методи в JSON не потрапляють. Систематичне приховування полів робить серіалізація ([serialization.md](serialization.md)).
+   Nest серіалізує через `JSON.stringify`, тож `toJSON()` вирішує, що потрапить у відповідь. Геттери й прототипні методи в JSON не потрапляють. Систематичне приховування полів робить серіалізація ([09.2-serialization.md](09.2-serialization.md)).
 
 22. Результат:
 
@@ -2534,7 +2534,7 @@ GET /flags?active=false
    → 200 {"type":"Buffer","data":[104,105]}
      content-type: application/json; charset=utf-8
    ```
-   `Buffer` — об'єкт з методом `toJSON()`, тож Express-адаптер серіалізує його як JSON. Двійкові дані віддають через `StreamableFile` або потік ([http-features.md](http-features.md)).
+   `Buffer` — об'єкт з методом `toJSON()`, тож Express-адаптер серіалізує його як JSON. Двійкові дані віддають через `StreamableFile` або потік ([09.3-http-features.md](09.3-http-features.md)).
 
 47. Результат:
 

@@ -4,7 +4,7 @@ NestJS — фреймворк для серверних застосунків �
 
 Ця нотатка — вхід у курс. Вона показує повний маленький застосунок, пояснює, що відбувається між `NestFactory.create()` і першою відповіддю, як декоратори перетворюються на метадані, які є HTTP-платформи, як влаштований проєкт і що робить CLI. Кожна тема тут лише намічена — детально вона розібрана в окремій нотатці.
 
-Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [controllers.md](controllers.md), [providers-and-dependency-injection.md](providers-and-dependency-injection.md), [modules.md](modules.md), [request-lifecycle.md](request-lifecycle.md), [../../typescript/decorators.md](../../typescript/decorators.md).
+Пов'язані нотатки: [NestJS — зміст](NestJS%20—%20зміст.md), [02-controllers.md](02-controllers.md), [03-providers-and-dependency-injection.md](03-providers-and-dependency-injection.md), [04-modules.md](04-modules.md), [07.1-request-lifecycle.md](07.1-request-lifecycle.md), [../../typescript/decorators.md](../../typescript/decorators.md).
 
 Під прикладами стоїть блок результатів: рядки `GET /path` — запит до застосунку, `→ 200 …` — статус і тіло відповіді, `▶` — що надруковано в консоль, `✗ рядок N, TSxxxx` — помилка компіляції TypeScript, `💥` — виняток під час запуску. Якщо в прикладі немає функції `bootstrap`, застосунок створено звичайним `NestFactory.create(AppModule)` і запущено на вільному порту.
 
@@ -87,7 +87,7 @@ GET /unknown
 `app.listen(port)` спершу викликає `app.init()` (якщо його ще не викликали явно):
 
 4. **Будує маршрути**: реєструє middleware, проходить по методах контролерів, читає `@Get`/`@Post`… і реєструє обробники в Express (або іншій платформі).
-5. **Викликає хуки життєвого циклу** `onModuleInit`, `onApplicationBootstrap` ([lifecycle-events.md](lifecycle-events.md)).
+5. **Викликає хуки життєвого циклу** `onModuleInit`, `onApplicationBootstrap` ([05.3-lifecycle-events.md](05.3-lifecycle-events.md)).
 6. Лише тоді **відкриває порт**.
 
 Порядок добре видно з логів Nest:
@@ -140,7 +140,7 @@ GET /clock
 → 200 tick
 ```
 
-Логи `[Nest] …` за замовчуванням друкує вбудований `ConsoleLogger` ([logging.md](logging.md)): `InstanceLoader` — модуль ініціалізовано, `RoutesResolver` і `RouterExplorer` — знайдено контролер і змаплено маршрути. Сервіс створено раніше за контролер, бо контролер від нього залежить. Обидва конструктори відпрацювали ще в `create()`, а `onModuleInit` — уже всередині `listen()`, після реєстрації маршрутів.
+Логи `[Nest] …` за замовчуванням друкує вбудований `ConsoleLogger` ([08.2-logging.md](08.2-logging.md)): `InstanceLoader` — модуль ініціалізовано, `RoutesResolver` і `RouterExplorer` — знайдено контролер і змаплено маршрути. Сервіс створено раніше за контролер, бо контролер від нього залежить. Обидва конструктори відпрацювали ще в `create()`, а `onModuleInit` — уже всередині `listen()`, після реєстрації маршрутів.
 
 ## 3. Декоратори і метадані
 
@@ -240,7 +240,7 @@ Nest використовує **експериментальні** (legacy) де
 | `listen(port, host?)` | запускає HTTP-сервер |
 | `setGlobalPrefix("api")` | додає префікс до всіх маршрутів |
 | `enableCors(options?)` | вмикає CORS |
-| `enableVersioning(options)` | версіонування API ([http-features.md](http-features.md)) |
+| `enableVersioning(options)` | версіонування API ([09.3-http-features.md](09.3-http-features.md)) |
 | `useGlobalPipes / Guards / Interceptors / Filters(...)` | глобальні компоненти конвеєра |
 | `use(middleware)` | глобальне middleware платформи |
 | `get(Token)` | дістати провайдер з контейнера |
@@ -290,7 +290,7 @@ GET /health
 | `bufferLogs` | тримати логи до підключення власного логера |
 | `abortOnError` | `true` (типово) — при помилці запуску завершити процес з кодом 1; `false` — кинути виняток |
 | `rawBody` | зберігати сире тіло запиту (для перевірки підписів вебхуків) |
-| `routeConflictPolicy`, `routeResolutionStrategy` | діагностика конфліктів маршрутів (з v12, [controllers.md](controllers.md)) |
+| `routeConflictPolicy`, `routeResolutionStrategy` | діагностика конфліктів маршрутів (з v12, [02-controllers.md](02-controllers.md)) |
 
 ## 5. Застосунок без класу `AppModule`
 
@@ -362,7 +362,7 @@ for (const adapter of [undefined, new NodeAdapter(), new FastifyAdapter()]) {
 
 `app.init()` ініціалізує застосунок без запуску сервера — так роблять у тестах. Якщо передати адаптер, тип `app` (з v12.6) виводиться з нього, і доступні методи саме цієї платформи. Без адаптера тип можна вказати явно: `NestFactory.create<NestExpressApplication>(AppModule)`.
 
-Прив'язуватися до платформи варто якомога менше: `@Req()`/`@Res()` дають об'єкти Express чи Fastify, і код з ними вже не переноситься ([controllers.md](controllers.md)).
+Прив'язуватися до платформи варто якомога менше: `@Req()`/`@Res()` дають об'єкти Express чи Fastify, і код з ними вже не переноситься ([02-controllers.md](02-controllers.md)).
 
 ## 7. Контекст застосунку без HTTP
 
@@ -512,7 +512,7 @@ src/
 відповідь
 ```
 
-Кожна ланка має свою нотатку, а порядок і способи прив'язки (глобально, на контролер, на метод) зведено в [request-lifecycle.md](request-lifecycle.md).
+Кожна ланка має свою нотатку, а порядок і способи прив'язки (глобально, на контролер, на метод) зведено в [07.1-request-lifecycle.md](07.1-request-lifecycle.md).
 
 ```ts
 import { CallHandler, CanActivate, Controller, ExecutionContext, Get, Injectable, Module, NestInterceptor, NestMiddleware, PipeTransform, Query, UseGuards, UseInterceptors, MiddlewareConsumer, NestModule } from "@nestjs/common";
@@ -1729,7 +1729,7 @@ await app.close();
    GET /users/42
    → 200 {"id":"42","type":"string"}
    ```
-   Параметри шляху завжди приходять рядками; перетворення робить pipe ([pipes-and-validation.md](pipes-and-validation.md)).
+   Параметри шляху завжди приходять рядками; перетворення робить pipe ([06.2-pipes-and-validation.md](06.2-pipes-and-validation.md)).
 
 7. Результат:
 
@@ -1956,7 +1956,7 @@ await app.close();
    GET /boom
    → 500 {"statusCode":500,"message":"Internal server error"}
    ```
-   Вбудований фільтр винятків перетворює невідому помилку на `500` і не розкриває її текст клієнту ([exception-filters.md](exception-filters.md)).
+   Вбудований фільтр винятків перетворює невідому помилку на `500` і не розкриває її текст клієнту ([06.5-exception-filters.md](06.5-exception-filters.md)).
 
 38. Результат:
 
@@ -2034,7 +2034,7 @@ await app.close();
    ▶ [ [Function: Object] ]
    ▶ [ [class SystemClock] ]
    ```
-   Інтерфейси зникають під час компіляції, тому замість типу записано `Object` — Nest не може впровадити залежність за інтерфейсом. Потрібен токен-рядок чи символ і `@Inject(TOKEN)` ([providers-and-dependency-injection.md](providers-and-dependency-injection.md)).
+   Інтерфейси зникають під час компіляції, тому замість типу записано `Object` — Nest не може впровадити залежність за інтерфейсом. Потрібен токен-рядок чи символ і `@Inject(TOKEN)` ([03-providers-and-dependency-injection.md](03-providers-and-dependency-injection.md)).
 
 49. Один з розв'язків:
 
