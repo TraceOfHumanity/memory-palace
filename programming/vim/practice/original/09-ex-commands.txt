@@ -1,0 +1,47 @@
+task01
+keep line one
+DEBUG noise
+keep line two
+DEBUG more noise
+
+task02
+error: disk full
+info: started
+error: timeout
+info: stopped
+
+task03
+pear
+apple
+mango
+banana
+
+task04
+10
+9
+100
+9
+
+task05
+third
+first
+second
+
+task06
+template line
+end
+
+task07
+one
+two
+three
+
+task08
+TODO first
+done second
+TODO third
+
+task09
+banana
+apple
+cherry

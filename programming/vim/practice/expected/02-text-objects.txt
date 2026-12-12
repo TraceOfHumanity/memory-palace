@@ -1,0 +1,25 @@
+task01
+The color is blue today.
+
+task02
+This sentence has an extra word.
+
+task03
+He said "goodbye" and left.
+
+task04
+Remove the note from here.
+
+task05
+keep this paragraph
+
+keep this one too
+
+task06
+First sentence. Second sentence. Last sentence.
+
+task07
+apple banana apple
+
+task08
+items [] done

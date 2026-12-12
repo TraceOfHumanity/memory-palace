@@ -1,0 +1,34 @@
+task01
+cat and cat and cat
+
+task02
+http://a.example
+http://b.example
+http://c.example
+
+task03
+art party art smart
+
+task04
+Smith, John
+Doe, Jane
+
+task05
+TODO write tests
+TODO fix bug
+TODO update docs
+
+task06
+snake-case-one
+snake-case-two
+
+task07
+trailing   
+spaces here  
+
+task08
+price 10
+price 25
+
+task09
+alpha beta gamma delta

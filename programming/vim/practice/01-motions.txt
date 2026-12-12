@@ -1,0 +1,32 @@
+task01
+The quick brown fox jumpz over the lazy dog!
+
+task02
+Replace the last character of this line!
+
+task03
+first second third fourth fifth
+
+task04
+Delete everything after the colon: this part must go
+
+task05
+alpha beta gamma
+delta epsilon
+
+zeta eta theta
+
+task06
+a; b; c; d; e
+
+task07
+alpha-beta-gamma delta-epsilon zeta
+
+task08
+make thiss word right
+
+task09
+copy (only this) text
+
+task10
+    indented line with spaces

@@ -1,0 +1,19 @@
+task01
+let a = 1;
+let b = 2;
+let c = 3;
+
+task02
+qux bar qux baz qux
+
+task03
+one, two, three, four
+
+task04
+      nested deeply
+
+task05
+keep these
+
+task06
+abcd

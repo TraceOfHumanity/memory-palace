@@ -1,0 +1,19 @@
+task01
+let a = 1
+let b = 2
+let c = 3
+
+task02
+foo bar foo baz foo
+
+task03
+one,two,three,four
+
+task04
+nested deeply
+
+task05
+one two three keep these
+
+task06
+a*b*c*d

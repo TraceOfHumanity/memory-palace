@@ -1,0 +1,43 @@
+task01
+keep line one
+keep line two
+
+task02
+error: disk full
+error: timeout
+
+task03
+apple
+banana
+mango
+pear
+
+task04
+9
+10
+100
+
+task05
+first
+second
+third
+
+task06
+template line
+end
+template line
+
+task07
+one;
+two;
+three;
+
+task08
+first (moved)
+done second
+third (moved)
+
+task09
+BANANA
+APPLE
+CHERRY

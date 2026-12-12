@@ -1,0 +1,26 @@
+task01
+signature: Best regards
+letter one ends here.
+letter two ends here.
+
+task02
+keep: COPY_ME
+junk line one
+junk line two
+paste here:
+
+task03
+apple
+skip
+banana
+skip
+cherry
+result:
+
+task04
+VALUE
+remove this line
+target: x
+
+task05
+total:

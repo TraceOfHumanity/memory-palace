@@ -1,0 +1,38 @@
+task01
+Add a period at the end
+
+task02
+    indented item
+
+task03
+line one
+line three
+
+task04
+second
+
+task05
+this sentence was
+split by mistake
+
+task06
+Chapter 9 of 12
+
+task07
+Stock: 25 items
+
+task08
+the nasa mission
+
+task09
+fix teh typo
+
+task10
+second
+first
+
+task11
+Fix the last wrogn
+
+task12
+Date: 2025-01-01

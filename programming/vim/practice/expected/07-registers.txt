@@ -1,0 +1,28 @@
+task01
+signature: Best regards
+letter one ends here.
+signature: Best regards
+letter two ends here.
+signature: Best regards
+
+task02
+keep: COPY_ME
+paste here: COPY_ME
+
+task03
+apple
+skip
+banana
+skip
+cherry
+result:
+apple
+banana
+cherry
+
+task04
+VALUE
+target: VALUE
+
+task05
+total: 1536

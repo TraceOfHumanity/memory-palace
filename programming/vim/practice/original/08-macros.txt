@@ -1,0 +1,23 @@
+task01
+alpha
+beta
+gamma
+delta
+
+task02
+1. item
+
+task03
+name,Alice
+age,30
+city,Kyiv
+
+task04
+foo
+bar
+baz
+
+task05
+key1=value1
+key2=value2
+key3=value3

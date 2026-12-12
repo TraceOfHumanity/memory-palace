@@ -1,0 +1,28 @@
+task01
+The color is red today.
+
+task02
+This sentence has an extra extra word.
+
+task03
+He said "hello there" and left.
+
+task04
+Remove the note (this is a note) from here.
+
+task05
+keep this paragraph
+
+delete this paragraph
+it has two lines
+
+keep this one too
+
+task06
+First sentence. Wrong sentence here. Last sentence.
+
+task07
+apple banana cherry
+
+task08
+items [one, two, three] done

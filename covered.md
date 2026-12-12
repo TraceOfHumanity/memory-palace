@@ -115,3 +115,11 @@
 - **Хуки й атрибути** (2026-12-12): [11-hooks-attributes-config.md](programming/git/11-hooks-attributes-config.md) — клієнтські й серверні хуки, `core.hooksPath`, `.gitattributes`, кінці рядків, драйвери diff і merge, фільтри clean/smudge, переносимість.
 - **Внутрішня будова і обслуговування** (2026-12-12): [12.1-internals-and-maintenance.md](programming/git/12.1-internals-and-maintenance.md) — пакети й дельти, `gc` і reflog, `maintenance`, commit-graph, multi-pack-index, bitmaps, `fsck`, великі об'єкти, переписування історії, `replace`, SHA-256 і reftable.
 - **Підмодулі і великі репозиторії** (2026-12-12): [12.2-submodules-and-large-repos.md](programming/git/12.2-submodules-and-large-repos.md) — підмодулі, subtree, неглибокі й часткові клони, sparse-checkout, Git LFS, `scalar`.
+
+### Vim
+
+- **Статус:** шпаргалка і практика (2026-12-12).
+- **Де:** [programming/vim](programming/vim/Vim%20—%20зміст.md) — шпаргалка, перенесена з Obsidian і доповнена, та 10 модулів вправ (149 задач, кожен розв'язок перевірено в Neovim 0.12) зі скриптами `check.py` і `reset.sh`.
+
+- **Шпаргалка і план** (2026-12-12): [vim-cheatsheet.md](programming/vim/vim-cheatsheet.md) — граматика оператор + об'єкт, рухи, текстові об'єкти, повтор, регістри, візуальний блок, пошук і заміна з регулярними виразами Vim, Ex-команди з діапазонами, макроси, LSP; план навчання на 6–8 тижнів.
+- **Вправи** (2026-12-12): [practice](programming/vim/practice/) — рух, текстові об'єкти, вставка, повтор крапкою, блоки, заміна, регістри, макроси, Ex-команди, рефакторинг; простий текст і код JS/Python.

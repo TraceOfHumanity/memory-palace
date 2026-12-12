@@ -1,0 +1,34 @@
+task01
+dog and dog and dog
+
+task02
+https://a.example
+https://b.example
+https://c.example
+
+task03
+craft party craft smart
+
+task04
+John Smith
+Jane Doe
+
+task05
+DONE write tests
+DONE fix bug
+DONE update docs
+
+task06
+snake_case_one
+snake_case_two
+
+task07
+trailing
+spaces here
+
+task08
+price 20
+price 50
+
+task09
+alpha delta
