@@ -272,7 +272,7 @@ const getBit = (n, k) => (n >> k) & 1;
 console.log(getBit(0b1010, 1), getBit(0b1010, 2)); // 1 0
 ```
 
-Швидке ділення/множення зсувами — чи варто? Раніше `n >> 1` замість `n / 2 | 0` вважали оптимізацією. Сучасні рушії (V8) оптимізують і ділення, тож вигода мізерна, а читабельність гірша ([performance/02-type-stability.md](../performance/02-type-stability.md)). Використовуйте зсуви, коли працюєте з бітами, а не для «прискорення арифметики».
+Швидке ділення/множення зсувами — чи варто? Раніше `n >> 1` замість `n / 2 | 0` вважали оптимізацією. Сучасні рушії (V8) оптимізують і ділення, тож вигода мізерна, а читабельність гірша ([performance/03.4-type-stability-and-elements.md](../performance/03.4-type-stability-and-elements.md)). Використовуйте зсуви, коли працюєте з бітами, а не для «прискорення арифметики».
 
 ## 10. Бітові прапорці (flags) — найпоширеніше застосування
 
@@ -492,7 +492,7 @@ console.log(0xffffffff | 0); // -1 — знакове
 console.log(1 << -1); // -2147483648 — (-1 & 31) = 31
 ```
 
-Додатково: коментуйте маски й називайте константи — `flags & 0x14` незрозуміло, `flags & (ADMIN | EXECUTE)` зрозуміло. І не оптимізуйте передчасно: у сучасному V8 зсув замість ділення майже не дає виграшу, а `| 0` для «int-підказок» важливий лише в asm.js-стилі коді (про реальні механізми оптимізації — [performance/02-type-stability.md](../performance/02-type-stability.md) та [performance/10-speculative-optimization.md](../performance/10-speculative-optimization.md)).
+Додатково: коментуйте маски й називайте константи — `flags & 0x14` незрозуміло, `flags & (ADMIN | EXECUTE)` зрозуміло. І не оптимізуйте передчасно: у сучасному V8 зсув замість ділення майже не дає виграшу, а `| 0` для «int-підказок» важливий лише в asm.js-стилі коді (про реальні механізми оптимізації — [performance/03.4-type-stability-and-elements.md](../performance/03.4-type-stability-and-elements.md) та [performance/02-v8-pipeline-and-speculation.md](../performance/02-v8-pipeline-and-speculation.md)).
 
 ## Підсумок
 

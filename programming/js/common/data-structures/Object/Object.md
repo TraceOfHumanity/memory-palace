@@ -2,7 +2,7 @@
 
 Об'єкт — фундамент JavaScript: масиви, функції, класи, дати, проміси, модулі — усе це об'єкти. Як структура даних об'єкт — це набір **властивостей**: пар «ключ → значення», де ключ — рядок або `Symbol`, а кожна властивість має атрибути (чи можна її змінювати, перелічувати, видаляти). Плюс приховане посилання на **прототип** — інший об'єкт, у якому шукаються властивості, яких немає у власних. Професійне володіння об'єктами — це розуміння всіх трьох шарів: ключі, атрибути властивостей і ланцюжок прототипів, а також того, як V8 перетворює «словник» на швидку структуру з фіксованою формою.
 
-Пов'язані нотатки: [Map.md](../Map/Map.md), [Array.md](../Array/Array.md), [Symbol.md](../Symbol/Symbol.md), [Proxy.md](../Proxy/Proxy.md), [prototypal-inheritance.md](../../prototypal-inheritance.md), [this.md](../../this.md), [type-coercion.md](../../type-coercion.md), [01-hidden-classes.md](../../../performance/01-hidden-classes.md), [04-inline-caching.md](../../../performance/04-inline-caching.md).
+Пов'язані нотатки: [Map.md](../Map/Map.md), [Array.md](../Array/Array.md), [Symbol.md](../Symbol/Symbol.md), [Proxy.md](../Proxy/Proxy.md), [prototypal-inheritance.md](../../prototypal-inheritance.md), [this.md](../../this.md), [type-coercion.md](../../type-coercion.md), [03.1-hidden-classes.md](../../../performance/03.1-hidden-classes.md), [03.2-inline-caching.md](../../../performance/03.2-inline-caching.md).
 
 ## 1. Створення об'єктів
 
@@ -531,7 +531,7 @@ console.log(%HasFastProperties(s));
 ▶ false
 ```
 
-Практика: ініціалізуйте всі поля в конструкторі чи фабриці в одному порядку, не видаляйте властивості в гарячих об'єктах (присвоюйте `undefined` або використовуйте `Map`), не змінюйте прототип після створення. Детально — у [01-hidden-classes.md](../../../performance/01-hidden-classes.md).
+Практика: ініціалізуйте всі поля в конструкторі чи фабриці в одному порядку, не видаляйте властивості в гарячих об'єктах (присвоюйте `undefined` або використовуйте `Map`), не змінюйте прототип після створення. Детально — у [03.1-hidden-classes.md](../../../performance/03.1-hidden-classes.md).
 
 ## 13. Складність
 

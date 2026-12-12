@@ -261,7 +261,7 @@ console.log(Number.EPSILON); // 2.220446049250313e-16
 ```js
 // а) обмеження значення в межах діапазону (clamp) — теж часто через
 // Math.min/Math.max разом (детально розглянуто з погляду branch
-// prediction в performance/08-branch-prediction.md):
+// prediction в performance/06.2-branch-prediction.md):
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
 }

@@ -2,7 +2,7 @@
 
 Звичайний масив зберігає будь-які значення й може рости. Типізований масив — це «вікно» фіксованої довжини в блок сирих байтів (`ArrayBuffer`), де кожен елемент — число одного типу й розміру: 8-бітне ціле без знака, 32-бітне з плаваючою крапкою тощо. Так JavaScript працює з бінарними даними: файлами, мережевими пакетами, зображеннями, аудіо, буферами WebGL і WebAssembly, а також з великими числовими обчисленнями, де важать пам'ять і швидкість.
 
-Пов'язані нотатки: [Array.md](Array.md), [String.md](../String/String.md), [iterator.md](../iterator/iterator.md), [bitwise-operations.md](../../bitwise-operations.md), [05-gc-patterns.md](../../../performance/05-gc-patterns.md), [07-loop-optimization.md](../../../performance/07-loop-optimization.md).
+Пов'язані нотатки: [Array.md](Array.md), [String.md](../String/String.md), [iterator.md](../iterator/iterator.md), [bitwise-operations.md](../../bitwise-operations.md), [05.1-gc-patterns.md](../../../performance/05.1-gc-patterns.md), [06.1-loop-optimization.md](../../../performance/06.1-loop-optimization.md).
 
 ## 1. Три рівні: буфер, представлення, тип
 

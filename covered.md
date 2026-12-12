@@ -20,7 +20,10 @@
 
 ### Структури даних JavaScript
 
-Нотатки в [programming/js/common/data-structures](programming/js/common/data-structures). Кожна структура нижче покрита повністю: пояснення, «Кілька способів зрозуміти», «Типові помилки», шпаргалка й 50 перевірених задач.
+- **Статус:** повністю покрито (2026-12-12).
+- **Де:** [programming/js/common/data-structures](programming/js/common/data-structures/Структури%20даних%20—%20зміст.md) — 28 нотаток і зміст з порядком вивчення.
+
+Кожна структура нижче покрита повністю: пояснення, «Кілька способів зрозуміти», «Типові помилки», шпаргалка й 50 перевірених задач.
 
 - **Array** (2026-12-11): [Array.md](programming/js/common/data-structures/Array/Array.md) — створення, `length` і дірки, мутуючі й копіюючі методи, пошук, обхід, групування, копіювання, array-like, підкласи, види елементів V8, складність.
 - **TypedArray, ArrayBuffer, DataView** (2026-12-11): [TypedArray.md](programming/js/common/data-structures/Array/TypedArray.md) — типи й перетворення значень, представлення буфера, `subarray` і `set`, resizable і transfer, порядок байтів, `TextEncoder`/`TextDecoder`, `Buffer`, `SharedArrayBuffer` і `Atomics`, графіка й пам'ять.
@@ -50,3 +53,44 @@
 - **LRU-кеш** (2026-12-11): [LRU-cache.md](programming/js/common/data-structures/LRU-cache/LRU-cache.md) — LRU на `Map` і на хеш-таблиці з двозв'язним списком, політики витіснення (FIFO, LFU, TTL, CLOCK, 2Q, ARC, W-TinyLFU), сканування і алгоритм Беладі, мемоізація, тиснява кешу й дедуплікація промісів, `WeakMap`/`WeakRef`-кеші, LFU за O(1), кеш з обмеженням розміру, асинхронний кеш з TTL, 2Q.
 - **Список із пропусками (skip list)** (2026-12-12): [SkipList.md](programming/js/common/data-structures/SkipList/SkipList.md) — рівні-«експрес-лінії», випадкова висота і параметр p, пошук з масивом update, вставка й видалення, оцінка O(log n) в середньому, діапазони, індексований skip list (ранг, k-й елемент), Redis ZSET, MemTable у LSM, конкурентність, порівняння з деревами, злиття за O(n + m).
 - **Фільтр Блума** (2026-12-12): [BloomFilter.md](programming/js/common/data-structures/BloomFilter/BloomFilter.md) — бітовий масив і k хешів, «точно немає / можливо, є», подвійне хешування, FNV-1a з фіналізатором, формули m, k і похибки, переповнення й масштабований фільтр, об'єднання OR, LSM-сховища, кеш одного попадання, лічильний і розділений фільтри, Count-Min Sketch.
+
+### Регулярні вирази
+
+- **Статус:** повністю покрито (2026-12-12).
+- **Де:** [programming/regex](programming/regex/Регулярні%20вирази%20—%20зміст.md) — 13 нотаток і зміст з порядком вивчення; стара нотатка `Regex.md` замінена ними.
+
+- **Основи і рушій** (2026-12-12): [01-basics-and-engine.md](programming/regex/01-basics-and-engine.md) — шаблон і збіг, літерали й метасимволи, екранування і `RegExp.escape`, п'ять правил рушія, трасування пошуку, рушії з поверненням і автоматні, як писати й перевіряти шаблон.
+- **Класи символів** (2026-12-12): [02.1-character-classes.md](programming/regex/02.1-character-classes.md) — набори й діапазони, заперечення, `\d \w \s`, крапка, коди символів, `\p{…}` і писемності, операції над множинами з `v`, класи й регістр.
+- **Якорі та межі** (2026-12-12): [02.2-anchors-and-boundaries.md](programming/regex/02.2-anchors-and-boundaries.md) — `^ $`, прапорець `m` і `\r\n`, `\b \B`, порожні збіги, `y` як якір до позиції, абсолютні якорі інших мов, якорі й продуктивність.
+- **Квантифікатори** (2026-12-12): [02.3-quantifiers.md](programming/regex/02.3-quantifiers.md) — шість форм, жадібні й ліниві, заперечний клас замість лінивого, квантифікатори й групи, порожні ітерації, емуляція атомарних груп і посесивних, вартість повернення.
+- **Групи і альтернація** (2026-12-12): [03.1-groups-and-alternation.md](programming/regex/03.1-groups-and-alternation.md) — захоплювальні, незахоплювальні, іменовані й дубльовані імена, зворотні посилання, альтернація і порядок гілок, модифікатори `(?i:…)`, групи в `split`.
+- **Lookaround** (2026-12-12): [03.2-lookaround.md](programming/regex/03.2-lookaround.md) — lookahead і lookbehind, кілька умов, межі з lookaround, групи всередині, пастки `\15`, продуктивність, підтримка в інших рушіях.
+- **Прапорці** (2026-12-12): [04-flags.md](programming/regex/04-flags.md) — `g i m s u v y d`, взаємодія прапорців, `lastIndex`, регістр в Unicode, індекси груп, правила вибору.
+- **API JavaScript** (2026-12-12): [05-javascript-api.md](programming/regex/05-javascript-api.md) — `exec`, `test`, `lastIndex`, `match`, `matchAll`, `search`, `replace`/`replaceAll` і функції заміни, `split`, протокол `Symbol.*`, властивості й створення `RegExp`.
+- **Unicode** (2026-12-12): [06-unicode.md](programming/regex/06-unicode.md) — кодові точки й `u`, властивості й писемності, нормалізація, регістр, емодзі, графемні кластери й `Intl.Segmenter`, невидимі символи, гомогліфи.
+- **Продуктивність і ReDoS** (2026-12-12): [07-performance-and-redos.md](programming/regex/07-performance-and-redos.md) — катастрофічне повернення, три вразливі патерни, виявлення й виправлення, лінійний рушій V8, обмеження вводу й тайм-аути, загальна продуктивність.
+- **Діалекти і командний рядок** (2026-12-12): [08-dialects-and-cli.md](programming/regex/08-dialects-and-cli.md) — POSIX BRE/ERE і найдовший збіг, PCRE, Python `re`, RE2, `grep`, `sed`, `awk`, однорядкові програми Perl, екранування в shell, таблиці перекладу шаблонів.
+- **Рецепти валідації** (2026-12-12): [09.1-validation-recipes.md](programming/regex/09.1-validation-recipes.md) — email, URL, дати й час, числа й діапазони, IPv4/IPv6/CIDR/MAC/домени, UUID, semver, slug, телефони з нормалізацією, картки й алгоритм Луна, паролі, збирання валідатора.
+- **Розбір і токенізація** (2026-12-12): [09.2-parsing-and-tokenizing.md](programming/regex/09.2-parsing-and-tokenizing.md) — метод побудови шаблону, журнали й багаторядкові записи, ключ–значення, INI, заголовки, CSV з лапками, sticky-токенізатор і калькулятор, шаблони, markdown, перетворення тексту.
+
+### Продуктивність JavaScript
+
+- **Статус:** повністю покрито (2026-12-12).
+- **Де:** [programming/js/performance](programming/js/performance/Продуктивність%%20JavaScript%%20—%%20зміст.md) — 16 нотаток і зміст з порядком вивчення; 13 старих нотаток замінені ними, посилання з інших нотаток оновлено.
+
+- **Вимірювання і профілювання** (2026-12-12): [01-measuring-and-profiling.md](programming/js/performance/01-measuring-and-profiling.md) — правила оптимізації, годинники, пастки мікробенчмарків, харнес, `perf_hooks` і гістограми, пам'ять, CPU-профілі, трасування V8, браузерні інструменти, методологія.
+- **Конвеєр V8 і спекуляція** (2026-12-12): [02-v8-pipeline-and-speculation.md](programming/js/performance/02-v8-pipeline-and-speculation.md) — Ignition, Sparkplug, Maglev, TurboFan, байткод, зворотний зв'язок про типи, запобіжники, деоптимізація, OSR, звільнення байткоду, що заважає оптимізації.
+- **Приховані класи** (2026-12-12): [03.1-hidden-classes.md](programming/js/performance/03.1-hidden-classes.md) — переходи форм, зміщення і сховища властивостей, представлення полів, словниковий режим, літерали й класи, прототипи, `%DebugPrint`.
+- **Inline caching** (2026-12-12): [03.2-inline-caching.md](programming/js/performance/03.2-inline-caching.md) — стани IC (мономорфний, поліморфний до 4 форм, мегаморфний), види IC, властивості прототипу, геттери і проксі, `--log-ic`.
+- **Поліморфні виклики** (2026-12-12): [03.3-polymorphic-call-sites.md](programming/js/performance/03.3-polymorphic-call-sites.md) — зворотний зв'язок про виклик, методи й колбеки, вбудовування до 4 поліморфних цілей, методи масивів, `call`/`apply`/`bind`, конструктори.
+- **Стабільність типів і види елементів** (2026-12-12): [03.4-type-stability-and-elements.md](programming/js/performance/03.4-type-stability-and-elements.md) — Smi (32-біт у Node) і HeapNumber, однобічні переходи видів елементів, дірки, типізовані масиви.
+- **Розмір функцій і вбудовування** (2026-12-12): [04.1-function-size-and-inlining.md](programming/js/performance/04.1-function-size-and-inlining.md) — розмір байткоду, ліміти 460 байт і бюджет 920, що блокує і що не блокує вбудовування, глибина, перевірка через `--trace-turbo-inlining`.
+- **Escape analysis** (2026-12-12): [04.2-escape-analysis.md](programming/js/performance/04.2-escape-analysis.md) — втеча об'єктів, усунення алокацій у TurboFan, матеріалізація при деоптимізації, що заважає і що не заважає, рядки й дати.
+- **Оптимізація алокацій** (2026-12-12): [04.3-allocation-optimization.md](programming/js/performance/04.3-allocation-optimization.md) — скільки коштує алокація, формула росту масивів, попереднє виділення, квадратичне копіювання, повторне використання буферів, пули, вимірювання через `--trace-gc`.
+- **Збирач сміття** (2026-12-12): [05.1-gc-patterns.md](programming/js/performance/05.1-gc-patterns.md) — будова купи, Scavenger і Mark-Compact, бар'єр запису, ліміти Node.js, середній вік об'єктів, патерни, дружні до збирача, `--trace-gc-nvp`.
+- **Витоки пам'яті** (2026-12-12): [05.2-memory-leaks.md](programming/js/performance/05.2-memory-leaks.md) — кеші, слухачі й `AbortSignal`, таймери, спільний контекст замикань, проміси, SlicedString, методика трьох знімків купи, шляхи утримання.
+- **Оптимізація циклів** (2026-12-12): [06.1-loop-optimization.md](programming/js/performance/06.1-loop-optimization.md) — OSR і чому `for…of` в OSR-коді повільніший, форми циклів, ітератори й генератори, злиття проходів, прихована квадратичність, кеш процесора, кілька акумуляторів.
+- **Передбачення переходів** (2026-12-12): [06.2-branch-prediction.md](programming/js/performance/06.2-branch-prediction.md) — конвеєр і спекулятивне виконання, передбачувані шаблони, безгалузевий код (маски, `Math.max` для double), таблиці, непрямі переходи, безгалузевий бінарний пошук.
+- **Рядки і конкатенація** (2026-12-12): [06.3-string-concatenation.md](programming/js/performance/06.3-string-concatenation.md) — представлення рядків у V8, ropes і сплющення, пастка читання рядка, що росте, пам'ять ropes, ключі `Map`, ліміт довжини, побудова великого тексту і потоки.
+- **Цикл подій і асинхронність** (2026-12-12): [07.1-event-loop-and-async.md](programming/js/performance/07.1-event-loop-and-async.md) — черги задач і мікрозадач, блокування і `monitorEventLoopDelay`/ELU, розбиття задач, конкурентність і пули, скасування, вартість `await`, worker-потоки і `transfer`.
+- **Layout thrashing і рендеринг** (2026-12-12): [07.2-dom-layout-thrashing.md](programming/js/performance/07.2-dom-layout-thrashing.md) — конвеєр style–layout–paint–composite, вимушений layout і його квадратичність, планувальник read/write, rAF, дешеві властивості, вставка вузлів, віртуалізація, спостерігачі.

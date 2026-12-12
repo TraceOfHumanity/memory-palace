@@ -2,7 +2,7 @@
 
 Рядок — найчастіша структура даних у будь-якій програмі: імена, URL, JSON, HTML, повідомлення, ключі. У JavaScript рядок — **примітив**: незмінна послідовність 16-бітних кодових одиниць UTF-16. З цього визначення випливає все важливе: чому `"😀".length === 2`, чому рядок не можна змінити «на місці», чому розвернути рядок через `split("")` небезпечно і чому порівняння рядків «за алфавітом» потребує `Intl`. Ця нотатка розбирає рядок як структуру даних: представлення, операції, їхню складність і пастки Unicode.
 
-Пов'язані нотатки: [Array.md](../Array/Array.md), [TypedArray.md](../Array/TypedArray.md), [regexp.md](../../regexp.md), [type-coercion.md](../../type-coercion.md), [11-string-concatenation.md](../../../performance/11-string-concatenation.md), [Symbol.md](../Symbol/Symbol.md).
+Пов'язані нотатки: [Array.md](../Array/Array.md), [TypedArray.md](../Array/TypedArray.md), [regexp.md](../../regexp.md), [type-coercion.md](../../type-coercion.md), [06.3-string-concatenation.md](../../../performance/06.3-string-concatenation.md), [Symbol.md](../Symbol/Symbol.md).
 
 ## 1. Примітив і обгортка
 
