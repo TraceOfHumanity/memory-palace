@@ -94,3 +94,24 @@
 - **Рядки і конкатенація** (2026-12-12): [06.3-string-concatenation.md](programming/js/performance/06.3-string-concatenation.md) — представлення рядків у V8, ropes і сплющення, пастка читання рядка, що росте, пам'ять ropes, ключі `Map`, ліміт довжини, побудова великого тексту і потоки.
 - **Цикл подій і асинхронність** (2026-12-12): [07.1-event-loop-and-async.md](programming/js/performance/07.1-event-loop-and-async.md) — черги задач і мікрозадач, блокування і `monitorEventLoopDelay`/ELU, розбиття задач, конкурентність і пули, скасування, вартість `await`, worker-потоки і `transfer`.
 - **Layout thrashing і рендеринг** (2026-12-12): [07.2-dom-layout-thrashing.md](programming/js/performance/07.2-dom-layout-thrashing.md) — конвеєр style–layout–paint–composite, вимушений layout і його квадратичність, планувальник read/write, rAF, дешеві властивості, вставка вузлів, віртуалізація, спостерігачі.
+
+### Git
+
+- **Статус:** повністю покрито (2026-12-12).
+- **Де:** [programming/git](programming/git/Git%20—%20зміст.md) — 15 нотаток і зміст з порядком вивчення; стара нотатка `Git.md` замінена ними. Усі сценарії bash виконано реальним Git 2.54 з відтворюваними хешами.
+
+- **Налаштування** (2026-12-12): [01-setup-and-config.md](programming/git/01-setup-and-config.md) — що таке Git, рівні конфігурації, умовні включення, ідентичність автора, псевдоніми, `init` і `clone`, змінні середовища.
+- **Знімки і базовий цикл** (2026-12-12): [02-snapshots-and-workflow.md](programming/git/02-snapshots-and-workflow.md) — три області, стани файлів, `status`, `add -p`, `commit` і `--amend`, `diff`, `.gitignore`.
+- **Модель об'єктів** (2026-12-12): [03-object-model.md](programming/git/03-object-model.md) — blob, tree, commit, tag, коміт вручну, посилання й `packed-refs`, вільні об'єкти й пакети, досяжність, індекс.
+- **Історія і diff** (2026-12-12): [04-history-and-diff.md](programming/git/04-history-and-diff.md) — `log` і формати, ревізії й діапазони, пошук в історії, режими `diff`, `blame`, `log -L`.
+- **Скасування змін** (2026-12-12): [05-undoing-changes.md](programming/git/05-undoing-changes.md) — `restore`, режими `reset`, `revert` і revert злиття, `clean`, reflog і сценарії відновлення.
+- **Гілки** (2026-12-12): [06.1-branches.md](programming/git/06.1-branches.md) — створення й перемикання, detached HEAD, перейменування й видалення, upstream, ahead/behind.
+- **Злиття і конфлікти** (2026-12-12): [06.2-merging-and-conflicts.md](programming/git/06.2-merging-and-conflicts.md) — fast-forward, тристороннє злиття, стратегії й опції, розв'язання конфліктів, `rerere`.
+- **Rebase і cherry-pick** (2026-12-12): [06.3-rebase-and-cherry-pick.md](programming/git/06.3-rebase-and-cherry-pick.md) — інтерактивний rebase, fixup і autosquash, `--onto`, `--rebase-merges`, `--update-refs`, `range-diff`, `git cherry`.
+- **Віддалені репозиторії** (2026-12-12): [07-remotes.md](programming/git/07-remotes.md) — remote і refspec, `fetch` і prune, режими `pull`, `push` і `--force-with-lease`, теги на сервері, форки, дзеркала, SSH і HTTPS.
+- **Stash, теги, worktree** (2026-12-12): [08-stash-tags-worktrees.md](programming/git/08-stash-tags-worktrees.md) — stash і його будова, відновлення сховків, теги й сортування версій, підписи SSH, worktree.
+- **Пошук помилок і патчі** (2026-12-12): [09-debugging-and-patches.md](programming/git/09-debugging-and-patches.md) — `bisect` вручну, `run`, терміни й replay, `format-patch`/`am`/`apply`, `bundle`, `archive`, `notes`.
+- **Процеси і коміти** (2026-12-12): [10-workflows-and-commits.md](programming/git/10-workflows-and-commits.md) — повідомлення й трейлери, Conventional Commits, атомарні коміти, моделі гілок, злиття PR, SemVer і changelog, `.mailmap`, backport.
+- **Хуки й атрибути** (2026-12-12): [11-hooks-attributes-config.md](programming/git/11-hooks-attributes-config.md) — клієнтські й серверні хуки, `core.hooksPath`, `.gitattributes`, кінці рядків, драйвери diff і merge, фільтри clean/smudge, переносимість.
+- **Внутрішня будова і обслуговування** (2026-12-12): [12.1-internals-and-maintenance.md](programming/git/12.1-internals-and-maintenance.md) — пакети й дельти, `gc` і reflog, `maintenance`, commit-graph, multi-pack-index, bitmaps, `fsck`, великі об'єкти, переписування історії, `replace`, SHA-256 і reftable.
+- **Підмодулі і великі репозиторії** (2026-12-12): [12.2-submodules-and-large-repos.md](programming/git/12.2-submodules-and-large-repos.md) — підмодулі, subtree, неглибокі й часткові клони, sparse-checkout, Git LFS, `scalar`.
