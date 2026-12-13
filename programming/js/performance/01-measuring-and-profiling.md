@@ -2,7 +2,7 @@
 
 Оптимізація без вимірювання — вгадування. Інтуїція про те, «що повільно» в JavaScript, часто хибна: JIT-компілятор перетворює очевидно дорогий код на кілька машинних інструкцій, а невинний рядок виявляється гарячою точкою через деоптимізацію, алокації чи вимушений layout. Ця нотатка — фундамент усього курсу: як правильно міряти час і пам'ять, чому наївні мікробенчмарки брешуть, як читати CPU-профіль, як побачити оптимізації та деоптимізації V8 і як побудувати процес «гіпотеза — вимір — зміна — вимір».
 
-Пов'язані нотатки: [02-v8-pipeline-and-speculation.md](02-v8-pipeline-and-speculation.md), [05.1-gc-patterns.md](05.1-gc-patterns.md), [05.2-memory-leaks.md](05.2-memory-leaks.md), [07.1-event-loop-and-async.md](07.1-event-loop-and-async.md), [date.md](../common/date.md).
+Пов'язані нотатки: [02-v8-pipeline-and-speculation.md](02-v8-pipeline-and-speculation.md), [05.1-gc-patterns.md](05.1-gc-patterns.md), [05.2-memory-leaks.md](05.2-memory-leaks.md), [07.1-event-loop-and-async.md](07.1-event-loop-and-async.md), [03-arithmetic-time-zones-and-dst.md](../common/date/03-arithmetic-time-zones-and-dst.md).
 
 ## 1. Правила перед будь-якою оптимізацією
 

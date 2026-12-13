@@ -76,7 +76,7 @@
 ### Продуктивність JavaScript
 
 - **Статус:** повністю покрито (2026-12-12).
-- **Де:** [programming/js/performance](programming/js/performance/Продуктивність%%20JavaScript%%20—%%20зміст.md) — 16 нотаток і зміст з порядком вивчення; 13 старих нотаток замінені ними, посилання з інших нотаток оновлено.
+- **Де:** [programming/js/performance](programming/js/performance/Продуктивність%20JavaScript%20—%20зміст.md) — 16 нотаток і зміст з порядком вивчення; 13 старих нотаток замінені ними, посилання з інших нотаток оновлено.
 
 - **Вимірювання і профілювання** (2026-12-12): [01-measuring-and-profiling.md](programming/js/performance/01-measuring-and-profiling.md) — правила оптимізації, годинники, пастки мікробенчмарків, харнес, `perf_hooks` і гістограми, пам'ять, CPU-профілі, трасування V8, браузерні інструменти, методологія.
 - **Конвеєр V8 і спекуляція** (2026-12-12): [02-v8-pipeline-and-speculation.md](programming/js/performance/02-v8-pipeline-and-speculation.md) — Ignition, Sparkplug, Maglev, TurboFan, байткод, зворотний зв'язок про типи, запобіжники, деоптимізація, OSR, звільнення байткоду, що заважає оптимізації.
@@ -123,6 +123,43 @@
 
 - **Шпаргалка і план** (2026-12-12): [vim-cheatsheet.md](programming/vim/vim-cheatsheet.md) — граматика оператор + об'єкт, рухи, текстові об'єкти, повтор, регістри, візуальний блок, пошук і заміна з регулярними виразами Vim, Ex-команди з діапазонами, макроси, LSP; план навчання на 6–8 тижнів.
 - **Вправи** (2026-12-12): [practice](programming/vim/practice/) — рух, текстові об'єкти, вставка, повтор крапкою, блоки, заміна, регістри, макроси, Ex-команди, рефакторинг; простий текст і код JS/Python.
+
+### Консоль у JavaScript
+
+- **Статус:** повністю покрито (2026-12-12).
+- **Де:** [programming/js/common/console](programming/js/common/console/Консоль%20у%20JavaScript%20—%20зміст.md) — 2 нотатки і зміст; стара нотатка `console.md` замінена ними.
+
+- **Методи console** (2026-12-12): [01-console-methods.md](programming/js/common/console/01-console-methods.md) — рівні, специфікатори формату, `dir`, живі об'єкти, `table`, групи, `count`, `time`, `assert`, `trace`, консоль у робочому коді.
+- **Консоль у Node.js** (2026-12-12): [02-node-console-and-inspect.md](programming/js/common/console/02-node-console-and-inspect.md) — stdout і stderr, синхронність, `util.inspect` і `util.inspect.custom`, клас `Console`, `util.format`, `styleText`, `debuglog`, Node і браузер.
+
+### Дата й час у JavaScript
+
+- **Статус:** повністю покрито (2026-12-12).
+- **Де:** [programming/js/common/date](programming/js/common/date/Дата%20й%20час%20у%20JavaScript%20—%20зміст.md) — 4 нотатки і зміст; стара нотатка `date.md` замінена ними. Приклади виконано з `TZ=Europe/Kyiv`, Temporal — з `--harmony-temporal`.
+
+- **Модель і створення** (2026-12-12): [01-date-model-and-creation.md](programming/js/common/date/01-date-model-and-creation.md) — момент на осі часу, конструктори, геттери й сеттери, перекочування, недійсна дата, порівняння, мутабельність.
+- **Парсинг і форматування** (2026-12-12): [02-parsing-and-formatting.md](programming/js/common/date/02-parsing-and-formatting.md) — ISO 8601, `Date.parse`, валідація, `Intl.DateTimeFormat`, `formatToParts`, відносний час, `DurationFormat`, JSON.
+- **Арифметика, пояси, літній час** (2026-12-12): [03-arithmetic-time-zones-and-dst.md](programming/js/common/date/03-arithmetic-time-zones-and-dst.md) — дні й місяці, різниця, тижні ISO, часові пояси, пропуск і повтор годин, зберігання, монотонні годинники.
+- **Temporal** (2026-12-12): [04-temporal.md](programming/js/common/date/04-temporal.md) — типи, незмінність, арифметика, `until`/`since`, `Duration`, порівняння, перетворення, округлення, перехід з `Date`.
+
+### Math і числа в JavaScript
+
+- **Статус:** повністю покрито (2026-12-12).
+- **Де:** [programming/js/common/math](programming/js/common/math/Math%20у%20JavaScript%20—%20зміст.md) — 3 нотатки і зміст; стара нотатка `math.md` замінена ними.
+
+- **Об'єкт Math** (2026-12-12): [01-math-object.md](programming/js/common/math/01-math-object.md) — константи і всі 36 функцій, округлення, `min`/`max`, логарифми, тригонометрія, `clz32`/`imul`/`fround`/`f16round`, шаблони.
+- **Плаваюча кома і точність** (2026-12-12): [02-floating-point-and-precision.md](programming/js/common/math/02-floating-point-and-precision.md) — IEEE 754, безпечні цілі, ULP, `NaN` і `-0`, допуски, округлення до знаків, гроші, сумування Кехена, `BigInt`.
+- **Випадкові числа** (2026-12-12): [03-random-numbers.md](programming/js/common/math/03-random-numbers.md) — діапазони, Фішер — Єйтс, `crypto`, зміщення за модулем, розподіли, резервуарна вибірка, генератори із зерном.
+
+### Архітектура комп'ютера: числа і біти
+
+- **Статус:** повністю покрито (2026-12-12).
+- **Де:** [computer-architecture](computer-architecture/Архітектура%20комп'ютера%20—%20зміст.md) — 4 нотатки і зміст; стара нотатка `programming/js/common/bitwise-operations.md` замінена нотатками 02–04 і перенесена з теки JavaScript. Приклади — JavaScript, порівняння з C (Clang) і Python.
+
+- **Логічні елементи** (раніше, задачі в старому форматі): [01 Логічні елементи.md](computer-architecture/01%20Логічні%20елементи.md) — біт, булева алгебра, вентилі, синтез схем, суматори, тригер.
+- **Представлення чисел** (2026-12-12): [02 Представлення чисел.md](computer-architecture/02%20Представлення%20чисел.md) — цілі без знака, доповняльний код, переповнення і прапорці C/V, розширення знака, endianness, фіксована і плаваюча кома.
+- **Бітові операції** (2026-12-12): [03 Бітові операції.md](computer-architecture/03%20Бітові%20операції.md) — оператори й закони, маски, прапорці, види зсувів, пакування полів, пріоритет, моделі C, JS, `BigInt`, Python.
+- **Бітові трюки** (2026-12-12): [04 Бітові трюки.md](computer-architecture/04%20Бітові%20трюки.md) — `x & (x − 1)`, степені двійки, `clz`/`ctz`, popcount і SWAR, XOR, безгалузеві обчислення, підмножини, код Грея, Мортон, бітсети, хеші.
 
 ## Математика
 
