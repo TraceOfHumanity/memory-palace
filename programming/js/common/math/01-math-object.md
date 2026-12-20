@@ -2,7 +2,7 @@
 
 `Math` — вбудований об'єкт-простір імен з математичними константами і функціями: округлення, мінімум і максимум, степені й корені, логарифми, тригонометрія, гіперболічні й бітові утиліти. Це не конструктор і не клас: `new Math()` неможливий, а всі члени — статичні. Здається, тут нема чого вивчати, але саме навколо `Math` живуть класичні пастки: `Math.round(-2.5)` дорівнює `-2`, `Math.max()` без аргументів — `-Infinity`, `Math.sin(Math.PI)` не нуль, а `Math.max(...bigArray)` падає з переповненням стека. Ця нотатка проходить усі 8 констант і 36 методів (Node.js 24), пояснює граничні випадки і дає перевірені шаблони: `clamp`, `lerp`, округлення до кроку, остача з правильним знаком. Як влаштовані самі числа з плаваючою комою — у [02-floating-point-and-precision.md](02-floating-point-and-precision.md), випадкові числа — у [03-random-numbers.md](03-random-numbers.md).
 
-Пов'язані нотатки: [02-floating-point-and-precision.md](02-floating-point-and-precision.md), [03-random-numbers.md](03-random-numbers.md), [type-coercion.md](../type-coercion.md), [03 Бітові операції.md](../../../../computer-architecture/03%20Бітові%20операції.md).
+Пов'язані нотатки: [02-floating-point-and-precision.md](02-floating-point-and-precision.md), [03-random-numbers.md](03-random-numbers.md), [type-coercion.md](../type-coercion.md), [07 Бітові операції.md](../../../../computer-architecture/07%20Бітові%20операції.md).
 
 ## 1. Що таке Math
 
@@ -343,7 +343,7 @@ console.log(Math.fround(0.1), Math.fround(5.5), Math.fround(16777217), Math.f16r
 - `Math.imul` потрібен для хеш-функцій і генераторів випадкових чисел: звичайне множення великих 32-бітних чисел перевищує 2⁵³ і втрачає молодші біти.
 - `Math.fround` показує, що зберігається у `Float32Array`; `Math.f16round` — у `Float16Array` (максимум 65504, більше — `Infinity`).
 
-Про біти докладно — у [03 Бітові операції.md](../../../../computer-architecture/03%20Бітові%20операції.md).
+Про біти докладно — у [07 Бітові операції.md](../../../../computer-architecture/07%20Бітові%20операції.md).
 
 ## 10. Перетворення аргументів
 
