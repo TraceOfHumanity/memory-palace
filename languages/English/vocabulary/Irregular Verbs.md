@@ -2,7 +2,7 @@
 
 Для Past Simple потрібна форма **V2**, для Perfect і пасиву — **V3**. Правильні дієслова додають -ed, а неправильні змінюються і їх треба вчити.
 
-Пов'язані нотатки: [[07 Past Simple|Past Simple]], [[05 Present Perfect|Present Perfect]], [[09 Past Perfect|Past Perfect]], [[Passive Voice]], [[Часи англійської — зміст|Часи англійської]].
+Пов'язані нотатки: [[07 Past Simple|Past Simple]], [[05 Present Perfect|Present Perfect]], [[09 Past Perfect|Past Perfect]], [[15 Пасив і каузатив|Пасив і каузатив]], [[Часи англійської — зміст|Часи англійської]].
 
 ## 0. Теорія: скільки їх, звідки вони і навіщо різні форми
 

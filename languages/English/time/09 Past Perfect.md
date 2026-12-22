@@ -2,7 +2,7 @@
 
 Past Perfect — «минуле в минулому». Він показує, що дія відбулася **раніше за інший момент або іншу подію в минулому**, і дає розповіді глибину: Past Simple рухає сюжет уперед, а Past Perfect дозволяє озирнутися назад — до причини, до того, що вже сталося до цього моменту, до досвіду, який людина мала на той час. Форма — *had + V3* для всіх осіб. Past Perfect також працює в непрямій мові, в умовних третього типу і після *wish* для жалю про минуле. Нотатка пояснює значення Past Perfect, форму, коли він обов'язковий, а коли зайвий, маркери, *hardly / no sooner* та порівняння з Past Simple і Present Perfect.
 
-Пов'язані нотатки: [[05 Present Perfect|Present Perfect]], [[07 Past Simple|Past Simple]], [[10 Past Perfect Continuous|Past Perfect Continuous]], [[21 Узгодження часів|Узгодження часів]], [[22 Часи в розповіді і практика|Часи в розповіді і практика]], [[Conditionals]], [[Часи англійської — зміст]].
+Пов'язані нотатки: [[05 Present Perfect|Present Perfect]], [[07 Past Simple|Past Simple]], [[10 Past Perfect Continuous|Past Perfect Continuous]], [[21 Узгодження часів|Узгодження часів]], [[22 Часи в розповіді і практика|Часи в розповіді і практика]], [[16 Умовні речення|Умовні речення]], [[Часи англійської — зміст]].
 
 ---
 
@@ -91,7 +91,7 @@ V3 — як у [[05 Present Perfect|Present Perfect]]; неправильні �
 - *wish* / *if only*: *I wish I had studied harder. If only we had left earlier!*
 - *would rather*, *as if*: *I'd rather you hadn't told him. He looked as if he had seen a ghost.*
 
-Детально — [[Conditionals]].
+Детально — [[16 Умовні речення|Умовні речення]].
 
 ### 3.8. Нездійснені надії й наміри
 

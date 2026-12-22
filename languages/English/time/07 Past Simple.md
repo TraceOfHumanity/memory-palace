@@ -164,7 +164,7 @@ She went.     She didn't go.      Did she go?
 
 Після *if* (другий тип умовних), *wish*, *it's time*, *would rather*, *as if* форма Past Simple означає уявне **зараз**:
 
-*If I had more time, I'd learn Spanish. I wish I knew the answer. It's time we left. I'd rather you stayed. He talks as if he owned the place.* Для *be* часто *were* для всіх осіб: *If I were you…* Докладно: [[Conditionals]].
+*If I had more time, I'd learn Spanish. I wish I knew the answer. It's time we left. I'd rather you stayed. He talks as if he owned the place.* Для *be* часто *were* для всіх осіб: *If I were you…* Докладно: [[16 Умовні речення|Умовні речення]].
 
 ---
 
