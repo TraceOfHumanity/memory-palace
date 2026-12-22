@@ -36,7 +36,7 @@ Vitest — тест-раннер для JavaScript і TypeScript, побудов
 
 ## Пов'язані розділи
 
-- [[playwright|Playwright]] — наскрізні (end-to-end) тести в справжньому браузері.
+- [[Playwright — зміст|Playwright]] — наскрізні (end-to-end) тести в справжньому браузері.
 - [[TypeScript — зміст]] — типи, які перевіряє нотатка 17.
 - [[13-testing|NestJS: тестування]] — модульні й e2e-тести застосунку на NestJS.
 - [[Git — зміст]] — `--changed` і робота з гілками в CI.

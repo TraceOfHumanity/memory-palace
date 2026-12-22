@@ -196,7 +196,7 @@ Regression і smoke — не рівні, а **мета**: регресійним
 
 Піраміда тестів: багато unit, менше integration, кілька e2e. Логіка — що вищий рівень, то повільніший, крихкіший і дорожчий тест. «Тестовий трофей» (Kent C. Dodds) зміщує центр ваги в integration: статичний аналіз → трохи unit → **багато integration** → кілька e2e, бо integration-тест ближчий до того, як код реально використовують. Обидві моделі згодні в головному: e2e мало, а основну масу становлять швидкі тести, що запускаються щоразу.
 
-Vitest покриває unit, integration і component (у jsdom або в справжньому браузері через Browser Mode). Повноцінні e2e зазвичай пишуть у Playwright (див. [[playwright|Playwright]]).
+Vitest покриває unit, integration і component (у jsdom або в справжньому браузері через Browser Mode). Повноцінні e2e зазвичай пишуть у Playwright (див. [[Playwright — зміст|Playwright]]).
 
 ---
 
