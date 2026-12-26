@@ -340,12 +340,29 @@
 
 ### Math і числа в JavaScript
 
-- **Статус:** повністю покрито (2026-12-12).
-- **Де:** [computer-science/programming/js/common/math](computer-science/programming/js/common/math/Math%20у%20JavaScript%20—%20зміст.md) — 3 нотатки і зміст; стара нотатка `math.md` замінена ними.
+- **Статус:** повністю покрито (2026-12-12, доповнено 2026-12-26).
+- **Де:** [computer-science/programming/js/common/math](computer-science/programming/js/common/math/Math%20у%20JavaScript%20—%20зміст.md) — 4 нотатки і зміст; стара нотатка `math.md` замінена ними.
 
 - **Об'єкт Math** (2026-12-12): [01-math-object.md](computer-science/programming/js/common/math/01-math-object.md) — константи і всі 36 функцій, округлення, `min`/`max`, логарифми, тригонометрія, `clz32`/`imul`/`fround`/`f16round`, шаблони.
 - **Плаваюча кома і точність** (2026-12-12): [02-floating-point-and-precision.md](computer-science/programming/js/common/math/02-floating-point-and-precision.md) — IEEE 754, безпечні цілі, ULP, `NaN` і `-0`, допуски, округлення до знаків, гроші, сумування Кехена, `BigInt`.
 - **Випадкові числа** (2026-12-12): [03-random-numbers.md](computer-science/programming/js/common/math/03-random-numbers.md) — діапазони, Фішер — Єйтс, `crypto`, зміщення за модулем, розподіли, резервуарна вибірка, генератори із зерном.
+- **Прикладна математика** (2026-12-26): [04-applied-math.md](computer-science/programming/js/common/math/04-applied-math.md) — подільність, відсотки й кредити, статистика, easing, кути, вектори, матриці, геометрія на екрані, чисельні методи, `Math.sumPrecise`.
+
+### Змінні, області видимості й контекст виконання в JavaScript
+
+- **Статус:** повністю покрито (2026-12-26).
+- **Де:** [variables-and-execution-context](computer-science/programming/js/common/variables-and-execution-context/Змінні%20й%20контекст%20виконання%20—%20зміст.md) — 3 нотатки і зміст.
+
+- **Змінні var, let і const** (2026-12-26): [01 Змінні var, let і const.md](computer-science/programming/js/common/variables-and-execution-context/01%20Змінні%20var,%20let%20і%20const.md) — прив'язка, три події, цикли, копіювання й посилання, деструктуризація, чотири «порожньо», `using`.
+- **Області видимості** (2026-12-26): [02 Області видимості.md](computer-science/programming/js/common/variables-and-execution-context/02%20Області%20видимості.md) — ланцюжок, лексичність, затінення, глобальна область і `<script>`, модулі, параметри, `eval` і `with`.
+- **Контекст виконання і hoisting** (2026-12-26): [03 Контекст виконання і hoisting.md](computer-science/programming/js/common/variables-and-execution-context/03%20Контекст%20виконання%20і%20hoisting.md) — фази, підняття, TDZ, зіткнення імен, стек викликів, `await`, V8, трамплін.
+
+### Колбеки в JavaScript
+
+- **Статус:** повністю покрито (2026-12-26).
+- **Де:** [callbacks.md](computer-science/programming/js/common/callbacks/callbacks.md) — одна велика нотатка й 50 задач.
+
+- **Колбеки** (2026-12-26): [callbacks.md](computer-science/programming/js/common/callbacks/callbacks.md) — договір колбека, синхронні й асинхронні, «помилка першою», Zalgo, послідовно й паралельно, `once` і таймаут, `promisify`, події, debounce і throttle, стек, TypeScript і React.
 
 ### Ключове слово this у JavaScript
 

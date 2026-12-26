@@ -2,7 +2,7 @@
 
 `this` — найвідоміша пастка JavaScript, хоча правило одне й коротке: **це прихований аргумент**. Функція `greet(text)` насправді приймає два значення: `text` у дужках і `this` — «того, хто зліва від крапки». Забули крапку — забули передати аргумент. Уся плутанина звідси.
 
-Пов'язані нотатки: [scope.md](variables-and-execution-context/scope.md), [closures.md](closures.md), [prototypal-inheritance.md](prototypal-inheritance.md), [Proxy.md](data-structures/Proxy/Proxy.md), [декоратор](../patterns/decorator.md).
+Пов'язані нотатки: [[02 Області видимості|Області видимості]], [closures.md](closures.md), [callbacks.md](callbacks/callbacks.md), [prototypal-inheritance.md](prototypal-inheritance.md), [Proxy.md](data-structures/Proxy/Proxy.md), [декоратор](../patterns/decorator.md).
 
 Приклади — файли CommonJS у Node.js **без** strict mode, якщо не сказано інше.
 

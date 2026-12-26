@@ -2,7 +2,7 @@
 
 `Math.random()` повертає дробове число з `[0, 1)` — і цього досить для анімацій та ігор, але не для паролів, токенів і криптографії. З одного числа треба вміти отримати ціле в діапазоні без зміщення, вибрати елемент, перемішати масив, вибрати з вагами, отримати нормальний розподіл, а для тестів і процедурної генерації — **відтворювану** послідовність із зерном (seed). Ця нотатка розбирає, як влаштовані генератори псевдовипадкових чисел, типові помилки зі зміщенням (biased shuffle, modulo bias), криптографічно стійкі джерела (`crypto.getRandomValues`, `crypto.randomUUID`, `crypto.randomInt`) і алгоритми вибірки. Функції `Math` — у [01-math-object.md](01-math-object.md), будова чисел — у [02-floating-point-and-precision.md](02-floating-point-and-precision.md).
 
-Пов'язані нотатки: [01-math-object.md](01-math-object.md), [02-floating-point-and-precision.md](02-floating-point-and-precision.md), [04-bit-tricks.md](../../../../architecture/08%20Бітові%20трюки.md).
+Пов'язані нотатки: [01-math-object.md](01-math-object.md), [02-floating-point-and-precision.md](02-floating-point-and-precision.md), [08 Бітові трюки.md](../../../../architecture/08%20Бітові%20трюки.md).
 
 Генератор `mulberry32` (розділ 6) дає відтворювану послідовність із зерна, тому він використовується всюди, де важливий конкретний результат; для `Math.random()` перевіряються властивості: діапазон, середнє, частоти.
 

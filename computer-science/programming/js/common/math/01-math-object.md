@@ -2,7 +2,7 @@
 
 `Math` — вбудований об'єкт-простір імен з математичними константами і функціями: округлення, мінімум і максимум, степені й корені, логарифми, тригонометрія, гіперболічні й бітові утиліти. Це не конструктор і не клас: `new Math()` неможливий, а всі члени — статичні. Здається, тут нема чого вивчати, але саме навколо `Math` живуть класичні пастки: `Math.round(-2.5)` дорівнює `-2`, `Math.max()` без аргументів — `-Infinity`, `Math.sin(Math.PI)` не нуль, а `Math.max(...bigArray)` падає з переповненням стека. Ця нотатка проходить усі 8 констант і 36 методів (Node.js 24), пояснює граничні випадки і дає перевірені шаблони: `clamp`, `lerp`, округлення до кроку, остача з правильним знаком. Як влаштовані самі числа з плаваючою комою — у [02-floating-point-and-precision.md](02-floating-point-and-precision.md), випадкові числа — у [03-random-numbers.md](03-random-numbers.md).
 
-Пов'язані нотатки: [02-floating-point-and-precision.md](02-floating-point-and-precision.md), [03-random-numbers.md](03-random-numbers.md), [type-coercion.md](../type-coercion.md), [07 Бітові операції.md](../../../../architecture/07%20Бітові%20операції.md).
+Пов'язані нотатки: [02-floating-point-and-precision.md](02-floating-point-and-precision.md), [03-random-numbers.md](03-random-numbers.md), [04-applied-math.md](04-applied-math.md), [type-coercion.md](../type-coercion.md), [07 Бітові операції.md](../../../../architecture/07%20Бітові%20операції.md).
 
 ## 1. Що таке Math
 
@@ -436,7 +436,7 @@ console.log(dist({ x: 0, y: 0 }, { x: 3, y: 4 }), angleDeg({ x: 0, y: 0 }, { x: 
 | `Math.sin(30)` — синус 30° | аргумент у радіанах: `Math.sin(30 * Math.PI / 180)` |
 | `Math.max(arr)` | `Math.max(...arr)` або `reduce` для великих масивів |
 | `Math.max(...millionItems)` | цикл або `reduce` — spread переповнює стек |
-| `x | 0` для великих чисел | `Math.trunc(x)` |
+| `x \| 0` для великих чисел | `Math.trunc(x)` |
 | `-7 % 3 === 2` | `-1`; модуль — `((a % n) + n) % n` |
 | `Math.atan(y / x)` для кута точки | `Math.atan2(y, x)` |
 | `Math.sin(Math.PI) === 0` | порівняння з допуском |
