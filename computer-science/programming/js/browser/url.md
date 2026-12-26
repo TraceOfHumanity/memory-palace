@@ -1,6 +1,6 @@
-# Адресний рядок браузера: URL, параметри, заголовки, кодування, Fetch і Axios
+# Адресний рядок браузера: URL, параметри, керування з JavaScript, заголовки, кодування, Fetch і Axios
 
-Нотатка для тих, хто ніколи не працював з цією темою: від «що я пишу в адресному рядку» до «як з коду надіслати запит із заголовками й параметрами та як усе правильно закодувати». Протокол HTTP і HTTPS докладно описано в [http-https.md](../../../networks/http-https.md), загальну картину мережі — в [internet.md](../../../networks/internet.md), тут — усе разом: адреса, параметри, кодування, заголовки, `fetch` до дрібниць, CORS, Node.js і Axios.
+Нотатка для тих, хто ніколи не працював з цією темою: від «що я пишу в адресному рядку» до «як з коду надіслати запит із заголовками й параметрами та як усе правильно закодувати». Протокол HTTP і HTTPS докладно описано в [http-https.md](../../../networks/http-https.md), загальну картину мережі — в [internet.md](../../../networks/internet.md), тут — усе разом: адреса, параметри, керування адресним рядком і історією, кодування, заголовки, `fetch` до дрібниць, CORS, Node.js і Axios.
 
 ---
 
@@ -128,9 +128,7 @@ new URL('/no-base')
 
 **Punycode** — спосіб записати ім'я з не-ASCII літерами латинкою з префіксом `xn--`. У адресному рядку ви бачите `київ.укр`, але DNS отримує `xn--b1alf1j.xn--j1amh`.
 
-## 3. Як читати й змінювати адресу в JavaScript (браузер)
-
-### 3.1. Об'єкт `location`
+## 3. Поточна адреса: об'єкт `location`
 
 На сторінці `http://localhost:4200/a/b/page.html?x=1&y=two%20words&x=3#section-2`:
 
@@ -150,32 +148,7 @@ new URL('/no-base')
 
 Параметри з адресного рядка: `Object.fromEntries(new URLSearchParams(location.search))` → `{ x: '3', y: 'two words' }` (повторний ключ `x` перезаписується останнім значенням; щоб зберегти всі — `getAll('x')`).
 
-### 3.2. Перехід на іншу адресу
-
-| Дія | Що відбувається |
-|---|---|
-| `location.href = '/other'` або `location.assign('/other')` | перехід із записом в історію, сторінка перезавантажується |
-| `location.replace('/other')` | перехід **без** запису в історію (кнопка «Назад» не повертає) |
-| `location.reload()` | перезавантажити |
-| `location.hash = 'top'` | змінює лише фрагмент: **без** перезавантаження, додає запис в історію |
-
-### 3.3. History API: змінити адресу без перезавантаження
-
-Односторінкові застосунки (React, Vue) змінюють адресний рядок, не завантажуючи сторінку наново:
-
-```js
-history.pushState({ a: 1 }, '', '/pushed/path?z=9#h')
-history.replaceState(null, '', '?replaced=1')
-```
-
-| Метод | Дія |
-|---|---|
-| `pushState(state, '', url)` | додає запис в історію й змінює адресу; запит на сервер **не** надсилається |
-| `replaceState(state, '', url)` | змінює адресу в поточному записі |
-| `history.state` | об'єкт стану, переданий у `pushState` (`{ a: 1 }`) |
-| подія `popstate` | спрацьовує при «Назад»/«Вперед» |
-
-Адреса в `pushState` має бути того ж origin, що й сторінка. Спробувавши перекинути на чужий домен, отримаєте `SecurityError`.
+Переходи, зміна адреси без перезавантаження, маршрутизатор і стан в адресі — у розділі 7.
 
 ## 4. Клас `URL`: розбір і побудова адрес
 
@@ -302,14 +275,390 @@ fetch(`${base}/json?q=${'a&b'}`)
 
 → на сервер приходить `/json?q=a&b`: сервер бачить **два** параметри — `q=a` і `b=`. Це не лише помилка, а й вектор атак: користувач може підсунути `&role=admin` в одне з полів. Правило: **у шаблонних рядках кожне значення — через `encodeURIComponent`, або одразу `URL`/`URLSearchParams`**.
 
-## 7. Фрагмент і односторінкові застосунки
+## 7. Керування адресним рядком
 
-Фрагмент (`#...`) не надсилається на сервер, тому:
+Ви відфільтрували товари, надіслали другові посилання — а він бачить порожню сторінку. Або натиснули «Назад» — і вилетіли із сайту. Застосунок **забув записати свій стан в адресу**. Адресний рядок — це пам'ять сторінки, яку можна скопіювати, зберегти в закладки й перегорнути назад.
+
+### 7.1. Уся тема в одній таблиці
+
+| Хочу | Код | Сторінка вантажиться? | Новий запис в історії? |
+|---|---|---|---|
+| Прочитати адресу | `location.href`, `new URL(location.href)` | — | — |
+| Перейти | `location.assign('/cart')` | так | так |
+| Перейти без повернення | `location.replace('/login')` | так | ні |
+| Перезавантажити | `location.reload()` | так | ні |
+| Змінити адресу тихо | `history.pushState(state, '', url)` | **ні** | **так** |
+| Виправити адресу тихо | `history.replaceState(state, '', url)` | **ні** | ні |
+| До якоря | `location.hash = 'reviews'` | ні | так |
+| Назад, уперед | `history.back()`, `.forward()`, `.go(-2)` | залежить | ні |
+| Перехопити все разом | `navigation.addEventListener('navigate', …)` | як вирішите | як вирішите |
+| Нова вкладка | `window.open(url, '_blank', 'noopener')` | в іншій вкладці | — |
+
+**Чого не можна:** змінити домен без справжнього переходу; прочитати адреси інших сайтів з історії; дізнатися, що людина друкує в рядку. Інакше будь-яка сторінка вдавала б банк.
+
+### 7.2. Читати: живий об'єкт і знімок
+
+```js
+const url = new URL(location.href);
+url.pathname;
+url.searchParams.get('page');
+url.searchParams.getAll('tag');
+url.hash;
+```
+
+- `location` — **живий** об'єкт: щойно адреса зміниться, він покаже нову. `new URL(location.href)` — **знімок**: змінюйте його скільки завгодно, рядок не зрушить.
+- `location.searchParams` не існує — лише рядок `location.search`.
+- Параметри — завжди **рядки** й завжди від чужих рук. `?page=abc`, `?page=-5`, `?page=1e9` хтось колись надішле.
+
+```js
+const readPage = (params) => {
+  const page = Number(params.get('page') ?? 1);
+  return Number.isInteger(page) && page >= 1 && page <= 1000 ? page : 1;
+};
+```
+
+### 7.3. Перейти: `location`
+
+Присвоєння `location.href = x` — те саме, що `assign(x)`. Але перехід **не миттєвий**: рядок після присвоєння ще виконається, а `location.search` ще старий.
+
+```js
+if (!user) {
+  location.replace('/login');
+  return;
+}
+```
+
+- Запис у `location.search` чи `location.pathname` — теж **справжній перехід** із завантаженням. Причому новий `pathname` залишає старі параметри.
+- `replace` — для перенаправлень: інакше «Назад» повертає на сторінку, яка знову викидає вперед.
+- Перехід на ту саму адресу працює як оновлення.
+
+### 7.4. Змінити без завантаження: History API
+
+Історія вкладки — **стопка карток**. На кожній — адреса й прихований об'єкт `state`.
+
+```js
+history.pushState({ from: 'list' }, '', '/items/42');
+history.replaceState(null, '', '?sort=price');
+```
+
+Правила, які треба знати напам'ять:
+
+1. **Запиту на сервер немає.** Браузер навіть не перевіряє, чи така адреса існує. Оновить людина сторінку — запит піде, і сервер **мусить** уміти віддати застосунок за цією адресою. Інакше 404.
+2. **Вигляд не міняється.** `pushState` міняє лише рядок. Намалювати нове — ваша робота.
+3. **`popstate` від `pushState` не спрацьовує** — лише від «Назад», «Уперед» і переходу до якоря.
+4. **Той самий origin.** Інший домен чи порт — `SecurityError`.
+5. **`state` копіюється** структурним клонуванням: `Date` і `Map` можна, функцію — `DataCloneError`. Він переживає перезавантаження, але не передається з посиланням. Прочитати — `history.state`.
+6. **Новий запис стирає «Уперед».** Повернулися на два кроки й зробили `pushState` — попереднє майбутнє зникло.
+7. Відносна адреса рахується від поточної **або від `<base href>`**.
+8. Другий аргумент — давня назва, браузери її ігнорують. Заголовок міняйте самі: `document.title`.
+
+**push чи replace?** Запитайте: «чи захоче людина **повернутися** сюди кнопкою „Назад“?»
+
+| Подія | Що |
+|---|---|
+| Відкрили товар, вкладку, сторінку 2 | `push` |
+| Друкують у пошуку, тягнуть повзунок | `replace` |
+| Виправили хибний параметр | `replace` |
+| Застосували фільтр | зазвичай `push` |
+
+### 7.5. Слухати зміни
+
+```js
+addEventListener('popstate', (event) => {
+  render(location.href, event.state);
+});
+```
+
+- `history.back()` **асинхронна**: одразу після виклику адреса ще стара.
+
+### 7.6. Фрагмент `#…`
+
+Фрагмент (`#…`) не надсилається на сервер. Навіщо він:
+
 - `#section-2` — якір: браузер прокручує до елемента з `id="section-2"`;
 - у старих односторінкових застосунках `#/route` слугував маршрутом;
 - токени з OAuth-перенаправлень інколи повертаються у фрагменті, щоб не потрапити в журнали сервера.
 
-Прочитати: `location.hash`; відреагувати на зміну: подія `hashchange`. Параметри у фрагменті розбирають вручну: `new URLSearchParams(location.hash.slice(1))`.
+Прочитати: `location.hash`; параметри у фрагменті розбирають вручну: `new URLSearchParams(location.hash.slice(1))`.
+
+- Клацнули `<a href="#b">` — прийде `popstate` (зі `state: null`), а потім `hashchange`.
+- `hashchange` має `oldURL` і `newURL`. Від `pushState` він не приходить, навіть якщо змінився лише якір.
+- `pushState(null, '', '#b')` **не прокручує** до елемента й не оновлює `:target`. Хочете прокрутку — `location.hash = 'b'` або `element.scrollIntoView()`.
+- `location.hash = ''` лишає в адресі `#`. Прибрати зовсім: `history.replaceState(null, '', location.pathname + location.search)`.
+
+### 7.7. Маршрутизатор власноруч
+
+Саме це роблять усередині React Router і Vue Router:
+
+```js
+const view = document.querySelector('#view');
+
+const routes = [
+  { path: '/shop', title: 'All items', page: ({ url }) => `List q=${url.searchParams.get('q') ?? ''} sort=${url.searchParams.get('sort') ?? ''}` },
+  { path: '/shop/items/:id', title: 'Item', page: ({ id }) => `Item ${id}` },
+].map((route) => ({ ...route, pattern: new URLPattern({ pathname: route.path }) }));
+
+const render = () => {
+  const url = new URL(location.href);
+  for (const { pattern, title, page } of routes) {
+    const match = pattern.exec({ pathname: url.pathname });
+    if (!match) continue;
+    document.title = title;
+    view.textContent = page({ url, ...match.pathname.groups });
+    return;
+  }
+  document.title = 'Not found';
+  view.textContent = 'Not found';
+};
+
+const go = (href, { replace = false } = {}) => {
+  history[replace ? 'replaceState' : 'pushState'](null, '', href);
+  render();
+};
+
+document.addEventListener('click', (event) => {
+  const link = event.target.closest('a[href]');
+  if (!link || event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (link.target && link.target !== '_self') return;
+  if (link.hasAttribute('download') || link.origin !== location.origin) return;
+  const samePage = link.pathname === location.pathname && link.search === location.search;
+  if (samePage && link.hash) return;
+  event.preventDefault();
+  go(link.href, { replace: link.href === location.href });
+  scrollTo(0, 0);
+  view.focus();
+});
+
+addEventListener('popstate', render);
+render();
+```
+
+Половина коду — про те, **коли не втручатися**. Людина натиснула Ctrl або ⌘ — хоче нову вкладку. Середня кнопка миші, `download`, `target="_blank"`, чужий сайт — віддайте браузерові. Забути про це — найпоширеніша вада саморобних маршрутизаторів.
+
+Посилання мають бути справжніми `<a href>`: їх можна відкрити в новій вкладці, скопіювати, і їх бачать пошуковики. Після зміни сторінки оновіть `document.title` і перенесіть **фокус**: інакше читач з екрана мовчить, ніби нічого не сталося.
+
+### 7.8. Стан в адресі: фільтри, пошук, сторінки
+
+**Адреса — єдине джерело правди.** Не «оновити фільтр і ще й адресу», а «оновити адресу й намалювати за нею».
+
+```js
+const form = document.querySelector('#filters');
+
+const setParams = (changes, options) => {
+  const url = new URL(location.href);
+  for (const [name, value] of Object.entries(changes)) {
+    if (value === '' || value == null) url.searchParams.delete(name);
+    else url.searchParams.set(name, value);
+  }
+  go(url, options);
+};
+
+const readForm = () => {
+  const params = new URLSearchParams(location.search);
+  for (const field of form.elements) field.value = params.get(field.name) ?? '';
+};
+
+form.elements.q.addEventListener('input', (event) => setParams({ q: event.target.value }, { replace: true }));
+form.elements.sort.addEventListener('change', (event) => setParams({ sort: event.target.value }));
+form.addEventListener('submit', (event) => event.preventDefault());
+addEventListener('popstate', () => { readForm(); render(); });
+
+readForm();
+render();
+```
+
+- Порожнє значення — **прибрати** параметр: `/shop`, а не `/shop?q=&sort=`.
+- Друкування — `replace`, інакше «Назад» стиратиме по літері. Частих змін браузер не любить: після кількох сотень поспіль Chrome мовчки відкидає зайві, інші можуть кинути `SecurityError`. Тому — затримка 200–300 мс.
+- `searchParams.set` переписує **весь** рядок параметрів у своєму стилі: `%20` стане `+`, а `flag` — `flag=`.
+
+**Що класти в адресу:** усе, чим варто поділитися: пошук, фільтр, сторінку, відкриту вкладку. **Не класти:** токени, паролі, особисті дані. Адреса лишається в історії, журналах серверів і заголовку `Referer`.
+
+| Де тримати стан | Живе | Видно в посиланні |
+|---|---|---|
+| Параметри адреси | доки є адреса | так |
+| `history.state` | запис історії цієї вкладки | ні |
+| `sessionStorage` | вкладку | ні |
+| `localStorage` | доки не зітруть | ні |
+
+### 7.9. Navigation API: новий спосіб
+
+History API слухає лише частину переходів, тому й доводиться ловити клацання. Navigation API дає **одну подію на всі**: посилання, форми, «Назад», `location.href = …`, навіть `pushState`.
+
+```js
+navigation.addEventListener('navigate', (event) => {
+  const url = new URL(event.destination.url);
+  if (!event.canIntercept || event.hashChange) return;
+  if (event.downloadRequest !== null || event.formData) return;
+  if (!url.pathname.startsWith('/shop')) return;
+  event.intercept({
+    async handler() {
+      const response = await fetch(`/api${url.pathname}`, { signal: event.signal });
+      view.textContent = await response.text();
+    },
+  });
+});
+```
+
+- `intercept` скасовує завантаження, міняє адресу й **сам** подбає про фокус і прокрутку.
+- `event.signal` спрацьовує, коли людина пішла далі, не дочекавшись: старий запит скасовано, і повільна відповідь не затре нової сторінки.
+- Адреса міняється **до** завершення `handler`. Якщо він упав, адреса лишиться новою, а прийде `navigateerror`: покажіть помилку.
+- `event.navigationType`: `push`, `replace`, `reload`, `traverse`.
+
+```js
+const { committed, finished } = navigation.navigate('/shop/items/42', { state: { from: 'list' } });
+await committed;
+await finished;
+
+navigation.currentEntry.getState();
+navigation.entries().map((entry) => entry.url);
+await navigation.traverseTo(key).finished;
+```
+
+`committed` — адреса змінилася; `finished` — сторінка готова. Нарешті видно весь список **власних** записів, є `canGoBack` і сталий `key`. Стан тут **окремий** від `history.state`.
+
+**Підтримка:** Navigation API є в усіх головних браузерах із січня 2026 року, `URLPattern` — з вересня 2025-го. Для старіших — перевірка `'navigation' in window` і History API.
+
+### 7.10. `URLPattern`: розпізнати адресу
+
+```js
+const pattern = new URLPattern({ pathname: '/users/:id(\\d+)' });
+pattern.test('https://a.com/users/42');
+pattern.exec('https://a.com/users/42').pathname.groups.id;
+```
+
+| Взірець | Збігається |
+|---|---|
+| `/users/:id` | `/users/42`, але не `/users/42/` |
+| `/users/:id(\\d+)` | лише цифри |
+| `/docs/:lang?/intro` | `/docs/intro`, `/docs/uk/intro` |
+| `/files/*` | усе всередині, група `0` |
+| `/users/:id{/}?` | з кінцевою скісною й без |
+
+Групи повертаються **закодованими**: застосуйте `decodeURIComponent` — і зловіть помилку, якщо в адресі сміття на зразок `%zz`.
+
+### 7.11. Прокрутка, кеш «Назад» і вихід зі сторінки
+
+- **Прокрутка.** Браузер сам пам'ятає місце для кожного запису. Якщо вміст з'являється пізніше, відновлювати нема куди: `history.scrollRestoration = 'manual'` і власний облік у `sessionStorage`.
+- **bfcache.** «Назад» часто повертає сторінку **замороженою**, зі старими змінними, — скрипт не починається знову. Освіжити дані: `addEventListener('pageshow', (e) => { if (e.persisted) refresh(); })`. Обробник `unload` вимикає цей кеш — беріть `pagehide`.
+- **«Незбережені зміни».**
+
+```js
+const warn = (event) => event.preventDefault();
+const setDirty = (dirty) => (dirty ? addEventListener : removeEventListener)('beforeunload', warn);
+```
+
+Власний текст показати не можна, і питання з'явиться лише тоді, коли людина вже взаємодіяла зі сторінкою. На перехід усередині односторінкового застосунку `beforeunload` не реагує — перевіряйте в маршрутизаторі.
+
+- **Посилання на текст:** `#:~:text=free%20shipping` підсвітить фразу. Скрипт цієї частини не бачить: браузер її прибирає.
+
+### 7.12. Безпека
+
+**Відкрите перенаправлення.** `/login?next=/cart` після входу веде на `next`. А якщо там чужий сайт? Людина бачила ваш домен і довіряє сторінці, що просить пароль. Перевірка «починається зі скісної» не рятує: `//evil.com` і `/\evil.com` — чужі адреси.
+
+```js
+const safeNext = (value, base = location.origin) => {
+  const target = value ?? '/';
+  const url = URL.canParse(target, base) ? new URL(target, base) : null;
+  return url?.origin === base ? url.pathname + url.search + url.hash : '/';
+};
+```
+
+- **`javascript:`** — `location.href = value` із чужим рядком виконає код. Пропускайте лише `http:` і `https:`.
+- **XSS:** значення з адреси — у `textContent`, ніколи в `innerHTML`.
+- **Якір і посилання для входу:** токен у `#` не йде на сервер, але його бачать скрипти сторінки. Прочитали — одразу приберіть через `replaceState`.
+- **`noopener`:** сучасні браузери вмикають його для `target="_blank"` самі; для `window.open` вказуйте явно.
+- **Вкладена рамка** має власну адресу, але **спільну** з вікном історію: «Назад» може повернути її, а не сторінку.
+
+### 7.13. Кілька способів думати
+
+| Модель | Картина |
+|---|---|
+| **Закладка в книжці** | адреса каже, де відкрити; книжка — застосунок |
+| **Стопка карток** | `push` кладе згори, `replace` переписує верхню, «Назад» піднімає |
+| **Формула** | сторінка = f(адреса): та сама адреса — та сама картинка |
+| **Швейцар** | `navigate`: один вхід, крізь який ідуть усі |
+
+### 7.14. Ключовий приклад: сортування за ціною, яке переживе оновлення, «Назад» і посилання, — трьома способами
+
+**Спосіб 1 — перехід.** `<form method="get"><select name="sort">` ✓. Без жодного рядка JavaScript браузер сам складе `?sort=price`. Ціна — повне завантаження.
+
+**Спосіб 2 — History API.** `setParams({ sort: 'price' })` + `popstate` ✓. Плавно; самі ловимо клацання й «Назад».
+
+**Спосіб 3 — Navigation API.** Лишаємо **звичайну** форму зі способу 1, а `navigate` перехоплює її відправлення ✓. Нема JavaScript чи підтримки — працює спосіб 1.
+
+**Урок:** усі три дають **однакову адресу** `/shop?sort=price`. Спроєктуйте спершу адреси, а вже потім — спосіб.
+
+```js
+const createHistory = (start) => {
+  const cards = [{ url: new URL(start), state: null }];
+  let at = 0;
+  const listeners = [];
+  const resolve = (href) => {
+    const url = new URL(href, cards[at].url);
+    if (url.origin !== cards[at].url.origin) throw new Error('SecurityError');
+    return url;
+  };
+  return {
+    push(state, href) { cards.splice(at + 1, Infinity, { url: resolve(href), state: structuredClone(state) }); at++; },
+    replace(state, href) { cards[at] = { url: resolve(href), state: structuredClone(state) }; },
+    go(step) { if (step && cards[at + step]) { at += step; listeners.forEach((f) => f(cards[at].state)); } },
+    onPop: (f) => listeners.push(f),
+    show: () => `${cards.map((c, i) => (i === at ? `[${c.url.pathname}${c.url.search}]` : c.url.pathname + c.url.search)).join(' ')}`,
+  };
+};
+const h = createHistory('https://shop.example/shop');
+h.onPop((state) => console.log('popstate', JSON.stringify(state)));
+h.push({ n: 1 }, '/shop/items/42');
+h.push({ n: 2 }, '?color=red');
+console.log(h.show());
+h.replace({ n: 3 }, '?color=blue');
+h.go(-1);
+console.log(h.show());
+h.push(null, '/cart');
+console.log(h.show());
+try { h.push(null, 'https://evil.com/'); } catch (error) { console.log(error.message); }
+
+const safeNext = (value, base) => {
+  const target = value ?? '/';
+  const url = URL.canParse(target, base) ? new URL(target, base) : null;
+  return url?.origin === base ? url.pathname + url.search + url.hash : '/';
+};
+for (const next of ['/cart?x=1', '//evil.com', '/\\evil.com', 'https://shop.example@evil.com/', 'javascript:alert(1)', null]) console.log(String(next).padEnd(32), '->', safeNext(next, 'https://shop.example'));
+
+const update = (href, changes) => {
+  const url = new URL(href);
+  for (const [name, value] of Object.entries(changes)) value === '' || value == null ? url.searchParams.delete(name) : url.searchParams.set(name, value);
+  return url.pathname + url.search;
+};
+console.log(update('https://shop.example/shop?q=green%20tea&page=3', { page: '', sort: 'price' }));
+const groups = (pathname, path) => new URLPattern({ pathname }).exec({ pathname: path })?.pathname.groups;
+console.log(groups('/users/:id(\\d+)', '/users/42')?.id, groups('/users/:id(\\d+)', '/users/abc'), groups('/users/:id', '/users/42/'));
+```
+
+```
+/shop /shop/items/42 [/shop/items/42?color=red]
+popstate {"n":1}
+/shop [/shop/items/42] /shop/items/42?color=blue
+/shop /shop/items/42 [/cart]
+SecurityError
+/cart?x=1                        -> /cart?x=1
+//evil.com                       -> /
+/\evil.com                       -> /
+https://shop.example@evil.com/   -> /
+javascript:alert(1)              -> /
+null                             -> /
+/shop?q=green+tea&sort=price
+42 undefined undefined
+```
+
+`page` прибрано, бо після нового сортування третя сторінка вже інша.
+
+### 7.15. Передбачте
+
+1. Застосунок працює, а після F5 на `/items/42` — 404. Чому? 2. `history.pushState(null, '', '/a'); history.back(); console.log(location.pathname)` — що надрукує? 3. Маршрутизатор викликає `render` лише в `popstate`. Що не працюватиме?
+
+*Міркування:* 1 — адреси знає лише JavaScript, а сервер ні: він має віддавати той самий `index.html`. 2 — `/a`: повернення ще не відбулося. 3 — усі переходи через `pushState`: подія від них не приходить.
 
 ## 8. Кодування в адресі (percent-encoding)
 
@@ -346,7 +695,7 @@ URL може містити **лише обмежений набір ASCII-си�
 |---|---|---|
 | **Незарезервовані** (unreserved) | літери `A–Z a–z`, цифри `0–9`, `-` `.` `_` `~` | передаються як є |
 | **Зарезервовані** (reserved) | `: / ? # [ ] @ ! $ & ' ( ) * + , ; =` | мають спеціальний сенс; у даних їх кодують |
-| **Усе інше** | пробіл, `"` `<` `>` `\` `^` `` ` `` `{` `|` `}`, `%`, не-ASCII | завжди кодується |
+| **Усе інше** | пробіл, `"` `<` `>` `\` `^` `` ` `` `{` `\|` `}`, `%`, не-ASCII | завжди кодується |
 
 Символ `%` сам теж кодується як `%25`, бо інакше `%20` у даних не відрізнити від кодування пробілу.
 
@@ -1196,6 +1545,13 @@ try {
 | вимкнена перевірка сертифіката в продакшені | відкрита вразливість |
 | CORS-помилку плутають з помилкою сервера | обидві виглядають як `Failed to fetch` |
 | у Axios масив у `params` | за замовчуванням `tag[]=a&tag[]=b` — перевірте очікування бекенду |
+| Чекати `popstate` після `pushState` | малювати самому |
+| `push` на кожну літеру пошуку | `replace` із затримкою |
+| Стан і в змінній, і в адресі | адреса — джерело, решта — похідне |
+| Перехоплювати всі клацання | Ctrl, ⌘, `target`, `download`, чужі — пропустити |
+| `<div onclick>` замість посилання | `<a href>` |
+| Склеювати `'?q=' + text` | `URLSearchParams` |
+| `next.startsWith('/')` як захист | порівняти `origin` |
 
 ## 15. Алгоритм: як надіслати запит правильно
 
@@ -1224,6 +1580,10 @@ try {
 | розкодувати значення | `decodeURIComponent(v)` |
 | поточна адреса | `location.href` · `.pathname` · `.search` · `.hash` |
 | змінити адресу без перезавантаження | `history.pushState(state, '', url)` |
+| виправити адресу без запису в історії | `history.replaceState(null, '', url)` |
+| почути «Назад» і «Вперед» | `addEventListener('popstate', render)` |
+| почути всі переходи | `navigation.addEventListener('navigate', …)` |
+| розпізнати шлях | `new URLPattern({ pathname: '/users/:id' })` |
 | GET | `await fetch(url)` |
 | POST JSON | `fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) })` |
 | форма | `body: new URLSearchParams({...})` |
@@ -1242,13 +1602,18 @@ try {
 - Адресний рядок вміє лише GET за адресою; заголовки, метод і тіло задають кодом — `fetch` чи Axios.
 - Усе, що йде в адресу як **дані**, кодують `encodeURIComponent` рівно один раз; найпростіше — збирати адресу через `URL` і `URLSearchParams`.
 - Percent-encoding записує байти UTF-8 як `%HH`: `П` → `%D0%9F`; пробіл — `%20` (в параметрах форм — `+`).
+- `location` — справжні переходи; `history` — тихі; `navigation` — усі разом.
+- `push`, якщо сюди захочуть повернутися; інакше `replace`.
+- `pushState` не малює, не питає сервер і не будить `popstate`.
+- Сторінка = f(адреса).
+- Значенням з адреси не довіряйте: перевіряйте тип, `origin`, схему.
 - `fetch` не кидає помилку на 404 і 500 — перевіряйте `res.ok`; Axios, навпаки, кидає `AxiosError`.
 - У браузері діє CORS: непрості запити спершу дають preflight `OPTIONS`; у Node CORS немає, але адреси мають бути абсолютними.
 - Axios дає автоматичний JSON, `params`, `baseURL`, перехоплювачі й таймаут; формат масивів у `params` за замовчуванням `tag[]=a&tag[]=b`.
 
 ## Задачі для закріплення
 
-Сімдесят задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Для задач із кодом виконайте його в консолі браузера чи в Node.js.
+Сто двадцять задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Для задач із кодом виконайте його в консолі браузера чи в Node.js.
 
 ### Рівень 1. Частини адреси та відносні адреси
 
@@ -1621,6 +1986,116 @@ async function fetchRetry(url, init, { retries = 3, base = 300 } = {}) {
 }
 ```
 
+### Рівень 6. Адресний рядок: основи
+
+**71.** Що повертає location.search для /a?x=1#b?
+
+**72.** Як дістати x?
+
+**73.** Чи є location.searchParams?
+
+**74.** Який метод переходить без запису в історію?
+
+**75.** Чи йде запит після pushState?
+
+**76.** Чи приходить popstate після pushState?
+
+**77.** Хто змінює document.title?
+
+**78.** Тип значення параметра?
+
+**79.** Як перейти на два записи назад?
+
+**80.** Чи потрапляє #hash на сервер?
+
+### Рівень 7. Адресний рядок: що станеться
+
+**81.** history.pushState(null, '', 'https://other.com/')?
+
+**82.** history.pushState({ f() {} }, '')?
+
+**83.** Адреса /shop?a=1, викликали pushState(null, '', '?b=2')?
+
+**84.** Адреса /shop/list, pushState(null, '', 'item')?
+
+**85.** location.hash = 'x' двічі поспіль?
+
+**86.** location.hash = ''?
+
+**87.** new URL(location.href).searchParams.set('a', 1): що з рядком адреси?
+
+**88.** На /a?x=1 виконали location.pathname = '/b'?
+
+**89.** Стан передали в pushState, потім змінили об'єкт?
+
+**90.** Назад, назад, pushState, уперед?
+
+### Рівень 8. Адресний рядок: push чи replace
+
+**91.** Відкрили картку товару?
+
+**92.** Друкують у пошуку?
+
+**93.** Прибрали utm-мітки?
+
+**94.** Перейшли на сторінку 2?
+
+**95.** Параметр page=-5 виправили на 1?
+
+**96.** Рухають карту мишею?
+
+**97.** Перенаправлення на вхід?
+
+**98.** Відкрили вікно, яке «Назад» має закрити?
+
+**99.** Вибрали вкладку «Відгуки»?
+
+**100.** Клацнули посилання на поточну адресу?
+
+### Рівень 9. Адресний рядок: напишіть
+
+**101.** Прибрати якір без переходу?
+
+**102.** Додати параметр, зберігши решту?
+
+**103.** Прочитати всі tag?
+
+**104.** Скопіювати адресу в буфер?
+
+**105.** Відкрити вкладку безпечно?
+
+**106.** Освіжити дані після bfcache?
+
+**107.** Перевірити підтримку Navigation API?
+
+**108.** Взірець для /blog/2026/slug?
+
+**109.** Прочитати параметри з #a=1&b=2?
+
+**110.** Скасувати старий запит під час нового переходу?
+
+### Рівень 10. Адресний рядок: складніші
+
+**111.** Чому два швидкі переходи без signal показують не ту сторінку?
+
+**112.** Перевірка value.includes('shop.example') для next: як обійти?
+
+**113.** Чому URL.canParse не досить для безпеки?
+
+**114.** Коли якірний маршрутизатор (/#/items) доречний?
+
+**115.** Його вада?
+
+**116.** Чим navigation.entries() обмежений?
+
+**117.** handler упав: яка адреса?
+
+**118.** Чому history.length не каже, чи можна назад?
+
+**119.** Два компоненти разом викликали setParams із застарілою копією адреси: що зникне?
+
+**120.** Чому не довіряти history.state після оновлення застосунку?
+
 ### Відповіді
 
 1. `'https:'`
@@ -1693,3 +2168,53 @@ async function fetchRetry(url, init, { retries = 3, base = 300 } = {}) {
 68. `text()` → `"caf�"` (завжди UTF-8); правильно → `"café"`.
 69. `"compressed hello"`; `content-encoding` → `gzip`.
 70. 3 спроби, статус `200`.
+71. ?x=1.
+72. new URLSearchParams(location.search).get('x').
+73. Ні.
+74. location.replace().
+75. Ні.
+76. Ні.
+77. Ви самі.
+78. Завжди рядок.
+79. history.go(-2).
+80. Ні.
+81. SecurityError.
+82. DataCloneError.
+83. /shop?b=2.
+84. /shop/item.
+85. Другий раз нічого.
+86. Лишиться порожній #.
+87. Нічого: змінено копію.
+88. Перехід на /b?x=1.
+89. history.state не зміниться: копія.
+90. Уперед нікуди.
+91. push.
+92. replace.
+93. replace.
+94. push.
+95. replace.
+96. replace із затримкою.
+97. replace.
+98. push.
+99. Зазвичай push; якщо дрібна — replace.
+100. replace.
+101. history.replaceState(null, '', location.pathname + location.search).
+102. url.searchParams.set(...), потім pushState(null, '', url).
+103. searchParams.getAll('tag').
+104. navigator.clipboard.writeText(location.href).
+105. window.open(url, '_blank', 'noopener').
+106. pageshow із перевіркою event.persisted.
+107. 'navigation' in window.
+108. `/blog/:year(\d{4})/:slug`.
+109. new URLSearchParams(location.hash.slice(1)).
+110. fetch(..., { signal: event.signal }).
+111. Повільна перша відповідь прийшла другою.
+112. https://evil.com/?shop.example.
+113. javascript:alert(1) — теж правильна адреса.
+114. Статичний хостинг без налаштування сервера.
+115. Сервер не бачить маршруту: гірше для показу із сервера й журналів.
+116. Лише суміжні записи свого origin.
+117. Нова; прийде navigateerror.
+118. Рахує всі записи, а не місце серед них.
+119. Зміна першого; читайте location.href у мить запису.
+120. Там лежить форма старої версії: перевіряйте.

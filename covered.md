@@ -347,6 +347,21 @@
 - **Плаваюча кома і точність** (2026-12-12): [02-floating-point-and-precision.md](computer-science/programming/js/common/math/02-floating-point-and-precision.md) — IEEE 754, безпечні цілі, ULP, `NaN` і `-0`, допуски, округлення до знаків, гроші, сумування Кехена, `BigInt`.
 - **Випадкові числа** (2026-12-12): [03-random-numbers.md](computer-science/programming/js/common/math/03-random-numbers.md) — діапазони, Фішер — Єйтс, `crypto`, зміщення за модулем, розподіли, резервуарна вибірка, генератори із зерном.
 
+### Ключове слово this у JavaScript
+
+- **Статус:** повністю покрито (2026-12-26).
+- **Де:** [this.md](computer-science/programming/js/common/this.md) — одна велика нотатка й 50 задач.
+
+- **this** (2026-12-26): [this.md](computer-science/programming/js/common/this.md) — чотири правила й пріоритет, відірваний метод і посилання, `call`/`apply`/`bind`, `new`, стрілки, класи, `super` і порядок полів, гетери, receiver і `Proxy`, хто задає `this` у колбеках, «Illegal invocation», власні `call` і `bind`, TypeScript, React, Vue.
+
+### Адресний рядок браузера
+
+- **Статус:** повністю покрито (2026-12-26).
+- **Де:** [url.md](computer-science/programming/js/browser/url.md) — одна велика нотатка й 120 задач.
+
+- **URL, параметри, кодування, fetch**: [url.md](computer-science/programming/js/browser/url.md) — будова адреси, `URL` і `URLSearchParams`, percent-encoding, заголовки, `fetch`, CORS, Axios.
+- **Керування адресним рядком** (2026-12-26): [url.md](computer-science/programming/js/browser/url.md), розділ 7 — `location`, History API, Navigation API, маршрутизатор, стан в адресі, `URLPattern`, прокрутка, bfcache, `beforeunload`, відкрите перенаправлення.
+
 ### Архітектура комп'ютера: вентилі, числа і біти
 
 - **Статус:** повністю покрито (2026-12-12; вентилі — 2026-12-20; процесор і пам'ять — 2026-12-25).
