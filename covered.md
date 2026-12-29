@@ -402,6 +402,34 @@
 - **Налагодження і розмір** (2026-12-29): [21 Налагодження і розмір модуля.md](computer-science/programming/assembly/webassembly/21%20Налагодження%20і%20розмір%20модуля.md) — секція `name`, DWARF, читання пасток, пошук псування пам'яті, прихований `wasm-opt` у clang, зменшення файлу.
 - **Обробка зображень** (2026-12-29): [22 Практика — обробка зображень.md](computer-science/programming/assembly/webassembly/22%20Практика%20—%20обробка%20зображень.md) — ядро на C із ковзною сумою, обгортка, тести з еталоном, worker, сторінка, порівняння з JavaScript.
 
+### ARM64
+
+- **Статус:** повністю покрито (2026-12-29).
+- **Де:** [computer-science/programming/assembly/arm64](computer-science/programming/assembly/arm64/ARM64%20—%20зміст.md) — 22 нотатки, зміст і 1100 задач; стара нотатка `arm64.md` замінена ними.
+
+- **Що таке ARM64** (2026-12-29): [01 Що таке ARM64.md](computer-science/programming/assembly/arm64/01%20Що%20таке%20ARM64.md) — архітектура й процесори, регістри, load/store, порівняння з x86, як читати інструкцію, Rosetta.
+- **Перша програма** (2026-12-29): [02 Перша програма на асемблері.md](computer-science/programming/assembly/arm64/02%20Перша%20програма%20на%20асемблері.md) — збирання, директиви, розділи, мітки, макроси, код завершення, відмінності macOS і Linux.
+- **Регістри й арифметика** (2026-12-29): [03 Регістри й арифметика ARM64.md](computer-science/programming/assembly/arm64/03%20Регістри%20й%20арифметика%20ARM64.md) — `x` і `w`, `madd`, `msub`, ділення без винятків, перенесення, 128 бітів, переповнення.
+- **Константи й адреси** (2026-12-29): [04 Константи й адреси ARM64.md](computer-science/programming/assembly/arm64/04%20Константи%20й%20адреси%20ARM64.md) — `movz`, `movk`, `movn`, логічні візерунки, літеральний пул, `adrp`, GOT, дальність переходів.
+- **Бітові операції** (2026-12-29): [05 Бітові операції ARM64.md](computer-science/programming/assembly/arm64/05%20Бітові%20операції%20ARM64.md) — маски, зсуви, `ubfx`, `bfi`, розширення, `clz`, `rbit`, `rev`, підрахунок одиниць, `tbz`.
+- **Пам'ять** (2026-12-29): [06 Пам'ять і режими адресації ARM64.md](computer-science/programming/assembly/arm64/06%20Пам'ять%20і%20режими%20адресації%20ARM64.md) — розміри звернень, індексація до й після, `ldp`, порядок байтів, вирівнювання, виняток доступу.
+- **Умови** (2026-12-29): [07 Умови й розгалуження ARM64.md](computer-science/programming/assembly/arm64/07%20Умови%20й%20розгалуження%20ARM64.md) — NZCV, умови зі знаком і без, `cbz`, `csel`, `ccmp`, коли перехід дорогий.
+- **Цикли й рядки** (2026-12-29): [08 Цикли, масиви й рядки ARM64.md](computer-science/programming/assembly/arm64/08%20Цикли,%20масиви%20й%20рядки%20ARM64.md) — форми циклів, пошук, двійковий пошук, рядки, розбір чисел, сортування, розгортання.
+- **Функції і стек** (2026-12-29): [09 Функції і стек ARM64.md](computer-science/programming/assembly/arm64/09%20Функції%20і%20стек%20ARM64.md) — AAPCS64, збережувані регістри, кадр, рекурсія, хвостовий виклик, структури, відмінності Apple.
+- **Асемблер і C** (2026-12-29): [10 Асемблер разом із C.md](computer-science/programming/assembly/arm64/10%20Асемблер%20разом%20із%20C.md) — окремі файли, `.S`, вбудований асемблер з обмеженнями, системні регістри, intrinsics.
+- **Структури й таблиці** (2026-12-29): [11 Структури й таблиці переходів ARM64.md](computer-science/programming/assembly/arm64/11%20Структури%20й%20таблиці%20переходів%20ARM64.md) — зсуви полів, масиви структур, списки, `switch`, вказівники на функції, віртуальні методи.
+- **Дробові числа** (2026-12-29): [12 Дробові числа ARM64.md](computer-science/programming/assembly/arm64/12%20Дробові%20числа%20ARM64.md) — `s` і `d`, перетворення, порівняння з NaN, `fmadd`, порядок додавань, затримки.
+- **NEON** (2026-12-29): [13 NEON і розширення ARM64.md](computer-science/programming/assembly/arm64/13%20NEON%20і%20розширення%20ARM64.md) — доріжки, згортка, маски, `strlen` по 16 байтів, насичення, `tbl`, `sdot`, AES і CRC, SVE, SME.
+- **Атомарні операції** (2026-12-29): [14 Атомарні операції ARM64.md](computer-science/programming/assembly/arm64/14%20Атомарні%20операції%20ARM64.md) — `ldxr`/`stxr`, LSE, слабка модель, `ldar`/`stlr`, бар'єри, замок, хибне спільне використання.
+- **Кодування** (2026-12-29): [15 Кодування інструкцій ARM64.md](computer-science/programming/assembly/arm64/15%20Кодування%20інструкцій%20ARM64.md) — поля 32-бітного слова, логічні константи, дальність, релокації, маленький JIT.
+- **Читання коду** (2026-12-29): [16 Читання коду компілятора.md](computer-science/programming/assembly/arm64/16%20Читання%20коду%20компілятора.md) — словник фраз, ділення множенням, формула замість циклу, невизначена поведінка, відновлення програми.
+- **Налагодження** (2026-12-29): [17 Налагодження в lldb.md](computer-science/programming/assembly/arm64/17%20Налагодження%20в%20lldb.md) — огляд без запуску, команди сеансу, сигнали, власний звіт про падіння, `atos`, санітайзери.
+- **Системні виклики** (2026-12-29): [18 Системні виклики ARM64.md](computer-science/programming/assembly/arm64/18%20Системні%20виклики%20ARM64.md) — `svc` у Linux і macOS, помилки, часткові записи, `mmap`, ціна переходу в ядро.
+- **Продуктивність** (2026-12-29): [19 Продуктивність ARM64.md](computer-science/programming/assembly/arm64/19%20Продуктивність%20ARM64.md) — затримка й пропускна здатність, ланцюги, переходи, кеш, чесні виміри, порядок прискорення.
+- **Захист коду** (2026-12-29): [20 Захист коду ARM64.md](computer-science/programming/assembly/arm64/20%20Захист%20коду%20ARM64.md) — ROP, W^X, ASLR, канарки, PAC, BTI, MTE, сталий час, прапорці збирання.
+- **Рівні привілеїв** (2026-12-29): [21 Рівні привілеїв і віртуальна пам'ять ARM64.md](computer-science/programming/assembly/arm64/21%20Рівні%20привілеїв%20і%20віртуальна%20пам'ять%20ARM64.md) — EL0–EL3, вектори, `ESR`, таблиці сторінок, TLB, пристрої, перемикання контексту, старт машини.
+- **Бібліотека рядків** (2026-12-29): [22 Практика — бібліотека рядків на асемблері.md](computer-science/programming/assembly/arm64/22%20Практика%20—%20бібліотека%20рядків%20на%20асемблері.md) — договір, проста й NEON-версії, копіювання внахлест, тести зі сторожовою сторінкою, архів.
+
 ### ООП у JavaScript
 
 - **Статус:** повністю покрито (2026-12-29).
@@ -557,6 +585,26 @@
 - **Flexbox і Grid** (2026-12-25): [04 Flexbox і Grid.md](computer-science/programming/html-css/04%20Flexbox%20%D1%96%20Grid.md) — як flex ділить місце, сітка, auto-fill, min-width: 0.
 - **Адаптивність, рух і швидкість** (2026-12-25): [05 Адаптивність, рух і швидкість.md](computer-science/programming/html-css/05%20%D0%90%D0%B4%D0%B0%D0%BF%D1%82%D0%B8%D0%B2%D0%BD%D1%96%D1%81%D1%82%D1%8C,%20%D1%80%D1%83%D1%85%20%D1%96%20%D1%88%D0%B2%D0%B8%D0%B4%D0%BA%D1%96%D1%81%D1%82%D1%8C.md) — clamp, контейнерні запити, анімації, конвеєр малювання, LCP, INP, CLS.
 
+### React
+
+Курс у `computer-science/programming/js/react-js/`: 15 нотаток і [зміст](computer-science/programming/js/react-js/React%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md), 196 задач із відповідями.
+
+- **what-is-react** (2026-12-29): [01-what-is-react.md](computer-science/programming/js/react-js/01-what-is-react.md) — декларативність, компонент, елемент і вузол, чотири правила
+- **jsx** (2026-12-29): [02-jsx.md](computer-science/programming/js/react-js/02-jsx.md) — у що перетворюється розмітка, умови, атрибути, екранування
+- **components-and-props** (2026-12-29): [03-components-and-props.md](computer-science/programming/js/react-js/03-components-and-props.md) — пропси, `children`, композиція, межі компонентів
+- **rendering** (2026-12-29): [04-rendering.md](computer-science/programming/js/react-js/04-rendering.md) — запит, рендер, фіксація; тотожність і `key`; Fiber; порівняння з Vue
+- **lists-and-keys** (2026-12-29): [05-lists-and-keys.md](computer-science/programming/js/react-js/05-lists-and-keys.md) — ключі, операції зі списком, довгі списки
+- **state-and-data-flow** (2026-12-29): [06-state-and-data-flow.md](computer-science/programming/js/react-js/06-state-and-data-flow.md) — найменший стан, хто володіє, шість домівок
+- **events-and-forms** (2026-12-29): [07-events-and-forms.md](computer-science/programming/js/react-js/07-events-and-forms.md) — події, керовані й некеровані поля, перевірка, надсилання
+- **suspense-and-errors** (2026-12-29): [08-suspense-and-errors.md](computer-science/programming/js/react-js/08-suspense-and-errors.md) — заглушки, `lazy`, межі помилок
+- **portals-activity-transitions** (2026-12-29): [09-portals-activity-transitions.md](computer-science/programming/js/react-js/09-portals-activity-transitions.md) — портали, діалоги, `<Activity>`, `<ViewTransition>`
+- **server** (2026-12-29): [10-server.md](computer-science/programming/js/react-js/10-server.md) — SSR, гідратація, потік, серверні компоненти й функції
+- **performance** (2026-12-29): [11-performance.md](computer-science/programming/js/react-js/11-performance.md) — виміряти, рендер, завантаження, компілятор
+- **typescript** (2026-12-29): [12-typescript.md](computer-science/programming/js/react-js/12-typescript.md) — пропси, події, хуки, об'єднання, загальні компоненти
+- **security-and-accessibility** (2026-12-29): [13-security-and-accessibility.md](computer-science/programming/js/react-js/13-security-and-accessibility.md) — XSS, секрети, правильні теги, фокус
+- **classes-and-legacy** (2026-12-29): [14-classes-and-legacy.md](computer-science/programming/js/react-js/14-classes-and-legacy.md) — класи, життєвий цикл, як читати й перекладати
+- **ecosystem-and-architecture** (2026-12-29): [15-ecosystem-and-architecture.md](computer-science/programming/js/react-js/15-ecosystem-and-architecture.md) — вибір бібліотек, теки, налагодження, випуск
+
 ### Хуки React
 
 Курс у `computer-science/programming/js/react-js/hooks/`: 20 нотаток і [зміст](computer-science/programming/js/react-js/hooks/%D0%A5%D1%83%D0%BA%D0%B8%20React%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md), 337 задач із відповідями.
@@ -581,6 +629,50 @@
 - **useImperativeHandle** (2026-12-29): [18-useImperativeHandle.md](computer-science/programming/js/react-js/hooks/18-useImperativeHandle.md) — що побачить той, хто взяв `ref`
 - **useDebugValue** (2026-12-29): [19-useDebugValue.md](computer-science/programming/js/react-js/hooks/19-useDebugValue.md) — підпис для DevTools
 - **custom-hooks** (2026-12-29): [20-custom-hooks.md](computer-science/programming/js/react-js/hooks/20-custom-hooks.md) — власні хуки
+
+### Vue
+
+Курс у `computer-science/programming/js/vue-js/`: 15 нотаток і [зміст](computer-science/programming/js/vue-js/Vue%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md), 139 задач із відповідями.
+
+- **що таке Vue** (2026-12-29): [01-what-is-vue.md](computer-science/programming/js/vue-js/01-what-is-vue.md) — застосунок, компонент, `.vue`, збирач
+- **шаблони** (2026-12-29): [02-vue-templates.md](computer-science/programming/js/vue-js/02-vue-templates.md) — вставки, директиви, `v-if`, `v-for`, `key`, класи
+- **компоненти** (2026-12-29): [03-vue-components.md](computer-science/programming/js/vue-js/03-vue-components.md) — пропси, події, межі, реєстрація, стилі
+- **реактивність зсередини** (2026-12-29): [04-reactivity.md](computer-science/programming/js/vue-js/04-reactivity.md) — власний рушій, черга, `computed`, порівняння з React
+- **слоти** (2026-12-29): [05-slots.md](computer-science/programming/js/vue-js/05-slots.md) — іменовані, із даними, без вигляду
+- **події та форми** (2026-12-29): [06-forms-and-events.md](computer-science/programming/js/vue-js/06-forms-and-events.md) — модифікатори, кожне поле, перевірка, надсилання
+- **вбудовані компоненти** (2026-12-29): [07-built-in-components.md](computer-science/programming/js/vue-js/07-built-in-components.md) — `Transition`, `KeepAlive`, `Teleport`, `Suspense`
+- **директиви й додатки** (2026-12-29): [08-directives-and-plugins.md](computer-science/programming/js/vue-js/08-directives-and-plugins.md) — дія над вузлом, `app.use`, налаштування
+- **Vue Router** (2026-12-29): [09-vue-router.md](computer-science/programming/js/vue-js/09-vue-router.md) — параметри, вкладеність, вартові, адреса як стан
+- **Pinia** (2026-12-29): [10-pinia.md](computer-science/programming/js/vue-js/10-pinia.md) — сховище, дії, додатки, тести, що в ньому тримати
+- **сервер** (2026-12-29): [11-vue-ssr.md](computer-science/programming/js/vue-js/11-vue-ssr.md) — HTML, гідратація, передача стану, Nuxt
+- **швидкість** (2026-12-29): [12-vue-performance.md](computer-science/programming/js/vue-js/12-vue-performance.md) — виміряти, вузли, сталі пропси, `v-memo`
+- **TypeScript** (2026-12-29): [13-vue-typescript.md](computer-science/programming/js/vue-js/13-vue-typescript.md) — пропси, події, загальні компоненти, composables
+- **Options API і Vue 2** (2026-12-29): [14-options-api-and-vue-2.md](computer-science/programming/js/vue-js/14-options-api-and-vue-2.md) — читати, перекладати, переходити
+- **екосистема** (2026-12-29): [15-vue-ecosystem.md](computer-science/programming/js/vue-js/15-vue-ecosystem.md) — набір, теки, тести, повідомлення, безпека
+
+### Composition API (хуки Vue)
+
+Курс у `computer-science/programming/js/vue-js/composition/`: 19 нотаток і [зміст](computer-science/programming/js/vue-js/composition/Composition%20API%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md), 198 задач із відповідями.
+
+- **setup** (2026-12-29): [01-setup.md](computer-science/programming/js/vue-js/composition/01-setup.md) — що виконується раз, `<script setup>`, що бачить шаблон
+- **ref** (2026-12-29): [02-ref.md](computer-science/programming/js/vue-js/composition/02-ref.md) — коробка зі значенням, `.value`, розгортання
+- **reactive** (2026-12-29): [03-reactive.md](computer-science/programming/js/vue-js/composition/03-reactive.md) — обгортка об'єкта, `readonly`, `markRaw`, ідентичність
+- **computed** (2026-12-29): [04-computed.md](computer-science/programming/js/vue-js/composition/04-computed.md) — кеш, лінивість, запис, стабільність
+- **watch** (2026-12-29): [05-watch.md](computer-science/programming/js/vue-js/composition/05-watch.md) — джерело, `immediate`, `deep`, прибирання, перегони
+- **watchEffect** (2026-12-29): [06-watch-effect.md](computer-science/programming/js/vue-js/composition/06-watch-effect.md) — самостійне стеження, `flush`, `await`
+- **toRef, toRefs** (2026-12-29): [07-to-refs.md](computer-science/programming/js/vue-js/composition/07-to-refs.md) — не втратити зв'язок: `toValue`, `unref`
+- **shallowRef, customRef** (2026-12-29): [08-shallow-and-custom-ref.md](computer-science/programming/js/vue-js/composition/08-shallow-and-custom-ref.md) — мілка реактивність, `triggerRef`, власна коробка
+- **життєвий цикл** (2026-12-29): [09-lifecycle.md](computer-science/programming/js/vue-js/composition/09-lifecycle.md) — `onMounted`, `onUpdated`, `onUnmounted`, порядок
+- **решта хуків життя** (2026-12-29): [10-lifecycle-extra.md](computer-science/programming/js/vue-js/composition/10-lifecycle-extra.md) — `KeepAlive`, помилки, налагодження, сервер
+- **nextTick** (2026-12-29): [11-next-tick.md](computer-science/programming/js/vue-js/composition/11-next-tick.md) — черга оновлень, коли DOM готовий
+- **useTemplateRef** (2026-12-29): [12-template-refs.md](computer-science/programming/js/vue-js/composition/12-template-refs.md) — вузли, `defineExpose`, списки
+- **defineProps, defineEmits** (2026-12-29): [13-props-and-emits.md](computer-science/programming/js/vue-js/composition/13-props-and-emits.md) — дані вниз, події вгору
+- **defineModel** (2026-12-29): [14-v-model.md](computer-science/programming/js/vue-js/composition/14-v-model.md) — хто володіє значенням, модифікатори
+- **provide, inject** (2026-12-29): [15-provide-inject.md](computer-science/programming/js/vue-js/composition/15-provide-inject.md) — крізь дерево без пропсів
+- **useSlots, useAttrs, useId** (2026-12-29): [16-slots-attrs-id.md](computer-science/programming/js/vue-js/composition/16-slots-attrs-id.md) — малі помічники
+- **effectScope** (2026-12-29): [17-effect-scope.md](computer-science/programming/js/vue-js/composition/17-effect-scope.md) — область життя ефектів поза компонентом
+- **async setup** (2026-12-29): [18-async-setup.md](computer-science/programming/js/vue-js/composition/18-async-setup.md) — `await`, `<Suspense>`, асинхронні компоненти
+- **composables** (2026-12-29): [19-composables.md](computer-science/programming/js/vue-js/composition/19-composables.md) — власні функції зі станом
 
 ## Математика
 

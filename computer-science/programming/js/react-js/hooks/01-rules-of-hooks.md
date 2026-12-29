@@ -4,7 +4,7 @@
 
 Уся решта — правила, дивні помилки, порядок викликів — випливає з одного питання: **як React дізнається, про яку саме комірку пам'яті ви питаєте?**
 
-Пов'язані нотатки: [02-useState.md](02-useState.md), [05-useEffect.md](05-useEffect.md), [20-custom-hooks.md](20-custom-hooks.md), [reactivity.md](../reactivity.md).
+Пов'язані нотатки: [02-useState.md](02-useState.md), [05-useEffect.md](05-useEffect.md), [20-custom-hooks.md](20-custom-hooks.md), [04-rendering.md](../04-rendering.md).
 
 ## 1. Комірки за порядком виклику
 
