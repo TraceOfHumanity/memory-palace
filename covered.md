@@ -460,6 +460,7 @@
 - **Статус:** повністю покрито (2026-12-26).
 - **Де:** [this.md](computer-science/programming/js/common/this.md) — одна велика нотатка й 50 задач.
 
+- **Замикання** (2026-12-29): [closures.md](computer-science/programming/js/common/closures.md) — оточення й вільні змінні, змінна проти значення, цикли, приватний стан, фабрика чи клас, каррінг, `once`, `memoize`, `debounce`, застаріле замикання, тотожність функцій, пам'ять і контекст V8, замикання вручну, інші мови; 70 задач.
 - **this** (2026-12-26): [this.md](computer-science/programming/js/common/this.md) — чотири правила й пріоритет, відірваний метод і посилання, `call`/`apply`/`bind`, `new`, стрілки, класи, `super` і порядок полів, гетери, receiver і `Proxy`, хто задає `this` у колбеках, «Illegal invocation», власні `call` і `bind`, TypeScript, React, Vue.
 
 ### Адресний рядок браузера

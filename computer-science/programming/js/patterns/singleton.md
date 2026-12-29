@@ -105,7 +105,7 @@ console.log(configA === configB); // true
 
 ## 5. Singleton через замикання (модульний патерн)
 
-До появи `class` і приватних полів (`#field`) єдиний екземпляр ховали в замиканні (детально `common/closures.md`, розділ 4):
+До появи `class` і приватних полів (`#field`) єдиний екземпляр ховали в замиканні (детально `common/closures.md`, розділ 7):
 
 ```js
 const Counter = (function () {
