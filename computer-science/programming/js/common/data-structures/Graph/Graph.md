@@ -362,6 +362,202 @@ console.log(dist.get(key(...find("E"))), dist.size);
 | перебрати сусідів | O(deg v) | O(V) | O(E) |
 | BFS / DFS | O(V + E) | O(V²) | O(V · E) |
 
+## 7. Граф у двох масивах
+
+`Map` множин зручна, але на мільйоні ребер це мільйони об'єктів. **CSR** (стиснуті рядки) — два масиви: усі сусіди поспіль і межі, де чиї починаються.
+
+```js
+const buildCsr = (n, edges) => {
+  const offsets = new Uint32Array(n + 1);
+  for (const [from] of edges) offsets[from + 1]++;
+  for (let v = 0; v < n; v++) offsets[v + 1] += offsets[v];
+  const targets = new Uint32Array(edges.length);
+  const next = offsets.slice(0, n);
+  for (const [from, to] of edges) targets[next[from]++] = to;
+  return { offsets, targets };
+};
+const small = buildCsr(4, [[0, 1], [2, 3], [0, 2], [1, 3], [2, 0]]);
+console.log([...small.offsets], [...small.targets]);
+
+const bfs = ({ offsets, targets }, start) => {
+  const distance = new Int32Array(offsets.length - 1).fill(-1);
+  const queue = new Uint32Array(offsets.length - 1);
+  let head = 0;
+  let tail = 0;
+  queue[tail++] = start;
+  distance[start] = 0;
+  while (head < tail) {
+    const v = queue[head++];
+    for (let i = offsets[v]; i < offsets[v + 1]; i++) {
+      const to = targets[i];
+      if (distance[to] !== -1) continue;
+      distance[to] = distance[v] + 1;
+      queue[tail++] = to;
+    }
+  }
+  return distance;
+};
+let seed = 4;
+const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+const N = 100_000;
+const edges = Array.from({ length: 5 * N }, () => [random(N), random(N)]);
+const graph = buildCsr(N, edges);
+const lists = new Map();
+for (const [from, to] of edges) {
+  if (!lists.has(from)) lists.set(from, new Set());
+  lists.get(from).add(to);
+}
+const slow = new Map([[0, 0]]);
+for (const [v, d] of slow) for (const to of lists.get(v) ?? []) if (!slow.has(to)) slow.set(to, d + 1);
+const fast = bfs(graph, 0);
+console.log("same distances:", fast.every((d, v) => (slow.get(v) ?? -1) === d), "farthest:", Math.max(...slow.values()));
+console.log("megabytes:", (graph.offsets.byteLength + graph.targets.byteLength) / 1e6);
+```
+
+```text
+▶ [ 0, 2, 3, 5, 5 ] [ 1, 2, 3, 3, 0 ]
+▶ same distances: true farthest: 11
+▶ megabytes: 2.400004
+```
+
+Сусіди вершини `v` — це `targets` від `offsets[v]` до `offsets[v + 1]`. Побудова — **сортування підрахунком** за початком ребра. Чергу теж узято з масиву: кожна вершина потрапляє туди раз, тож місця рівно `n`.
+
+Ціна щільності — незмінність: додати ребро означає зсунути все. Тому CSR будують для читання: карти, аналітика, посилання між сторінками.
+
+## 8. Зустрічний пошук
+
+Найкоротший шлях між двома людьми в соцмережі. BFS з одного боку охоплює `bᵈ` вершин, де `b` — друзів у кожного. А з двох боків — двічі по `b^(d/2)`:
+
+```js
+let seed = 12;
+const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+const N = 50_000;
+const friends = Array.from({ length: N }, () => new Set());
+for (let i = 0; i < N * 5; i++) {
+  const a = random(N);
+  const b = random(N);
+  if (a === b) continue;
+  friends[a].add(b);
+  friends[b].add(a);
+}
+const oneSided = (from, to) => {
+  const distance = new Map([[from, 0]]);
+  for (const [v, d] of distance) {
+    if (v === to) return { d, seen: distance.size };
+    for (const next of friends[v]) if (!distance.has(next)) distance.set(next, d + 1);
+  }
+  return { d: -1, seen: distance.size };
+};
+const twoSided = (from, to) => {
+  if (from === to) return { d: 0, seen: 1 };
+  let near = { seen: new Map([[from, 0]]), edge: [from] };
+  let far = { seen: new Map([[to, 0]]), edge: [to] };
+  while (near.edge.length && far.edge.length) {
+    if (near.edge.length > far.edge.length) [near, far] = [far, near];
+    const next = [];
+    let best = Infinity;
+    for (const v of near.edge) {
+      const d = near.seen.get(v) + 1;
+      for (const w of friends[v]) {
+        if (far.seen.has(w)) best = Math.min(best, d + far.seen.get(w));
+        if (near.seen.has(w)) continue;
+        near.seen.set(w, d);
+        next.push(w);
+      }
+    }
+    if (best < Infinity) return { d: best, seen: near.seen.size + far.seen.size };
+    near.edge = next;
+  }
+  return { d: -1, seen: near.seen.size + far.seen.size };
+};
+const pairs = Array.from({ length: 30 }, () => [random(N), random(N)]);
+const one = pairs.map(([a, b]) => oneSided(a, b));
+const two = pairs.map(([a, b]) => twoSided(a, b));
+const total = (list) => list.reduce((sum, { seen }) => sum + seen, 0);
+console.log("same answers:", one.every(({ d }, i) => d === two[i].d), "| typical distance:", one[0].d);
+console.log("work saved more than 10 times:", total(one) > 10 * total(two));
+```
+
+```text
+▶ same answers: true | typical distance: 6
+▶ work saved more than 10 times: true
+```
+
+Дві деталі, на яких помиляються: розширювати треба **цілий рівень**, а не першу зустріч приймати за відповідь; і щоразу рухати **меншу** хвилю.
+
+## 9. Шлях через усі ребра: Ейлер
+
+Чи можна намалювати фігуру, не відриваючи олівця? Кожен захід у вершину потребує виходу, тож непарних вершин має бути **нуль** (коло) або **дві** (початок і кінець). Ця умова ще й достатня, а шлях знаходить алгоритм Гіргольцера:
+
+```js
+const euler = (edges) => {
+  const links = new Map();
+  edges.forEach(([a, b], id) => {
+    for (const [from, to] of [[a, b], [b, a]]) {
+      if (!links.has(from)) links.set(from, []);
+      links.get(from).push({ to, id });
+    }
+  });
+  const odd = [...links].filter(([, list]) => list.length % 2 === 1).map(([v]) => v);
+  if (odd.length > 2) return null;
+  const used = new Set();
+  const stack = [odd[0] ?? edges[0][0]];
+  const path = [];
+  while (stack.length) {
+    const list = links.get(stack.at(-1));
+    while (list.length && used.has(list.at(-1).id)) list.pop();
+    if (list.length) {
+      const { to, id } = list.pop();
+      used.add(id);
+      stack.push(to);
+    } else path.push(stack.pop());
+  }
+  return path.length === edges.length + 1 ? path.join("") : null;
+};
+console.log("envelope:", euler([..."AB BC CD DA AC BD DE EC".split(" ")].map((e) => [...e])));
+console.log("bridges: ", euler(["AB", "AB", "AC", "AC", "AD", "BD", "CD"].map((e) => [...e])));
+```
+
+```text
+▶ envelope: BADCBDECA
+▶ bridges:  null
+```
+
+Другий граф — сім мостів Кенігсберга, з яких почалася теорія графів: чотири непарні вершини, шляху немає. Йдемо навмання, доки не застрягнемо, а відступаючи, записуємо вершини: обхідні петлі вставляються самі.
+
+Порівняйте: обійти всі **ребра** — O(E), а всі **вершини** по разу (Гамільтонів шлях) — NP-складна задача.
+
+## 10. Випадковий мандрівник: важливість вершин
+
+Хто важливіший у графі посилань? Не той, на кого більше посилаються, а той, на кого посилаються **важливі**. Означення по колу, і розв'язують його повторенням: мандрівник клацає навмання, а зрідка стрибає куди завгодно.
+
+```js
+const links = { home: ["docs", "blog"], docs: ["home", "api"], api: ["docs"], blog: ["home"], orphan: ["home"], pdf: [] };
+const names = Object.keys(links);
+const rank = (damping = 0.85) => {
+  let score = new Map(names.map((name) => [name, 1 / names.length]));
+  for (let round = 1; ; round++) {
+    const dangling = names.filter((name) => links[name].length === 0).reduce((sum, name) => sum + score.get(name), 0);
+    const base = (1 - damping + damping * dangling) / names.length;
+    const next = new Map(names.map((name) => [name, base]));
+    for (const name of names) for (const to of links[name]) next.set(to, next.get(to) + (damping * score.get(name)) / links[name].length);
+    const change = names.reduce((sum, name) => sum + Math.abs(next.get(name) - score.get(name)), 0);
+    score = next;
+    if (change < 1e-9) return { score, round };
+  }
+};
+const { score, round } = rank();
+console.log([...score].sort((a, b) => b[1] - a[1]).map(([name, x]) => `${name} ${x.toFixed(3)}`).join(", "));
+console.log("sum:", [...score.values()].reduce((a, b) => a + b, 0).toFixed(6), "converged:", round < 200);
+```
+
+```text
+▶ home 0.322, docs 0.298, blog 0.166, api 0.156, orphan 0.029, pdf 0.029
+▶ sum: 1.000000 converged: true
+```
+
+`pdf` — глухий кут: без окремого обліку його частка щокроку **витікала** б, і сума меншала. Стрибки навмання гарантують, що відповідь одна, хоч звідки почни. Математично це власний вектор матриці переходів.
+
 ## Кілька способів зрозуміти
 
 **1. Як узагальнення дерева й списку.** Список — кожна вершина має одного наступника; дерево — одного батька й кількох дітей, без циклів; граф знімає всі обмеження. Тому всі прийоми з дерев (рекурсія, обходи) працюють і тут, але потрібна множина відвіданих — бо до вершини можна дійти кількома шляхами.
@@ -371,6 +567,53 @@ console.log(dist.get(key(...find("E"))), dist.size);
 **3. Як хвилі й лабіринт.** BFS — камінь у воді: хвиля розходиться рівномірно, і вершина відвідується тоді, коли до неї дійшла найкоротша хвиля. DFS — дослідник лабіринту з ниткою Аріадни: іде, доки може, потім повертається до останньої розвилки.
 
 **4. Як матриця.** Матриця суміжності A — лінійна алгебра: елемент `(A^k)[i][j]` — кількість шляхів довжини k з i в j, транспонування — розворот ребер, симетрична матриця — неорієнтований граф. Багато графових алгоритмів (PageRank, спектральна кластеризація) — операції з цією матрицею.
+
+### Ключовий приклад: кого порадити в друзі — трьома способами
+
+Людей на відстані рівно 2, спершу з найбільшою кількістю спільних друзів.
+
+```js
+const friends = { ann: ["bob", "cat"], bob: ["ann", "cat", "dan"], cat: ["ann", "bob", "dan", "eve"], dan: ["bob", "cat"], eve: ["cat"] };
+
+const withSets = (person) => {
+  const mine = new Set(friends[person]);
+  const common = new Map();
+  for (const friend of mine) for (const other of friends[friend]) if (other !== person && !mine.has(other)) common.set(other, (common.get(other) ?? 0) + 1);
+  return [...common].sort((a, b) => b[1] - a[1]);
+};
+console.log("count:  ", withSets("ann"));
+
+const withBfs = (person) => {
+  const distance = new Map([[person, 0]]);
+  for (const [v, d] of distance) if (d < 2) for (const next of friends[v]) if (!distance.has(next)) distance.set(next, d + 1);
+  return [...distance].filter(([, d]) => d === 2).map(([v]) => v);
+};
+console.log("bfs:    ", withBfs("ann"));
+
+const names = Object.keys(friends);
+const matrix = names.map((a) => names.map((b) => (friends[a].includes(b) ? 1 : 0)));
+const squared = matrix.map((row) => names.map((_, j) => row.reduce((sum, x, k) => sum + x * matrix[k][j], 0)));
+const me = names.indexOf("ann");
+console.log("matrix: ", names.flatMap((name, j) => (j !== me && !matrix[me][j] && squared[me][j] ? [[name, squared[me][j]]] : [])));
+```
+
+```text
+▶ count:   [ [ 'dan', 2 ], [ 'eve', 1 ] ]
+▶ bfs:     [ 'dan', 'eve' ]
+▶ matrix:  [ [ 'dan', 2 ], [ 'eve', 1 ] ]
+```
+
+- **Друзі друзів із лічильником** ✓ — відразу й список, і порядок. Для продукту — саме воно.
+- **BFS до глибини 2** ✓ — легко узагальнити до «знайомі через три рукостискання», але спільних друзів не рахує.
+- **Квадрат матриці** ✓ — `A²[i][j]` і є кількість шляхів довжини 2, тобто спільних друзів. Рахує для **всіх** відразу.
+
+**Урок:** те саме питання можна поставити мовою множин, хвиль і матриць. Виберіть ту, де відповідь виходить без додаткових кроків.
+
+### Передбачте
+
+1. Граф із 6 вершин і 7 ребер. Чи є цикл? 2. Чи може в графі бути рівно одна вершина непарного степеня? 3. Скільки ребер додати до трьох окремих компонент, щоб граф став зв'язним?
+
+*Міркування:* 1 — так: без циклів ребер щонайбільше 5. 2 — ні: сума степенів парна. 3 — два.
 
 ## Типові помилки
 
@@ -1027,6 +1270,105 @@ console.log(g.neighbors("b"), g.hasEdge("b", "z"), g.degree("missing"), g.neighb
 
 **50.** Реалізуйте алгоритм пошуку **мостів** (ребер, видалення яких збільшує кількість компонент) за O(V + E) через DFS з часом входу `tin` і найменшим досяжним часом `low`, ітеративно (без рекурсії). Порівняйте з наївним методом «видалити ребро і перевірити зв'язність» на випадковому графі.
 
+### Рівень 8. Глибше
+
+**51.** Скільки шляхів довжини 3 з A до A у трикутнику?
+
+```js
+const A = [
+  [0, 1, 1],
+  [1, 0, 1],
+  [1, 1, 0],
+];
+const mul = (x, y) => x.map((r) => y[0].map((_, j) => r.reduce((s, v, k) => s + v * y[k][j], 0)));
+const cube = mul(mul(A, A), A);
+console.log(cube[0][0], (cube[0][0] + cube[1][1] + cube[2][2]) / 6);
+```
+
+**52.** Чи двочастковий граф? Поверніть частини.
+
+```js
+const parts = (g) => {
+  const c = new Map();
+  for (const s of Object.keys(g)) {
+    if (c.has(s)) continue;
+    c.set(s, 0);
+    const q = [s];
+    for (const v of q)
+      for (const w of g[v]) {
+        if (!c.has(w)) {
+          c.set(w, 1 - c.get(v));
+          q.push(w);
+        } else if (c.get(w) === c.get(v)) return null;
+      }
+  }
+  return [...c]
+    .filter(([, x]) => x === 0)
+    .map(([v]) => v)
+    .join("");
+};
+console.log(
+  parts({ a: ["x", "y"], b: ["y"], x: ["a"], y: ["a", "b"] }),
+  parts({ a: ["b", "c"], b: ["a", "c"], c: ["a", "b"] }),
+);
+```
+
+**53.** Виконайте задачі паралельно: які можна робити разом на кожному кроці?
+
+```js
+const layers = (deps) => {
+  const left = new Map(Object.entries(deps).map(([k, v]) => [k, new Set(v)]));
+  const out = [];
+  while (left.size) {
+    const ready = [...left].filter(([, d]) => d.size === 0).map(([k]) => k);
+    if (!ready.length) throw new Error("Cycle");
+    for (const k of ready) left.delete(k);
+    for (const d of left.values()) for (const k of ready) d.delete(k);
+    out.push(ready.join("+"));
+  }
+  return out.join(" > ");
+};
+console.log(layers({ types: [], utils: ["types"], ui: ["types"], app: ["utils", "ui"] }));
+```
+
+**54.** Чому в зустрічному пошуку перша зустріч не завжди дає найкоротший шлях?
+
+**55.** Зберіть слово: з пар літер відновіть ланцюжок (кожну пару вжито раз).
+
+```js
+const chain = (pairs) => {
+  const g = Map.groupBy(pairs, (p) => p[0]);
+  const ins = new Set(pairs.map((p) => p[1]));
+  const s = [pairs.map((p) => p[0]).find((v) => !ins.has(v)) ?? pairs[0][0]],
+    out = [];
+  while (s.length) {
+    const list = g.get(s.at(-1));
+    if (list?.length) s.push(list.pop()[1]);
+    else out.push(s.pop());
+  }
+  return out.reverse().join("");
+};
+console.log(chain(["el", "he", "lo", "ll"]));
+```
+
+**56.** Чи є в CSR ребро `u → v` швидше ніж за O(степеня)?
+
+```js
+const has = (o, t, u, v) => {
+  let a = o[u],
+    b = o[u + 1];
+  while (a < b) {
+    const m = (a + b) >> 1;
+    if (t[m] < v) a = m + 1;
+    else b = m;
+  }
+  return a < o[u + 1] && t[a] === v;
+};
+console.log(has([0, 3, 4], [1, 5, 9, 2], 0, 5), has([0, 3, 4], [1, 5, 9, 2], 1, 5));
+```
+
+**57.** Чому прості числа вхідних посилань легко накрутити, а PageRank важче?
+
 ### Відповіді
 
 1. `▶ [ 2, 2, 3, 1 ] 8 8 4`
@@ -1455,3 +1797,23 @@ console.log(g.neighbors("b"), g.hasEdge("b", "z"), g.degree("missing"), g.neighb
    ```text
    ▶ [ '3-4', '6-7' ] true true
    ```
+
+51. `▶ 2 1`
+
+   Два: за годинниковою стрілкою й проти. Слід куба, поділений на 6, — кількість трикутників у графі.
+
+52. `▶ ab null`
+
+53. `▶ types > utils+ui > app`
+
+54. Усередині одного рівня вершини мають різну відстань до **іншого** боку. Треба закінчити рівень і взяти найменшу суму.
+
+55. `▶ hello`
+
+   Ейлерів шлях у графі літер. Так само збирають ДНК із коротких уривків.
+
+56. `▶ true false`
+
+   Якщо сусідів кожної вершини відсортовано — двійковим пошуком.
+
+57. Тисяча порожніх сторінок має мізерний власний ранг і передає майже нічого. Накручувати треба посилання з уже важливих сторінок.

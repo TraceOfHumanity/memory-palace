@@ -275,6 +275,251 @@ console.log(values, fetches, inflight.size);
 | витіснення | O(1) | O(1) | O(n) |
 | пам'ять | O(capacity) | O(capacity), ~3 посилання на запис | O(capacity) |
 
+## 8. Найкраща можлива політика
+
+Щоб судити, чи добрий LRU, потрібен еталон. **Політика Беладі** витісняє запис, який знадобиться **найпізніше**. Вона знає майбутнє, тож у програмі неможлива, але на записаному журналі її легко порахувати:
+
+```js
+const simulate = (trace, capacity, chooseVictim) => {
+  const cache = new Map();
+  let hits = 0;
+  trace.forEach((key, now) => {
+    if (cache.has(key)) {
+      hits++;
+      const meta = cache.get(key);
+      meta.last = now;
+      meta.count++;
+      return;
+    }
+    if (cache.size === capacity) cache.delete(chooseVictim(cache, now, trace));
+    cache.set(key, { added: now, last: now, count: 1 });
+  });
+  return hits;
+};
+const leastBy = (score) => (cache, now, trace) => [...cache].reduce((a, b) => (score(b, now, trace) < score(a, now, trace) ? b : a))[0];
+const policies = {
+  optimal: leastBy(([key], now, trace) => {
+    const next = trace.indexOf(key, now);
+    return next === -1 ? -Infinity : -next;
+  }),
+  lru: leastBy(([, meta]) => meta.last),
+  fifo: leastBy(([, meta]) => meta.added),
+  lfu: leastBy(([, meta]) => meta.count),
+};
+let seed = 4;
+const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+const traces = {
+  popular: Array.from({ length: 2000 }, () => Math.min(random(100), random(100), random(100))),
+  loop: Array.from({ length: 2000 }, (_, i) => i % 21),
+  shifting: Array.from({ length: 2000 }, (_, i) => Math.floor(i / 200) * 10 + random(25)),
+};
+console.table(Object.fromEntries(Object.entries(traces).map(([name, trace]) => [name, Object.fromEntries(Object.entries(policies).map(([policy, choose]) => [policy, simulate(trace, 20, choose)]))])));
+```
+
+```text
+▶ ┌──────────┬─────────┬──────┬──────┬─────┐
+▶ │ (index)  │ optimal │ lru  │ fifo │ lfu │
+▶ ├──────────┼─────────┼──────┼──────┼─────┤
+▶ │ popular  │ 1288    │ 663  │ 636  │ 780 │
+▶ │ loop     │ 1881    │ 0    │ 0    │ 0   │
+▶ │ shifting │ 1790    │ 1506 │ 1501 │ 356 │
+▶ └──────────┴─────────┴──────┴──────┴─────┘
+```
+
+- **Цикл на 21 ключ у кеші на 20** — катастрофа для LRU: щоразу викидається саме те, що зараз знадобиться. Нуль влучань, тоді як оптимум — майже всі.
+- **Популярне** краще тримає LFU, **рухоме** — LRU.
+- Відстань до оптимуму каже, чи варто взагалі ускладнювати політику.
+
+## 9. Скільки пам'яті дати: крива влучань за один прохід
+
+Щоб вибрати місткість, не треба запускати кеш для кожної. У LRU більший кеш **завжди містить** менший. Тому досить для кожного звернення знати, **яким за свіжістю** був ключ:
+
+```js
+const missCurve = (trace, sizes) => {
+  const recent = [];
+  const depths = new Map();
+  for (const key of trace) {
+    const depth = recent.indexOf(key);
+    if (depth !== -1) {
+      recent.splice(depth, 1);
+      depths.set(depth, (depths.get(depth) ?? 0) + 1);
+    }
+    recent.unshift(key);
+  }
+  return sizes.map((size) => [...depths].reduce((hits, [depth, n]) => hits + (depth < size ? n : 0), 0));
+};
+const simulate = (trace, capacity) => {
+  const cache = new Set();
+  let hits = 0;
+  for (const key of trace) {
+    if (cache.delete(key)) hits++;
+    else if (cache.size === capacity) cache.delete(cache.values().next().value);
+    cache.add(key);
+  }
+  return hits;
+};
+let seed = 6;
+const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+const trace = Array.from({ length: 5000 }, () => Math.min(random(200), random(200)));
+const sizes = [10, 25, 50, 100, 150, 200];
+const curve = missCurve(trace, sizes);
+console.log(curve.map((hits, i) => `${sizes[i]}: ${Math.round((hits / trace.length) * 100)}%`).join("  "));
+console.log(curve.join() === sizes.map((size) => simulate(trace, size)).join());
+
+const fifo = (requests, capacity) => {
+  const queue = [];
+  return requests.filter((x) => {
+    if (queue.includes(x)) return false;
+    if (queue.length === capacity) queue.shift();
+    return queue.push(x);
+  }).length;
+};
+const strange = [1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5];
+console.log("fifo misses:", fifo(strange, 3), fifo(strange, 4));
+```
+
+```text
+▶ 10: 6%  25: 16%  50: 32%  100: 62%  150: 86%  200: 96%
+▶ true
+▶ fifo misses: 9 10
+```
+
+Крива показує точку, після якої пам'ять уже мало що дає. А останній рядок — **аномалія Беладі**: FIFO з **більшим** кешем промахнувся частіше. У LRU такого бути не може саме через вкладеність.
+
+## 10. Стійкість до сканування: два відділення
+
+Один прохід по архіву виштовхує з LRU все корисне. Лік — **випробувальний термін**: новий запис потрапляє в мале відділення й переходить до захищеного лише після **другого** звернення.
+
+```js
+class SegmentedLRU {
+  #probation = new Map();
+  #protected = new Map();
+  constructor(probation, protectedSize) {
+    this.sizes = [probation, protectedSize];
+  }
+  #put(map, key, value, limit) {
+    map.set(key, value);
+    if (map.size <= limit) return undefined;
+    const [oldest] = map;
+    map.delete(oldest[0]);
+    return oldest;
+  }
+  get(key) {
+    const inside = this.#protected.has(key) ? this.#protected : this.#probation.has(key) ? this.#probation : null;
+    if (!inside) return undefined;
+    const value = inside.get(key);
+    inside.delete(key);
+    const demoted = this.#put(this.#protected, key, value, this.sizes[1]);
+    if (demoted) this.#put(this.#probation, ...demoted, this.sizes[0]);
+    return value;
+  }
+  set(key, value) {
+    if (this.#protected.has(key)) this.#protected.set(key, value);
+    else {
+      this.#probation.delete(key);
+      this.#put(this.#probation, key, value, this.sizes[0]);
+    }
+  }
+}
+class LRU {
+  #map = new Map();
+  constructor(limit) {
+    this.limit = limit;
+  }
+  get(key) {
+    if (!this.#map.has(key)) return undefined;
+    const value = this.#map.get(key);
+    this.set(key, value);
+    return value;
+  }
+  set(key, value) {
+    this.#map.delete(key);
+    this.#map.set(key, value);
+    if (this.#map.size > this.limit) this.#map.delete(this.#map.keys().next().value);
+  }
+}
+const run = (cache) => {
+  let hits = 0;
+  const read = (key) => {
+    if (cache.get(key) !== undefined) return 1;
+    cache.set(key, key);
+    return 0;
+  };
+  for (let round = 0; round < 10; round++) {
+    for (let i = 0; i < 100; i++) hits += read(`hot${Math.floor(i / 20) * 10 + (i % 10)}`);
+    for (let i = 0; i < 200; i++) read(`scan${round}-${i}`);
+  }
+  return hits;
+};
+console.log("lru:      ", run(new LRU(80)), "of 1000");
+console.log("segmented:", run(new SegmentedLRU(20, 60)), "of 1000");
+```
+
+```text
+▶ lru:       500 of 1000
+▶ segmented: 950 of 1000
+```
+
+П'ятдесят корисних ключів читають десятками, кожен десяток двічі поспіль, а потім іде сканування. Кеш тієї самої місткості пережив усі десять сканувань, бо одноразові ключі далі за випробувальне відділення не пройшли. На цій думці стоять буфер InnoDB у MySQL і W-TinyLFU, де суддею є ще й приблизний лічильник частот ([BloomFilter.md](../BloomFilter/BloomFilter.md)).
+
+## 11. Застаріле, але негайно
+
+Коли строк запису сплив, не конче змушувати когось чекати. **Stale-while-revalidate**: віддати старе зараз, а оновити у фоні — і лише одним запитом:
+
+```js
+const createCache = ({ fresh, stale, load, now }) => {
+  const entries = new Map();
+  const loading = new Map();
+  const refresh = (key) => {
+    if (!loading.has(key)) {
+      const job = load(key)
+        .then((value) => {
+          entries.set(key, { value, at: now() });
+          return value;
+        })
+        .finally(() => loading.delete(key));
+      loading.set(key, job);
+    }
+    return loading.get(key);
+  };
+  return async (key) => {
+    const entry = entries.get(key);
+    const age = entry ? now() - entry.at : Infinity;
+    if (age < fresh) return `${entry.value} (fresh)`;
+    if (age < stale) {
+      refresh(key).catch(() => {});
+      return `${entry.value} (stale)`;
+    }
+    return `${await refresh(key)} (loaded)`;
+  };
+};
+let time = 0;
+let loads = 0;
+const read = createCache({ fresh: 10, stale: 60, now: () => time, load: async () => `v${++loads}` });
+console.log(await Promise.all([read("a"), read("a"), read("a")]), loads);
+time = 5;
+console.log(await read("a"));
+time = 30;
+console.log(await Promise.all([read("a"), read("a")]), loads);
+await null;
+await null;
+console.log(await read("a"));
+time = 500;
+console.log(await read("a"));
+```
+
+```text
+▶ [ 'v1 (loaded)', 'v1 (loaded)', 'v1 (loaded)' ] 1
+▶ v1 (fresh)
+▶ [ 'v1 (stale)', 'v1 (stale)' ] 2
+▶ v2 (fresh)
+▶ v3 (loaded)
+```
+
+Три одночасні запити на порожній кеш дали **одне** завантаження, два на застарілий — теж одне. Помилку фонового оновлення поглинуто навмисно: користувач уже отримав відповідь, а старий запис лишився до межі `stale`.
+
+Так працюють заголовок `Cache-Control: stale-while-revalidate` і бібліотеки на кшталт React Query.
+
 ## Кілька способів зрозуміти
 
 **1. Як черга з пріоритетом за часом.** LRU — черга, у якій кожне звернення переносить елемент у хвіст, а витіснення бере з голови. Хеш-таблиця потрібна лише для того, щоб знаходити елемент у черзі за O(1).
@@ -284,6 +529,56 @@ console.log(values, fetches, inflight.size);
 **3. Як ставка на майбутнє.** Ідеальна політика (Беладі) витісняє запис, який знадобиться найпізніше в майбутньому, але майбутнє невідоме. LRU використовує минуле як прогноз: що давно не потрібне, ймовірно, не знадобиться і найближчим часом. Коли прогноз хибний (сканування, циклічний доступ трохи більший за ємність), LRU показує найгірший результат.
 
 **4. Як дві структури, що дивляться на ті самі дані.** Хеш-таблиця індексує записи за ключем, список — за часом доступу. Кожна операція оновлює обидва індекси. Той самий прийом «кілька індексів над одними даними» лежить в основі LFU (хеш + списки за частотою), баз даних (таблиця + індекси) і купи з довільним видаленням.
+
+### Ключовий приклад: обмежити кеш профілів — трьома способами
+
+```js
+const requests = ["ann", "bob", "ann", "cat", "dan", "ann", "bob"];
+const measure = (read) => {
+  let loads = 0;
+  const load = (key) => (loads++, `profile ${key}`);
+  for (const key of requests) read(key, load);
+  return loads;
+};
+
+const unlimited = new Map();
+console.log("unlimited:", measure((key, load) => {
+  if (!unlimited.has(key)) unlimited.set(key, load(key));
+}), "loads, size", unlimited.size);
+
+const flushed = new Map();
+console.log("flush:    ", measure((key, load) => {
+  if (flushed.has(key)) return;
+  if (flushed.size === 3) flushed.clear();
+  flushed.set(key, load(key));
+}), "loads, size", flushed.size);
+
+const lru = new Map();
+console.log("lru:      ", measure((key, load) => {
+  const value = lru.has(key) ? lru.get(key) : load(key);
+  lru.delete(key);
+  lru.set(key, value);
+  if (lru.size > 3) lru.delete(lru.keys().next().value);
+}), "loads, size", [...lru.keys()].join(" "));
+```
+
+```text
+▶ unlimited: 4 loads, size 4
+▶ flush:     6 loads, size 3
+▶ lru:       5 loads, size dan ann bob
+```
+
+- **Без межі** ✓ — якщо ключів скінченно й мало (країни, налаштування). Інакше це витік.
+- **Очистити все, коли повно** ✓ — примітивно, зате без жодного обліку; годиться для мемоізації дешевих обчислень.
+- **LRU** ✓ — межа й найменше зайвих завантажень серед обмежених.
+
+**Урок:** перше питання до кеша — не «яка політика», а «**чи маю я право віддати старе?**». Якщо ні — жодна політика не врятує, потрібне скасування записів у мить зміни.
+
+### Передбачте
+
+1. LRU на 2: `set a, set b, get a, set c`. Хто лишився? 2. Кеш на 100, обходимо по колу 101 ключ. Частка влучань? 3. Чи має `has(key)` оновлювати свіжість?
+
+*Міркування:* 1 — `a` і `c`. 2 — нуль. 3 — зазвичай ні: перевірка — не використання; головне — описати це в документації.
 
 ## Типові помилки
 
@@ -847,6 +1142,101 @@ console.log(c.has("a"), c.get("a"), c.hits, c.misses, c.get("a") ?? "fallback");
 
 **50.** Реалізуйте кеш **2Q** (спрощений): нові ключі потрапляють у FIFO-чергу `A1in` (25% ємності), витіснені з неї ключі запам'ятовуються лише як «привиди» в `A1out` (без значень, 50% ємності), а основний LRU `Am` приймає ключ лише тоді, коли до нього звернулися знову, будучи привидом. Порівняйте hit rate з простим LRU на навантаженні «гарячий набір + періодичні сканування».
 
+### Рівень 7. Глибше
+
+**51.** Середній час відповіді: влучання 95 %, кеш 1 мс, база 50 мс. А за 99 %?
+
+```js
+const average = (h) => h * 1 + (1 - h) * (1 + 50);
+console.log(average(0.95).toFixed(2), average(0.99).toFixed(2));
+```
+
+**52.** CLOCK: наближення LRU з одним бітом.
+
+```js
+class Clock {
+  constructor(n) {
+    this.slots = Array(n).fill(null);
+    this.at = new Map();
+    this.hand = 0;
+  }
+  read(k) {
+    if (this.at.has(k)) {
+      this.slots[this.at.get(k)].used = true;
+      return true;
+    }
+    while (this.slots[this.hand]?.used) {
+      this.slots[this.hand].used = false;
+      this.hand = (this.hand + 1) % this.slots.length;
+    }
+    if (this.slots[this.hand]) this.at.delete(this.slots[this.hand].k);
+    this.slots[this.hand] = { k, used: false };
+    this.at.set(k, this.hand);
+    this.hand = (this.hand + 1) % this.slots.length;
+    return false;
+  }
+}
+const c = new Clock(3);
+console.log(
+  "abcadab"
+    .split("")
+    .map((k) => (c.read(k) ? "+" : "-"))
+    .join(""),
+  [...c.at.keys()].sort().join(""),
+);
+```
+
+**53.** Чому помилку завантаження не варто кешувати надовго і зовсім не кешувати теж погано?
+
+**54.** Додайте до строку випадковість, щоб записи не застарівали разом.
+
+```js
+let seed = 1;
+const r = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+const until = Array.from({ length: 5 }, () => Math.round(100 * (0.9 + 0.2 * r())));
+console.log(
+  until.every((t) => t >= 90 && t <= 110),
+  new Set(until).size > 1,
+);
+```
+
+**55.** Навіщо в ключі кеша номер версії: `user:7:v3`?
+
+**56.** Порахуйте глибину LRU для кожного звернення.
+
+```js
+const depth = (list) => {
+  const s = [];
+  return list
+    .map((k) => {
+      const d = s.indexOf(k);
+      if (d >= 0) s.splice(d, 1);
+      s.unshift(k);
+      return d === -1 ? "∞" : d;
+    })
+    .join(" ");
+};
+console.log(depth([..."abcab"]), "|", depth([..."aabb"]));
+```
+
+**57.** Кешувати `null` «користувача немає» чи ні?
+
+```js
+const cache = new Map();
+let calls = 0;
+const find = (id) => {
+  if (!cache.has(id)) {
+    calls++;
+    cache.set(id, null);
+  }
+  return cache.get(id);
+};
+find(1);
+find(1);
+find(1);
+console.log(calls);
+```
+
 ### Відповіді
 
 1. `▶ [ 'b', 'c' ] undefined 2 [ 'a' ]`
@@ -1305,3 +1695,27 @@ console.log(c.has("a"), c.get("a"), c.hits, c.misses, c.get("a") ?? "fallback");
    ```text
    ▶ 8000 0.67 0.72 true
    ```
+
+51. `▶ 3.50 1.50`
+
+   Чотири відсотки влучань зменшили час більш як удвічі: важить частка **промахів**.
+
+52. `▶ ---+-+- abd`
+
+   Читання лише ставить прапорець — ніяких переставлянь списку. Стрілка дає кожному «другий шанс».
+
+53. Надовго — короткий збій стає довгим. Зовсім ні — під час збою кожен запит б'є по хворому серверу. Беруть короткий строк для помилок.
+
+54. `▶ true true`
+
+   Інакше тисяча ключів, створених разом, разом і промахнеться.
+
+55. Щоб скасувати всі записи одним рухом: збільшили версію — старі ключі ніхто не питає, і їх витіснить політика. Не треба шукати й видаляти.
+
+56. `▶ ∞ ∞ ∞ 2 2 | ∞ 0 ∞ 0`
+
+   Кеш місткістю `k` влучає рівно там, де глибина менша за `k`.
+
+57. `▶ 1`
+
+   Так, із коротким строком: інакше запити на неіснуючі номери щоразу йдуть у базу. Перевіряйте `has`, а не `get(...) !== undefined`.

@@ -428,6 +428,214 @@ console.log(results, log);
 - **Обмеження швидкості**: ковзне вікно часових міток запитів.
 - **Черга з пріоритетом** — не FIFO, а «найважливіший першим»; реалізується купою ([Heap.md](../Heap/Heap.md)).
 
+## 7. Черга між потоками: кільце без замків
+
+Один потік пише, інший читає. Якщо кожен індекс змінює **лише одна** сторона, замок не потрібен:
+
+```js
+import { Worker } from "node:worker_threads";
+
+const CAPACITY = 1024;
+const memory = new SharedArrayBuffer(8 + CAPACITY * 4);
+const producer = `
+  const { workerData: { memory, CAPACITY, TOTAL } } = require("node:worker_threads");
+  const index = new Int32Array(memory, 0, 2);
+  const data = new Int32Array(memory, 8);
+  for (let value = 1; value <= TOTAL; value++) {
+    const tail = Atomics.load(index, 1);
+    let head = Atomics.load(index, 0);
+    while (tail - head === CAPACITY) {
+      Atomics.wait(index, 0, head);
+      head = Atomics.load(index, 0);
+    }
+    data[tail & (CAPACITY - 1)] = value;
+    Atomics.store(index, 1, tail + 1);
+    Atomics.notify(index, 1);
+  }
+`;
+const TOTAL = 100_000;
+const worker = new Worker(producer, { eval: true, workerData: { memory, CAPACITY, TOTAL } });
+const index = new Int32Array(memory, 0, 2);
+const data = new Int32Array(memory, 8);
+let sum = 0;
+let ordered = true;
+let last = 0;
+while (last < TOTAL) {
+  const head = Atomics.load(index, 0);
+  if (Atomics.load(index, 1) === head) {
+    await Atomics.waitAsync(index, 1, head).value;
+    continue;
+  }
+  const value = data[head & (CAPACITY - 1)];
+  ordered &&= value === last + 1;
+  last = value;
+  sum += value;
+  Atomics.store(index, 0, head + 1);
+  Atomics.notify(index, 0);
+}
+await worker.terminate();
+console.log(sum === (TOTAL * (TOTAL + 1)) / 2, ordered);
+```
+
+```text
+▶ true true
+```
+
+- **Індекси лише ростуть**, місце — `index & (CAPACITY − 1)`. Тоді «порожньо» — рівні, «повно» — різниця дорівнює місткості, і плутанини між ними немає.
+- **Порядок записів — уся суть**: спершу дані, потім індекс. `Atomics.store` гарантує, що читач, побачивши новий індекс, побачить і дані.
+- Так передають звук в `AudioWorklet`: там чекати на замок не можна зовсім.
+
+## 8. Протитиск: коли виробник швидший
+
+Якщо задачі надходять швидше, ніж виконуються, черга росте без кінця — це не «тимчасово», це неминуче. Канал із межею змушує виробника **чекати**:
+
+```js
+const createChannel = (capacity) => {
+  const items = [];
+  const takers = [];
+  const putters = [];
+  let closed = false;
+  return {
+    put(value) {
+      if (closed) return Promise.reject(new Error("Closed"));
+      if (takers.length) {
+        takers.shift()({ value, done: false });
+        return Promise.resolve();
+      }
+      if (items.length < capacity) {
+        items.push(value);
+        return Promise.resolve();
+      }
+      return new Promise((resolve) => putters.push({ value, resolve }));
+    },
+    next() {
+      if (items.length || putters.length) {
+        const waiting = putters.shift();
+        if (waiting) {
+          items.push(waiting.value);
+          waiting.resolve();
+        }
+        return Promise.resolve({ value: items.shift(), done: false });
+      }
+      if (closed) return Promise.resolve({ value: undefined, done: true });
+      return new Promise((resolve) => takers.push(resolve));
+    },
+    close() {
+      closed = true;
+      for (const take of takers.splice(0)) take({ value: undefined, done: true });
+    },
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+  };
+};
+const channel = createChannel(2);
+const log = [];
+const produce = async () => {
+  for (let i = 1; i <= 5; i++) {
+    await channel.put(i);
+    log.push(`+${i}`);
+  }
+  channel.close();
+};
+const consume = async () => {
+  for await (const value of channel) {
+    log.push(`-${value}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+};
+await Promise.all([produce(), consume()]);
+console.log(log.join(" "));
+```
+
+```text
+▶ +1 -1 +2 +3 +4 -2 +5 -3 -4 -5
+```
+
+Після розгону вставки йдуть **у темпі споживача**. Потоки Node (`write` повертає `false`), мережевий протокол TCP і `ReadableStream` роблять те саме.
+
+| Що робити, коли повно | Коли доречно |
+|---|---|
+| чекати | обробка файлів, імпорт: нічого не можна втратити |
+| відкинути нове | сервер під навалою: краще відмовити, ніж впасти |
+| відкинути найстаріше | живі дані: курс валют, координати миші |
+| злити однакові | «перемалювати екран» двічі не треба |
+
+## 9. Скільки чекатимуть: закон Літтла й ціна завантаження
+
+**Закон Літтла:** середня кількість у системі = інтенсивність × середній час перебування. Надходить 50 запитів за секунду, кожен живе 0,2 с — усередині завжди близько десяти. Закон не залежить від розподілів.
+
+Друга істина менш очевидна: очікування вибухає ще **до** повного завантаження.
+
+```js
+let seed = 7;
+const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+const exponential = (mean) => -mean * Math.log(1 - random());
+const simulate = (load, jobs = 200_000) => {
+  let arrival = 0;
+  let free = 0;
+  let waited = 0;
+  for (let i = 0; i < jobs; i++) {
+    arrival += exponential(1 / load);
+    const start = Math.max(arrival, free);
+    waited += start - arrival;
+    free = start + exponential(1);
+  }
+  return waited / jobs;
+};
+for (const load of [0.5, 0.8, 0.9]) {
+  const theory = load / (1 - load);
+  console.log(`load ${load}: theory ${theory.toFixed(1)}, close: ${Math.abs(simulate(load) - theory) / theory < 0.15}`);
+}
+```
+
+```text
+▶ load 0.5: theory 1.0, close: true
+▶ load 0.8: theory 4.0, close: true
+▶ load 0.9: theory 9.0, close: true
+```
+
+За завантаження 50 % чекають одну тривалість роботи, за 90 % — дев'ять. Тому сервери не планують на 100 %: запас — це не марнотратство, а час відповіді.
+
+## 10. Дек для графа з вагами 0 і 1
+
+Звичайний BFS працює, коли всі кроки коштують однаково. Якщо крок коштує 0 або 1, досить дека: дешевий крок — **на початок**, дорогий — у кінець.
+
+```js
+const maze = ["S.#.E", "..#..", "###..", "....."];
+const height = maze.length;
+const width = maze[0].length;
+const best = Array.from({ length: height }, () => Array(width).fill(Infinity));
+best[0][0] = 0;
+const layers = [[[0, 0]], []];
+let cost = 0;
+while (layers[0].length || layers[1].length) {
+  if (layers[0].length === 0) {
+    layers.push([]);
+    layers.shift();
+    cost++;
+    continue;
+  }
+  const [y, x] = layers[0].pop();
+  if (best[y][x] < cost) continue;
+  for (const [dy, dx] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+    const cell = maze[y + dy]?.[x + dx];
+    if (cell === undefined) continue;
+    const step = cell === "#" ? 1 : 0;
+    if (cost + step >= best[y + dy][x + dx]) continue;
+    best[y + dy][x + dx] = cost + step;
+    layers[step].push([y + dy, x + dx]);
+  }
+}
+console.log("walls to break:", best[0][4]);
+```
+
+```text
+▶ walls to break: 1
+```
+
+Тут дек розкладено на два стоси: «ціна зараз» і «ціна плюс один» — інших у деку й не буває. Час O(V + E), без купи й без логарифма Дейкстри.
+
 ## Кілька способів зрозуміти
 
 **1. Як черга в магазині.** Нові стають у хвіст, обслуговують з голови; ніхто не проходить без черги. Тому порядок виходу збігається з порядком входу — це і є «справедливість» черги.
@@ -437,6 +645,59 @@ console.log(results, log);
 **3. Як «хвиля» в обході.** BFS — це хвиля, що розходиться від старту: у черзі завжди лежать вершини поточної відстані, а за ними — наступної. Черга гарантує, що ближчі вершини обробляються раніше дальших.
 
 **4. Як дві вказівки на масив.** Будь-яку чергу можна уявити як масив з двома індексами — голова і хвіст, що рухаються вперед. Різні реалізації відрізняються лише тим, що роблять з пам'яттю позаду голови: зсувають (`shift`), ущільнюють, перевикористовують по колу (кільцевий буфер) або взагалі не мають масиву (зв'язний список).
+
+### Ключовий приклад: пошукові запити під час набору — трьома способами
+
+Користувач набирає `t`, `te`, `tea`; кожен запит іде 10–30 мс, і відповіді можуть обігнати одна одну.
+
+```js
+const delays = { t: 30, te: 20, tea: 10 };
+const search = (text) => new Promise((resolve) => setTimeout(resolve, delays[text], `results for ${text}`));
+const type = async (handler) => {
+  const shown = [];
+  await Promise.all(["t", "te", "tea"].map((text) => handler(text, (result) => shown.push(result))));
+  return shown;
+};
+
+console.log("no queue:", (await type(async (text, show) => show(await search(text)))).at(-1));
+
+let tail = Promise.resolve();
+console.log("queue:   ", await type((text, show) => (tail = tail.then(async () => show(await search(text))))));
+
+let running = null;
+let waiting = null;
+const latestOnly = async (text, show) => {
+  waiting = { text, show };
+  running ??= (async () => {
+    while (waiting) {
+      const current = waiting;
+      waiting = null;
+      current.show(await search(current.text));
+    }
+    running = null;
+  })();
+  return running;
+};
+console.log("latest:  ", await type(latestOnly));
+```
+
+```text
+▶ no queue: results for t
+▶ queue:    [ 'results for t', 'results for te', 'results for tea' ]
+▶ latest:   [ 'results for t', 'results for tea' ]
+```
+
+- **Без черги** — на екрані лишилася відповідь на `t`: вона прийшла останньою. Це вада, а не спосіб.
+- **Черга** ✓ — порядок правильний, нічого не втрачено. Доречно для збереження змін, а для пошуку довго.
+- **Черга на одне місце** ✓ — чекає лише найсвіжіший запит, проміжні викинуто.
+
+(Третій справжній спосіб для пошуку — скасовувати попередній запит через `AbortController`.) **Урок:** черга — це завжди рішення про те, **що робити із зайвим**. Не вирішили ви — вирішить пам'ять сервера.
+
+### Передбачте
+
+1. Кільце на 4 місця, вставили 6 елементів із перезаписом. Що лишилося? 2. `head === tail` — порожньо чи повно? 3. Споживач робить 10 задач за секунду, виробник — 11. Скільки накопичиться за годину?
+
+*Міркування:* 1 — чотири останні. 2 — невідомо, якщо індекси беруть за модулем; тому тримають розмір, лишають порожнє місце або індекси не обертають. 3 — 3600.
 
 ## Типові помилки
 
@@ -1033,6 +1294,124 @@ console.log(minStepsToOne(10), minStepsToOne(1), minStepsToOne(27));
 **49.** Напишіть `wallsAndGates(grid)` — мультиджерельний BFS: для кожної порожньої клітинки (`Infinity`) запишіть відстань до найближчих «воріт» (`0`); `-1` — стіна. Усі ворота кладуться в чергу одночасно.
 
 **50.** Порівняйте швидкість обробки 200 000 елементів чотирма реалізаціями черги: масив з `shift`, масив з індексом голови, зв'язний список, черга з двох стеків. Виведіть, чи всі суми однакові, саму суму і чи `shift` повільніший за індекс голови.
+
+### Рівень 7. Глибше
+
+**51.** Скільки запитів одночасно в системі: 200 за секунду, кожен 150 мс?
+
+```js
+console.log(200 * 0.15);
+```
+
+**52.** Чому швидший удвічі сервер за завантаження 90 % зменшує очікування більш як удвічі?
+
+```js
+const wait = (rate, service) => {
+  const load = rate * service;
+  return (load / (1 - load)) * service;
+};
+console.log(wait(0.9, 1).toFixed(2), wait(0.9, 0.5).toFixed(2));
+```
+
+**53.** Черга, де однакові задачі зливаються.
+
+```js
+class Coalescing {
+  #map = new Map();
+  push(key, job) {
+    this.#map.set(key, job);
+  }
+  shift() {
+    const [first] = this.#map;
+    if (first) this.#map.delete(first[0]);
+    return first?.[1];
+  }
+  get size() {
+    return this.#map.size;
+  }
+}
+const q = new Coalescing();
+q.push("a", 1);
+q.push("b", 2);
+q.push("a", 3);
+console.log(q.size, q.shift(), q.shift(), q.shift());
+```
+
+**54.** Справедлива черга: клієнти по черзі, хоч скільки задач надіслав кожен.
+
+```js
+const fair = (jobs) => {
+  const by = Map.groupBy(jobs, (j) => j.client);
+  const out = [];
+  while (by.size)
+    for (const [c, list] of by) {
+      out.push(list.shift().id);
+      if (!list.length) by.delete(c);
+    }
+  return out;
+};
+console.log(
+  fair(
+    [
+      ["A", 1],
+      ["A", 2],
+      ["A", 3],
+      ["B", 4],
+      ["C", 5],
+    ].map(([client, id]) => ({ client, id })),
+  ),
+);
+```
+
+**55.** Чому кільце на `2ᵏ` місць зручніше?
+
+```js
+const i = 13;
+console.log(i % 8, i & 7, -1 & 7);
+```
+
+**56.** Перше число потоку, що не повторилося, — після кожного кроку.
+
+```js
+const stream = (list) => {
+  const n = new Map(),
+    q = [];
+  let h = 0;
+  return list.map((x) => {
+    n.set(x, (n.get(x) ?? 0) + 1);
+    q.push(x);
+    while (h < q.length && n.get(q[h]) > 1) h++;
+    return q[h] ?? null;
+  });
+};
+console.log(stream(["a", "b", "a", "c", "b"]));
+```
+
+**57.** Відкладена черга: віддати лише те, чий час настав.
+
+```js
+const delayed = () => {
+  const items = [];
+  return {
+    add: (at, x) => {
+      items.push({ at, x });
+      items.sort((a, b) => a.at - b.at);
+    },
+    due: (now) => {
+      const out = [];
+      while (items[0]?.at <= now) out.push(items.shift().x);
+      return out;
+    },
+  };
+};
+const d = delayed();
+d.add(30, "c");
+d.add(10, "a");
+d.add(20, "b");
+console.log(d.due(20), d.due(25), d.due(30));
+```
+
+**58.** Чи збереже порядок пул із двох виконавців?
 
 ### Відповіді
 
@@ -1746,3 +2125,29 @@ console.log(minStepsToOne(10), minStepsToOne(1), minStepsToOne(27));
    ```text
    ▶ true 19999900000 true
    ```
+
+51. `▶ 30`
+
+   Закон Літтла. Отже, пул із 20 з'єднань за такого навантаження замалий.
+
+52. `▶ 9.00 0.41`
+
+   Завантаження впало до 45 %, і зникла сама черга, а не лише час роботи.
+
+53. `▶ 2 3 2 undefined`
+
+   `a` зберегла місце в черзі, але виконає найсвіжішу роботу.
+
+54. `▶ [ 1, 4, 5, 2, 3 ]`
+
+55. `▶ 5 5 7`
+
+   Остача стає побітовим «і». До того ж воно правильно працює для від'ємних, на відміну від `%`.
+
+56. `▶ [ 'a', 'a', 'b', 'b', 'c' ]`
+
+57. `▶ [ 'a', 'b' ] [] [ 'c' ]`
+
+   Для багатьох задач сортування замінюють купою.
+
+58. Почнуть задачі в порядку черги, а **завершать** — у порядку тривалості. Якщо важливий порядок результатів, зберігайте номер задачі й складайте за ним.

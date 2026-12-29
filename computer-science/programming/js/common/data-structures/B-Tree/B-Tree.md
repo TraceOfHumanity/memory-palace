@@ -415,6 +415,183 @@ console.log(fanout, levels, fanout ** 2, fanout ** 3 > rows);
 
 Амортизовано на одну вставку припадає O(1) розщеплень: кожне розщеплення створює вузол, а вузлів O(n / t).
 
+## 6. Чому випадкові ключі роблять індекс товстим
+
+Однакові мільйон рядків, а індекс різного розміру. Річ у тім, **куди** падають нові ключі. Змоделюймо листи-сторінки:
+
+```js
+const PAGE = 100;
+const insertAll = (keys, { smart }) => {
+  const pages = [[]];
+  let splits = 0;
+  const touched = [];
+  for (const key of keys) {
+    let low = 0;
+    let high = pages.length - 1;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (pages[middle][0] <= key) low = middle;
+      else high = middle - 1;
+    }
+    const page = pages[low];
+    touched.push(page);
+    let at = page.length;
+    while (at > 0 && page[at - 1] > key) at--;
+    page.splice(at, 0, key);
+    if (page.length <= PAGE) continue;
+    const isLast = smart && low === pages.length - 1 && at === page.length - 1;
+    pages.splice(low + 1, 0, page.splice(isLast ? PAGE : PAGE >> 1));
+    splits++;
+  }
+  const recent = new Set(touched.slice(-1000)).size;
+  return { pages: pages.length, fill: `${Math.round((keys.length / (pages.length * PAGE)) * 100)}%`, splits, "pages for last 1000": recent };
+};
+let seed = 5;
+const random = () => (seed = (seed * 48271) % 2147483647);
+const N = 50_000;
+const growing = Array.from({ length: N }, (_, i) => i);
+const scattered = Array.from({ length: N }, random);
+console.table({
+  "growing, split in half": insertAll(growing, { smart: false }),
+  "growing, smart split": insertAll(growing, { smart: true }),
+  "random keys": insertAll(scattered, { smart: true }),
+});
+```
+
+```text
+▶ ┌────────────────────────┬───────┬────────┬────────┬─────────────────────┐
+▶ │ (index)                │ pages │ fill   │ splits │ pages for last 1000 │
+▶ ├────────────────────────┼───────┼────────┼────────┼─────────────────────┤
+▶ │ growing, split in half │ 999   │ '50%'  │ 998    │ 21                  │
+▶ │ growing, smart split   │ 500   │ '100%' │ 499    │ 11                  │
+▶ │ random keys            │ 717   │ '70%'  │ 716    │ 528                 │
+▶ └────────────────────────┴───────┴────────┴────────┴─────────────────────┘
+```
+
+- **Зростаючі ключі** пишуть завжди в останню сторінку: вона в пам'яті, решту не чіпають. Розумне розщеплення лишає стару сторінку повною.
+- **Випадкові** (наприклад, UUID четвертої версії) заповнюють сторінки приблизно на 70 % і торкаються **сотень різних** сторінок. Коли індекс не вміщається в пам'ять, кожна — звернення до диска.
+
+Тому придумали UUID сьомої версії: спершу час, потім випадкові біти. Унікальність та сама, а ключі майже зростають.
+
+## 7. Складений ключ і правило лівого краю
+
+Індекс за `(місто, вік)` — це дерево, впорядковане спершу за містом, а **всередині міста** за віком. Як телефонна книга за прізвищем та ім'ям:
+
+```js
+let seed = 2;
+const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+const cities = ["Dnipro", "Kyiv", "Lviv", "Odesa"];
+const rows = Array.from({ length: 10_000 }, (_, id) => ({ id, city: cities[random(4)], age: random(80) }));
+const compare = (a, b) => (a.city < b.city ? -1 : a.city > b.city ? 1 : a.age - b.age);
+const index = rows.toSorted(compare);
+const lowerBound = (city, age) => {
+  let low = 0;
+  let high = index.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (compare(index[middle], { city, age }) < 0) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+};
+const report = (name, from, to, test) => {
+  const scanned = index.slice(from, to);
+  const found = scanned.filter(test);
+  console.log(name.padEnd(28), "read", String(scanned.length).padStart(5), "kept", String(found.length).padStart(4), found.length === rows.filter(test).length);
+};
+report("city = Kyiv, age = 30", lowerBound("Kyiv", 30), lowerBound("Kyiv", 31), (r) => r.city === "Kyiv" && r.age === 30);
+report("city = Kyiv, age 30..39", lowerBound("Kyiv", 30), lowerBound("Kyiv", 40), (r) => r.city === "Kyiv" && r.age >= 30 && r.age < 40);
+report("city = Kyiv", lowerBound("Kyiv", -1), lowerBound("Kyiv", 999), (r) => r.city === "Kyiv");
+report("age = 30", 0, index.length, (r) => r.age === 30);
+report("city >= Kyiv, age = 30", lowerBound("Kyiv", 30), index.length, (r) => r.city >= "Kyiv" && r.age === 30);
+```
+
+```text
+▶ city = Kyiv, age = 30        read    33 kept   33 true
+▶ city = Kyiv, age 30..39      read   294 kept  294 true
+▶ city = Kyiv                  read  2483 kept 2483 true
+▶ age = 30                     read 10000 kept  112 true
+▶ city >= Kyiv, age = 30       read  6516 kept   85 true
+```
+
+- Рівність на перших полях і діапазон на наступному — індекс читає **рівно потрібне**.
+- Без першого поля порядок марний: тридцятирічні розкидані по всіх містах.
+- Після **діапазону** наступні поля вже не звужують пошук. Звідси порада: спершу поля з рівністю, потім одне з діапазоном.
+
+## 8. Запис, що переживе збій: копія шляху
+
+Розщеплення змінює кілька сторінок. Якщо живлення зникне посередині, дерево зламане. Один розв'язок — журнал наперед; інший — **ніколи не міняти сторінок**: записати нові копії шляху, а насамкінець одним рухом перемкнути номер кореня.
+
+```js
+class PagedStore {
+  pages = [];
+  root = null;
+  writes = 0;
+  save(page) {
+    this.writes++;
+    return this.pages.push(Object.freeze(page)) - 1;
+  }
+  read(id) {
+    return this.pages[id];
+  }
+}
+const ORDER = 4;
+const insert = (store, key, crashAfter = Infinity) => {
+  const budget = store.writes + crashAfter;
+  const save = (page) => {
+    if (store.writes >= budget) throw new Error("Power failure");
+    return store.save(page);
+  };
+  const cut = (keys, children) => {
+    if (keys.length < ORDER) return [save({ keys, children })];
+    const middle = keys.length >> 1;
+    return [
+      save({ keys: keys.slice(0, middle), children: children && children.slice(0, middle + 1) }),
+      keys[middle],
+      save({ keys: keys.slice(middle + 1), children: children && children.slice(middle + 1) }),
+    ];
+  };
+  const go = (id) => {
+    const { keys, children } = store.read(id);
+    const at = keys.filter((k) => k < key).length;
+    if (keys[at] === key) return [id];
+    if (!children) return cut(keys.toSpliced(at, 0, key), null);
+    const [left, promoted, right] = go(children[at]);
+    if (promoted === undefined) return cut(keys, children.with(at, left));
+    return cut(keys.toSpliced(at, 0, promoted), children.toSpliced(at, 1, left, right));
+  };
+  if (store.root === null) {
+    store.root = save({ keys: [key], children: null });
+    return;
+  }
+  const [left, promoted, right] = go(store.root);
+  store.root = promoted === undefined ? left : save({ keys: [promoted], children: [left, right] });
+};
+const keysOf = (store, id = store.root) => {
+  const { keys, children } = store.read(id);
+  return children ? children.flatMap((child, i) => [...keysOf(store, child), ...keys.slice(i, i + 1)]) : keys;
+};
+const store = new PagedStore();
+for (let key = 1; key <= 9; key++) insert(store, key);
+const snapshot = store.root;
+console.log(keysOf(store).join(" "));
+try {
+  insert(store, 10, 1);
+} catch (error) {
+  console.log(error.message, "|", keysOf(store).join(" "));
+}
+insert(store, 10);
+console.log(keysOf(store).at(-1), "| snapshot:", keysOf(store, snapshot).length, "| current:", keysOf(store).length);
+```
+
+```text
+▶ 1 2 3 4 5 6 7 8 9
+▶ Power failure | 1 2 3 4 5 6 7 8 9
+▶ 10 | snapshot: 9 | current: 10
+```
+
+Збій посеред вставки нічого не зіпсував: корінь показує на старі, цілі сторінки. А читач, що запам'ятав старий корінь, бачить **незмінний знімок**, хоч інші й пишуть. Так працюють LMDB і файлові системи Btrfs та ZFS. Ціна — кожна зміна переписує весь шлях, а старі сторінки колись треба прибрати.
+
 ## Кілька способів зрозуміти
 
 **1. Як двійкове дерево, «склеєне» по рівнях.** Якщо взяти збалансоване двійкове дерево і об'єднати кожні кілька рівнів в один вузол, вийде B-дерево. Порівнянь стільки ж, але переходів між вузлами — у `log₂ t` разів менше. Червоно-чорне дерево — обернена операція для `t = 2`.
@@ -424,6 +601,55 @@ console.log(fanout, levels, fanout ** 2, fanout ** 3 > rows);
 **3. Як зміст книги.** Корінь — розділи, другий рівень — підрозділи, листи — сторінки. Щоб знайти тему, гортаєш кілька рівнів змісту, а не всю книгу; кожен рівень дає вибір з багатьох варіантів, а не з двох. B+-дерево — це ще й предметний покажчик, де записи йдуть по порядку і можна читати підряд.
 
 **4. Як компроміс між масивом і деревом.** Відсортований масив — ідеальний для читання (бінарний пошук, послідовне сканування), але вставка O(n). Дерево — дешева вставка, але погана локальність. B-дерево — дерево з маленьких відсортованих масивів: вставка зсуває лише O(t) елементів, а читання користується локальністю масиву.
+
+### Ключовий приклад: замовлення за тиждень — трьома способами
+
+Мільйон замовлень, 100 на сторінку. Скільки **сторінок** прочитає кожен спосіб?
+
+```js
+const ORDERS = 1_000_000;
+const PER_PAGE = 100;
+const PER_INDEX_PAGE = 400;
+const inRange = 7000;
+const depth = Math.ceil(Math.log(ORDERS) / Math.log(PER_INDEX_PAGE));
+
+const fullScan = ORDERS / PER_PAGE;
+const looseIndex = depth + Math.ceil(inRange / PER_INDEX_PAGE) + inRange;
+const clustered = depth + Math.ceil(inRange / PER_PAGE);
+const covering = depth + Math.ceil(inRange / PER_INDEX_PAGE);
+console.table({
+  "full scan": { pages: fullScan },
+  "index + scattered rows": { pages: looseIndex },
+  "rows stored in date order": { pages: clustered },
+  "index holds all columns": { pages: covering },
+});
+const breakEven = ORDERS / PER_PAGE / ORDERS;
+console.log(`scattered index loses above ${breakEven * 100}% of rows`);
+```
+
+```text
+▶ ┌───────────────────────────┬───────┐
+▶ │ (index)                   │ pages │
+▶ ├───────────────────────────┼───────┤
+▶ │ full scan                 │ 10000 │
+▶ │ index + scattered rows    │ 7021  │
+▶ │ rows stored in date order │ 73    │
+▶ │ index holds all columns   │ 21    │
+▶ └───────────────────────────┴───────┘
+▶ scattered index loses above 1% of rows
+```
+
+- **Повний прохід** ✓ — коли потрібна помітна частка таблиці. Читання поспіль ще й швидше за вибіркове.
+- **Індекс із посиланнями** ✓ — для жменьки рядків. Кожен рядок — можливо, інша сторінка, тож виграш швидко тане.
+- **Дані в порядку ключа** ✓ або **індекс з усіма потрібними стовпцями** ✓ — діапазон читається поспіль.
+
+**Урок:** індекс не «прискорює запит», а **зменшує кількість сторінок**. Рахуйте сторінки — і рішення бази не використати ваш індекс перестане дивувати.
+
+### Передбачте
+
+1. Дерево порядку 100 і мільярд ключів. Скільки рівнів? 2. Додали індекс. Що сталося зі швидкістю вставок? 3. Чи допоможе індекс за `name` запитові «ім'я **закінчується** на `ко`»?
+
+*Міркування:* 1 — близько п'яти: `100⁵ = 10¹⁰`, а `100⁴ = 10⁸` замало; за напівпорожніх сторінок — до шести. 2 — сповільнилася: кожна вставка тепер змінює ще одне дерево. 3 — ні: порядок залежить від початку слова.
 
 ## Типові помилки
 
@@ -902,6 +1128,44 @@ console.log([...it].length, [...t].slice(0, 3));
 **49.** Реалізуйте `BTreeMap` — обгортку над B-деревом, що зберігає пари ключ-значення (значення в паралельному масиві `values` у кожному вузлі), з методами `set`, `get`, `has`, `size`, ітератором пар і `floorKey(k)`. Достатньо вставки з превентивним розщепленням. Перевірте проти `Map` на 8 000 операцій.
 
 **50.** Змоделюйте «диск»: кожен вузол B-дерева — сторінка, а читання сторінки рахується лише тоді, коли її немає в LRU-кеші на `capacity` сторінок (кеш — `Map` з перевставкою при зверненні). Для 100 000 ключів і 2 000 випадкових пошуків порівняйте середню кількість «читань з диска» для t = 2, 16 і 128 з кешем на 64 сторінки.
+
+### Рівень 8. Глибше
+
+**51.** Скільки ключів уміщає дерево висоти 3 рівні за 400 ключів на сторінку?
+
+```js
+console.log((400 ** 3).toLocaleString("en-US"));
+```
+
+**52.** Середнє заповнення сторінок за випадкових вставок — звідки 70 %?
+
+```js
+console.log(Math.LN2.toFixed(2));
+```
+
+**53.** Який індекс для `WHERE status = ? AND created > ? ORDER BY created`?
+
+**54.** Чи працює індекс `(a, b)` для `WHERE b = 5`?
+
+**55.** Скоротіть роздільники: який найкоротший рядок відділяє `"karate"` від `"kayak"`?
+
+```js
+const separator = (a, b) => {
+  let i = 0;
+  while (a[i] === b[i]) i++;
+  return b.slice(0, i + 1);
+};
+console.log(separator("karate", "kayak"), separator("a", "b"));
+```
+
+**56.** Чому читачі знімка не заважають письменникові?
+
+**57.** Знайдіть запит за сторінками: зміщення `OFFSET 100000 LIMIT 10` проти умови `id > last`.
+
+```js
+const cost = (offset, limit) => ({ offset: offset + limit, keyset: limit });
+console.log(cost(100_000, 10));
+```
 
 ### Відповіді
 
@@ -1401,3 +1665,25 @@ console.log([...it].length, [...t].slice(0, 3));
    ▶   't=128 h=2 reads=0.93'
    ▶ ] true
    ```
+
+51. `▶ 64,000,000`
+
+   Приблизно (дітей у вузлі на одного більше). Верхні два рівні — 401 сторінка — завжди в пам'яті, тож пошук коштує одне читання диска.
+
+52. `▶ 0.69`
+
+   Одразу після розщеплення сторінка заповнена наполовину, перед ним — цілком. Середнє за час життя виходить `ln 2 ≈ 0,69`.
+
+53. `(status, created)`: рівність першою, діапазон другою. Рядки вийдуть уже впорядкованими, сортувати не треба.
+
+54. Як упорядкований — ні: `b` упорядковане лише всередині кожного `a`. Якщо різних `a` мало, деякі бази «перестрибують» між ними (skip scan).
+
+55. `▶ kay b`
+
+   Внутрішні вузли не мусять містити справжніх ключів. Коротші роздільники — більше гілок — нижче дерево.
+
+56. Письменник ніколи не змінює сторінок, які бачить читач: він створює нові. Спільного змінюваного місця лише одне — номер кореня.
+
+57. `▶ { offset: 100010, keyset: 10 }`
+
+   `OFFSET` мусить пройти й викинути сто тисяч записів. Умова за останнім баченим ключем одразу спускається деревом у потрібне місце.

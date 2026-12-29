@@ -452,6 +452,142 @@ console.log(llrbShow(root), rb([1, 2, 3, 4, 5, 6, 7]).show());
 
 Обидва збалансовані дерева мають O(log n) на пошук, вставку й видалення; червоно-чорне — менше роботи на зміну, AVL — коротший пошук. У JavaScript немає вбудованого впорядкованого словника: `Map` і `Set` — хеш-таблиці з порядком вставки ([Map.md](../Map/Map.md)), тож для впорядкованих даних беруть бібліотеку або пишуть дерево самі.
 
+## 8. Вставка на десять рядків: функційна версія
+
+Класичний код має шість дзеркальних випадків. Кріс Окасакі помітив: якщо не змінювати вузли, а **будувати нові**, усі чотири погані конфігурації перетворюються на **одну** добру.
+
+```js
+const make = (color, left, key, right) => ({ color, left, key, right });
+const red = (n) => n?.color === "R";
+const balance = (color, left, key, right) => {
+  if (color === "B") {
+    if (red(left) && red(left.left)) return make("R", make("B", left.left.left, left.left.key, left.left.right), left.key, make("B", left.right, key, right));
+    if (red(left) && red(left.right)) return make("R", make("B", left.left, left.key, left.right.left), left.right.key, make("B", left.right.right, key, right));
+    if (red(right) && red(right.left)) return make("R", make("B", left, key, right.left.left), right.left.key, make("B", right.left.right, right.key, right.right));
+    if (red(right) && red(right.right)) return make("R", make("B", left, key, right.left), right.key, make("B", right.right.left, right.right.key, right.right.right));
+  }
+  return make(color, left, key, right);
+};
+const insert = (root, key) => {
+  const go = (n) => {
+    if (!n) return make("R", null, key, null);
+    if (key < n.key) return balance(n.color, go(n.left), n.key, n.right);
+    if (key > n.key) return balance(n.color, n.left, n.key, go(n.right));
+    return n;
+  };
+  const { left, key: top, right } = go(root);
+  return make("B", left, top, right);
+};
+const show = (n) => (n ? `(${show(n.left)}${n.key}${n.color === "R" ? "*" : ""}${show(n.right)})` : "");
+const blackHeight = (n) => {
+  if (!n) return 1;
+  const a = blackHeight(n.left);
+  const b = blackHeight(n.right);
+  if (a !== b || a === 0 || (red(n) && (red(n.left) || red(n.right)))) return 0;
+  return a + (n.color === "B" ? 1 : 0);
+};
+const versions = [null];
+for (const key of [1, 2, 3, 4, 5, 6, 7, 8]) versions.push(insert(versions.at(-1), key));
+for (const i of [3, 5, 8]) console.log(show(versions[i]));
+let big = null;
+for (let i = 0; i < 10_000; i++) big = insert(big, i);
+const height = (n) => (n ? 1 + Math.max(height(n.left), height(n.right)) : 0);
+console.log("black height", blackHeight(big), "height", height(big), "limit", Math.floor(2 * Math.log2(10_001)));
+```
+
+```text
+▶ ((1)2(3))
+▶ ((1)2((3)4*(5)))
+▶ (((1)2(3))4((5)6(7(8*))))
+▶ black height 14 height 18 limit 26
+```
+
+Прочитайте чотири гілки так: «чорний дід, червоний син, червоний онук» — три ключі `a < b < c` і чотири піддерева між ними. Результат завжди той самий: **`b` червоний нагорі, `a` і `c` чорні обабіч**. Червоне піднялося на рівень вище, і там розберуться з ним знову.
+
+А ще всі дев'ять версій дерева живі: старі вузли ніхто не змінював. Це **персистентна** структура ([Persistent.md](../Persistent/Persistent.md)).
+
+## 9. Звідки взялися кольори: вставка у 2-3-4 дерево
+
+Щоб правила не здавалися вигадкою, подивімося на дерево, з якого вони вийшли. Вузол має 1–3 ключі, усі листи на одній глибині. Чорний вузол разом зі своїми червоними дітьми — це **один** такий вузол:
+
+```js
+const insert234 = (root, key) => {
+  const split = ({ keys, children }) => ({
+    keys: [keys[1]],
+    children: [{ keys: [keys[0]], children: children.slice(0, 2) }, { keys: [keys[2]], children: children.slice(2) }],
+  });
+  if (root.keys.length === 3) root = split(root);
+  let node = root;
+  while (node.children.length) {
+    let i = node.keys.filter((k) => k < key).length;
+    if (node.children[i].keys.length === 3) {
+      const { keys, children } = split(node.children[i]);
+      node.keys.splice(i, 0, keys[0]);
+      node.children.splice(i, 1, ...children);
+      if (key > node.keys[i]) i++;
+    }
+    node = node.children[i];
+  }
+  node.keys.push(key);
+  node.keys.sort((a, b) => a - b);
+  return root;
+};
+const show = ({ keys, children }) => (children.length ? `[${children.flatMap((child, i) => (i ? [keys[i - 1], show(child)] : [show(child)])).join(" ")}]` : keys.join("·"));
+const toRedBlack = ({ keys, children }) => {
+  const kids = children.map(toRedBlack);
+  const at = (i) => kids[i] ?? "";
+  if (keys.length === 1) return `(${at(0)}${keys[0]}${at(1)})`;
+  if (keys.length === 2) return `((${at(0)}${keys[0]}*${at(1)})${keys[1]}${at(2)})`;
+  return `((${at(0)}${keys[0]}*${at(1)})${keys[1]}(${at(2)}${keys[2]}*${at(3)}))`;
+};
+let root = { keys: [], children: [] };
+for (let key = 1; key <= 10; key++) root = insert234(root, key);
+console.log(show(root));
+console.log(toRedBlack(root));
+```
+
+```text
+▶ [[1 2 3] 4 [5 6 7 8 9·10]]
+▶ (((1)2(3))4(((5)6*(7))8((9*)10)))
+```
+
+| 2-3-4 дерево | Червоно-чорне |
+|---|---|
+| у вузлі до трьох ключів | червоний не має червоних дітей |
+| усі листи на одній глибині | однакова кількість чорних на шляхах |
+| розщепити повний вузол | перефарбувати батька й дядька |
+| у вузлі ще є місце | обертання |
+
+Дерево росте **від кореня**, а не від листя: глибина збільшується, лише коли розщеплюється корінь. Тому вона для всіх однакова.
+
+## 10. Найвище можливе дерево
+
+Чи досяжна межа `2·log₂(n + 1)`? Побудуймо найгірше: один шлях чергує кольори, усе решта — лише чорне й мінімальне.
+
+```js
+const perfect = (h) => (h === 0 ? null : { color: "B", left: perfect(h - 1), right: perfect(h - 1) });
+const tallest = (black) => {
+  if (black === 0) return null;
+  const redChild = { color: "R", left: perfect(black - 1), right: tallest(black - 1) };
+  return { color: "B", left: perfect(black - 1), right: redChild };
+};
+const size = (n) => (n ? 1 + size(n.left) + size(n.right) : 0);
+const height = (n) => (n ? 1 + Math.max(height(n.left), height(n.right)) : 0);
+for (const black of [2, 4, 8, 12]) {
+  const tree = tallest(black);
+  console.log(`n=${size(tree)} height=${height(tree)} limit=${(2 * Math.log2(size(tree) + 1)).toFixed(1)} ideal=${Math.ceil(Math.log2(size(tree) + 1))}`);
+}
+```
+
+```text
+▶ n=6 height=4 limit=5.6 ideal=3
+▶ n=30 height=8 limit=9.9 ideal=5
+▶ n=510 height=16 limit=18.0 ideal=9
+▶ n=8190 height=24 limit=26.0 ideal=13
+```
+
+Удвічі вище за ідеальне — і вище не буває. На практиці, з випадковими ключами, середній шлях близький до `1,0·log₂ n`: найгірший випадок треба будувати навмисно.
+
 ## Кілька способів зрозуміти
 
 **1. Як правило про шляхи.** Чорні вузли задають «справжню» висоту — вона однакова на всіх шляхах. Червоні вузли — «вставки», що дозволяють шляху бути довшим, але не більше ніж удвічі, бо два червоні поспіль заборонені. Дерево балансується не за висотою, а за чорною висотою.
@@ -461,6 +597,64 @@ console.log(llrbShow(root), rb([1, 2, 3, 4, 5, 6, 7]).show());
 **3. Як ліниве балансування.** AVL відновлює майже ідеальний баланс після кожної зміни, червоно-чорне — лише стільки, скільки треба для гарантії ×2. Менше роботи на вставку й видалення — трохи довший пошук.
 
 **4. Як скінченний автомат випадків.** Виправлення після вставки — три випадки за кольором дядька і формою (лінія чи трикутник), після видалення — чотири за кольором брата і його синів. Кожен випадок або завершує роботу обертанням, або перефарбовує й піднімає проблему на рівень вище.
+
+### Ключовий приклад: найближчий більший ключ — трьома способами
+
+Тарифи за вагою: до 1, 5, 10, 30 кг. Який підходить для 7?
+
+```js
+const tariffs = new Map([[10, 90], [1, 40], [30, 150], [5, 60]]);
+
+const scan = (weight) => {
+  let best = null;
+  for (const limit of tariffs.keys()) if (limit >= weight && (best === null || limit < best)) best = limit;
+  return best;
+};
+
+const limits = [...tariffs.keys()].sort((a, b) => a - b);
+const binary = (weight) => {
+  let low = 0;
+  let high = limits.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (limits[middle] < weight) low = middle + 1;
+    else high = middle;
+  }
+  return limits[low] ?? null;
+};
+
+const node = (key, color, left = null, right = null) => ({ key, color, left, right });
+const root = node(5, "B", node(1, "B"), node(10, "B", null, node(30, "R")));
+const inTree = (weight) => {
+  let best = null;
+  for (let n = root; n; ) {
+    if (n.key >= weight) {
+      best = n.key;
+      n = n.left;
+    } else n = n.right;
+  }
+  return best;
+};
+for (const find of [scan, binary, inTree]) console.log(find.name.padEnd(7), [7, 5, 0, 31].map((w) => tariffs.get(find(w)) ?? "none").join(" "));
+```
+
+```text
+▶ scan    90 60 40 none
+▶ binary  90 60 40 none
+▶ inTree  90 60 40 none
+```
+
+- **Перебір `Map`** ✓ для чотирьох тарифів. Хеш-таблиця порядку не знає, тож O(n).
+- **Впорядкований масив** ✓ — коли змінюють рідко, а питають часто.
+- **Збалансоване дерево** ✓ — коли змінюють **і** питають часто; так працює `ceilingKey` у Java.
+
+У пошуку «найменший не менший» кольори **не беруть участі**: дерево читають як звичайне. **Урок:** балансування потрібне лише тим, хто пише. Читач про нього не знає.
+
+### Передбачте
+
+1. Червоний вузол має рівно одного непорожнього сина. Чи можливо це? 2. Усі вузли чорні. Яка це форма? 3. Перефарбували корінь із червоного на чорний. Що сталося з чорною висотою?
+
+*Міркування:* 1 — ні: син мусить бути чорним, тоді чорні висоти сторін різні. 2 — ідеальне дерево. 3 — зросла на одиницю на **всіх** шляхах одразу, тож правило не порушено.
 
 ## Типові помилки
 
@@ -912,6 +1106,45 @@ console.log([...t], t.has(100), t.validate());
 **49.** Доповніть червоно-чорне дерево розміром піддерева: напишіть функцію `withSizes(tree)`, яка один раз обчислює `size` у всіх вузлах, і функції `select(tree, k)` та `rank(tree, key)` за O(h). Перевірте на 1 000 випадкових ключах проти відсортованого масиву.
 
 **50.** Порівняйте червоно-чорне дерево з AVL на тих самих 20 000 випадкових ключах: висоти, середня глибина вузла і кількість обертань при вставці всіх ключів. AVL-вставку (з лічильником обертань) напишіть самі.
+
+### Рівень 8. Глибше
+
+**51.** Скільки вузлів щонайменше має дерево з чорною висотою 3 (без порожніх)?
+
+```js
+console.log(2 ** 3 - 1);
+```
+
+**52.** Чому новий вузол червоний, а не чорний?
+
+**53.** Перевірте розфарбування рядком: чи однакова чорна висота?
+
+```js
+const t = { c: "B", l: { c: "R", l: { c: "B" }, r: { c: "B" } }, r: { c: "B" } };
+const bh = (n) => {
+  if (!n) return 0;
+  const a = bh(n.l),
+    b = bh(n.r);
+  return a === b && a >= 0 ? a + (n.c === "B" ? 1 : 0) : -1;
+};
+console.log(bh(t), bh({ c: "B", l: { c: "B" } }));
+```
+
+**54.** Скільки нових вузлів створює функційна вставка в дерево з мільйона ключів?
+
+**55.** Чому рядок `make("B", …)` наприкінці `insert` безпечний?
+
+**56.** Розкладіть три ключі: усі чотири порядки вставки дають ту саму трійку?
+
+```js
+const join = (...k) => {
+  const [a, b, c] = k.sort((x, y) => x - y);
+  return `(${a})${b}(${c})`;
+};
+console.log(new Set([join(1, 2, 3), join(1, 3, 2), join(3, 1, 2), join(3, 2, 1)]).size);
+```
+
+**57.** Чому червоно-чорне дерево обирають для **незмінних** словників рідше, ніж широкі дерева?
 
 ### Відповіді
 
@@ -1390,3 +1623,21 @@ console.log([...t], t.has(100), t.validate());
    ```text
    ▶ 17 17 12.59 12.68 14028 11720 true
    ```
+
+51. `▶ 7`
+
+   Найменше — коли червоних немає зовсім: ідеальне дерево з трьох рівнів.
+
+52. Чорний додав би один чорний лише на **одному** шляху й порушив би глобальне правило. Червоний може порушити лише місцеве — «два червоні поспіль», — а це лагодять обертанням поруч.
+
+53. `▶ 2 -1`
+
+54. Лише шлях від кореня: не більше `2·log₂ n ≈ 40` плюс кілька на перебудову. Решта мільйона спільна зі старою версією.
+
+55. Корінь міг стати червоним після піднімання. Перефарбування кореня додає один чорний до **кожного** шляху, тож рівність зберігається.
+
+56. `▶ 1`
+
+   У цьому й полягає `balance`: чотири розташування, одна відповідь — середній нагорі.
+
+57. Глибина 20–40 означає 20–40 нових об'єктів на зміну й стільки ж стрибків пам'яттю на читання. Дерево з 32 гілками має глибину 4 ([Persistent.md](../Persistent/Persistent.md)).

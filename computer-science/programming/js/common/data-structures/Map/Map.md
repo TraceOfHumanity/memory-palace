@@ -388,6 +388,271 @@ console.log(lru.keys());
 ▶ [ 'a', 'c' ]
 ```
 
+## 10. Упорядкована хеш-таблиця власноруч
+
+Дві обіцянки `Map` сперечаються: швидкий пошук потребує розкидати ключі, а порядок вставки — тримати їх поспіль. Розв'язок — **два масиви**: записи лежать підряд, а кошики зберігають лише номери записів.
+
+```js
+class OrderedMap {
+  #buckets = new Array(4).fill(-1);
+  #entries = [];
+  #size = 0;
+  rebuilds = 0;
+
+  static #hash(key) {
+    const text = `${typeof key}:${key}`;
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+    return h >>> 0;
+  }
+  #find(key) {
+    const bucket = OrderedMap.#hash(key) % this.#buckets.length;
+    for (let i = this.#buckets[bucket]; i !== -1; i = this.#entries[i].next) {
+      const entry = this.#entries[i];
+      if (!entry.deleted && Object.is(entry.key, key)) return entry;
+    }
+    return undefined;
+  }
+  get size() {
+    return this.#size;
+  }
+  get(key) {
+    return this.#find(key)?.value;
+  }
+  set(key, value) {
+    const found = this.#find(key);
+    if (found) {
+      found.value = value;
+      return this;
+    }
+    if (this.#entries.length === this.#buckets.length * 2) this.#rebuild();
+    this.#append(key, value);
+    this.#size++;
+    return this;
+  }
+  delete(key) {
+    const found = this.#find(key);
+    if (!found) return false;
+    found.deleted = true;
+    found.key = found.value = undefined;
+    this.#size--;
+    return true;
+  }
+  #append(key, value) {
+    const bucket = OrderedMap.#hash(key) % this.#buckets.length;
+    this.#entries.push({ key, value, deleted: false, next: this.#buckets[bucket] });
+    this.#buckets[bucket] = this.#entries.length - 1;
+  }
+  #rebuild() {
+    this.rebuilds++;
+    const alive = this.#entries.filter((entry) => !entry.deleted);
+    const capacity = alive.length > this.#buckets.length ? this.#buckets.length * 2 : this.#buckets.length;
+    this.#buckets = new Array(capacity).fill(-1);
+    this.#entries = [];
+    for (const { key, value } of alive) this.#append(key, value);
+  }
+  *[Symbol.iterator]() {
+    for (let i = 0; i < this.#entries.length; i++) {
+      const entry = this.#entries[i];
+      if (!entry.deleted) yield [entry.key, entry.value];
+    }
+  }
+}
+
+const map = new OrderedMap();
+for (const word of ["pear", "fig", "kiwi", "plum"]) map.set(word, word.length);
+map.set("fig", 100).delete("kiwi");
+map.set(1, "number").set("1", "string");
+console.log([...map].join(" | "), map.size);
+
+const mine = new OrderedMap();
+const real = new Map();
+let seed = 5;
+for (let i = 0; i < 5000; i++) {
+  seed = (seed * 48271) % 2147483647;
+  const key = seed % 300;
+  if (seed % 5 === 0) {
+    mine.delete(key);
+    real.delete(key);
+  } else {
+    mine.set(key, i);
+    real.set(key, i);
+  }
+}
+console.log(JSON.stringify([...mine]) === JSON.stringify([...real]), mine.size === real.size, mine.rebuilds > 0);
+```
+
+```text
+▶ pear,4 | fig,100 | plum,4 | 1,number | 1,string 5
+▶ true true true
+```
+
+П'ять тисяч випадкових дій дали той самий вміст **і той самий порядок**, що й справжня `Map`. На що звернути увагу:
+
+- **Ланцюжок — це числа**, `next` вказує на попередній запис у тому ж кошику. Окремих об'єктів-списків немає.
+- **Видалення лишає могилку.** Зсунути записи не можна: зламалися б номери в кошиках і живі ітератори. Могилки прибирає перебудова.
+- **Перебудова не завжди росте.** Якщо половина записів — могилки, досить ущільнити в тому самому розмірі.
+- Обхід читає `entries` за номером, тому бачить додане під час обходу. (Цей спрощений ітератор ламається, якщо перебудова станеться посеред обходу; справжній рушій переводить ітератори на нову таблицю.)
+
+## 11. Складені ключі
+
+`map.get([1, 2])` нічого не знайде: новий масив — новий ключ. Три способи:
+
+```js
+const byString = new Map([[JSON.stringify([1, "2"]), "a"]]);
+console.log(byString.get(JSON.stringify([1, "2"])), byString.get(JSON.stringify([1, 2])));
+console.log(`${"a|b"}|${"c"}` === `${"a"}|${"b|c"}`);
+
+class TupleMap {
+  static #VALUE = Symbol("value");
+  #root = new Map();
+  set(keys, value) {
+    let node = this.#root;
+    for (const key of keys) {
+      if (!node.has(key)) node.set(key, new Map());
+      node = node.get(key);
+    }
+    node.set(TupleMap.#VALUE, value);
+    return this;
+  }
+  get(keys) {
+    let node = this.#root;
+    for (const key of keys) {
+      node = node.get(key);
+      if (node === undefined) return undefined;
+    }
+    return node.get(TupleMap.#VALUE);
+  }
+}
+const user = { name: "Ann" };
+const prices = new TupleMap().set([user, "tea"], 40).set([user], "any");
+console.log(prices.get([user, "tea"]), prices.get([user]), prices.get([{ name: "Ann" }, "tea"]));
+
+const WIDTH = 1000;
+const cell = (x, y) => y * WIDTH + x;
+console.log(new Map([[cell(3, 2), "wall"]]).get(cell(3, 2)));
+```
+
+```text
+▶ a undefined
+▶ true
+▶ 40 any undefined
+▶ wall
+```
+
+| Спосіб | Коли | Пастка |
+|---|---|---|
+| Рядок | примітиви | роздільник усередині даних: `a\|b` + `c` = `a` + `b\|c`; `JSON.stringify` від цього захищений |
+| Дерево з `Map` | є об'єкти, різна довжина | гілки самі не зникають |
+| Одне число | малі цілі з відомою межею | вихід за межу дає чужу клітинку |
+
+## 12. Різновиди словників
+
+```js
+class Counter extends Map {
+  add(key, n = 1) {
+    return this.set(key, (this.get(key) ?? 0) + n);
+  }
+  top(k) {
+    return [...this].sort((a, b) => b[1] - a[1]).slice(0, k);
+  }
+}
+const counter = new Counter();
+for (const word of "to be or not to be to".split(" ")) counter.add(word);
+console.log(counter.top(2));
+
+class BiMap {
+  #forward = new Map();
+  #back = new Map();
+  set(key, value) {
+    if (this.#forward.has(key)) this.#back.delete(this.#forward.get(key));
+    if (this.#back.has(value)) this.#forward.delete(this.#back.get(value));
+    this.#forward.set(key, value);
+    this.#back.set(value, key);
+    return this;
+  }
+  get = (key) => this.#forward.get(key);
+  keyOf = (value) => this.#back.get(value);
+  get size() {
+    return this.#forward.size;
+  }
+}
+const seats = new BiMap().set("Ann", 1).set("Bob", 2).set("Ann", 2);
+console.log(seats.get("Ann"), seats.keyOf(2), seats.get("Bob"), seats.keyOf(1), seats.size);
+
+class ExpiringMap {
+  #items = new Map();
+  constructor(ttl, now = Date.now) {
+    this.ttl = ttl;
+    this.now = now;
+  }
+  set(key, value) {
+    this.#items.delete(key);
+    this.#items.set(key, { value, until: this.now() + this.ttl });
+    for (const [oldKey, { until }] of this.#items) {
+      if (until > this.now()) break;
+      this.#items.delete(oldKey);
+    }
+    return this;
+  }
+  get(key) {
+    const item = this.#items.get(key);
+    return item && item.until > this.now() ? item.value : undefined;
+  }
+  get stored() {
+    return this.#items.size;
+  }
+}
+let time = 0;
+const cache = new ExpiringMap(10, () => time);
+cache.set("a", 1);
+time = 6;
+cache.set("b", 2);
+time = 12;
+console.log(cache.get("a"), cache.get("b"), cache.stored, cache.set("c", 3).stored);
+```
+
+```text
+▶ [ [ 'to', 3 ], [ 'be', 2 ] ]
+▶ 2 Ann undefined undefined 1
+▶ undefined 2 2 2
+```
+
+- **Двобічна мапа** береже інваріант «одне до одного». Пересадили Ann на місце Bob — застаріли **обидва** старі зв'язки, і забути один із них — типова вада.
+- **Мапа зі строком** не потребує таймерів. Строк однаковий для всіх, тож порядок вставки збігається з порядком застарівання: старі завжди спереду, і прибирання зупиняється на першому свіжому.
+
+## 13. З'єднання таблиць
+
+Замовлення з одного запиту, користувачі з іншого. Цикл у циклі — O(n·m). База даних робить інакше — **хеш-з'єднання**: побудувати словник за меншою стороною, пройти більшу.
+
+```js
+const users = Array.from({ length: 1000 }, (_, id) => ({ id, name: `u${id}` }));
+const orders = Array.from({ length: 5000 }, (_, i) => ({ id: i, userId: (i * 7) % 1200 }));
+
+let steps = 0;
+const nested = orders.flatMap((order) => {
+  const user = users.find((u) => (steps++, u.id === order.userId));
+  return user ? [`${order.id}:${user.name}`] : [];
+});
+console.log("nested:", steps);
+
+steps = 0;
+const byId = new Map(users.map((user) => (steps++, [user.id, user])));
+const joined = orders.flatMap((order) => {
+  steps++;
+  const user = byId.get(order.userId);
+  return user ? [`${order.id}:${user.name}`] : [];
+});
+console.log("hash:", steps, joined.join() === nested.join(), orders.length - joined.length);
+```
+
+```text
+▶ nested: 2905000
+▶ hash: 6000 true 829
+```
+
+Мільйони кроків проти шести тисяч за однакової відповіді. Замовлення без користувача зникли — це внутрішнє з'єднання; щоб лишити їх, повертайте `null` замість пропуску (ліве з'єднання).
+
 ## Кілька способів зрозуміти
 
 **1. Як телефонна книга.** Ключ — ім'я, значення — номер; пошук за ім'ям миттєвий, незалежно від розміру книги. Тільки в цій книзі «іменем» може бути будь-що: об'єкт користувача, DOM-вузол, функція.
@@ -397,6 +662,56 @@ console.log(lru.keys());
 **3. Як «правильний словник» замість об'єкта.** Об'єкт тягне за собою прототип, перетворює ключі на рядки, сортує цілі ключі й сповільнюється від `delete`. `Map` позбавлена всього цього: ключі такі, як ви їх поклали, без сюрпризів.
 
 **4. Як відображення між двома світами.** `Map` описує функцію «ключ → значення», задану таблицею: індекс `id → запис`, граф `вершина → сусіди`, кеш `аргумент → результат`. Коли в коді з'являється `arr.find((x) => x.id === id)` у циклі, це сигнал, що бракує саме такого відображення.
+
+### Ключовий приклад: дві покупки на рівно 100 — трьома способами
+
+```js
+const prices = [15, 70, 40, 85, 30];
+
+const nested = (list, target) => {
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) if (list[i] + list[j] === target) return [i, j];
+  return null;
+};
+const pointers = (list, target) => {
+  const order = list.map((price, index) => ({ price, index })).sort((a, b) => a.price - b.price);
+  let left = 0;
+  let right = order.length - 1;
+  while (left < right) {
+    const sum = order[left].price + order[right].price;
+    if (sum === target) return [order[left].index, order[right].index].sort((a, b) => a - b);
+    if (sum < target) left++;
+    else right--;
+  }
+  return null;
+};
+const withMap = (list, target) => {
+  const seen = new Map();
+  for (const [i, price] of list.entries()) {
+    if (seen.has(target - price)) return [seen.get(target - price), i];
+    seen.set(price, i);
+  }
+  return null;
+};
+console.log(nested(prices, 100), pointers(prices, 100), withMap(prices, 100));
+console.log(withMap([50], 100), withMap([50, 50], 100));
+```
+
+```text
+▶ [ 0, 3 ] [ 0, 3 ] [ 0, 3 ]
+▶ null [ 0, 1 ]
+```
+
+- **Цикл у циклі** ✓ — O(n²), для десятка елементів найпростіше.
+- **Сортування й два вказівники** ✓ — O(n log n), майже без пам'яті, якщо вже впорядковано.
+- **`Map`** ✓ — O(n): замість «чи є пара?» питаємо «**чи бачив я вже те, чого бракує?**»
+
+Відповіді тут можуть різнитися, якщо пар кілька: `15 + 85` і `70 + 30` обидві правильні. **Урок:** словник міняє пам'ять на час. Щойно всередині циклу щось шукають — спитайте, чи не можна це запам'ятати.
+
+### Передбачте
+
+1. `new Map([[NaN, 1]]).get(0 / 0)`. 2. У циклі по мапі видаляємо поточний ключ. Чи пропустимо наступний? 3. `map.set("a", 1).set("b", 2).set("a", 3)`. Який ключ перший?
+
+*Міркування:* 1 — `1`: `NaN` дорівнює собі. 2 — ні, на відміну від `splice` у масиві: запис стає могилкою, номери не зсуваються. 3 — `"a"`: оновлення не змінює місця.
 
 ## Типові помилки
 
@@ -766,6 +1081,124 @@ console.log([...m], removed);
 **49.** Напишіть `serializeMap(map)` і `deserializeMap(json)`, що зберігають `Map` з вкладеними `Map` і `Date` у JSON за допомогою `replacer` і `reviver` (теги `{ $map: [...] }` і `{ $date: "..." }`). Перевірте круговий обмін.
 
 **50.** Порівняйте швидкість пошуку за id: 2000 пошуків через `Array.prototype.find` у масиві з 20 000 об'єктів і через `Map`. Виведіть, чи результати однакові, і чи `Map` швидша хоча б у 20 разів.
+
+### Рівень 6. Глибше
+
+**51.** Навіщо `Map` тримає записи окремо від кошиків?
+
+**52.** Чому видалений запис не вирізають одразу?
+
+**53.** Отримати або створити: один прохід замість двох методів.
+
+```js
+const groups = new Map();
+const upsert = (map, key, create) => {
+  let v = map.get(key);
+  if (v === undefined && !map.has(key)) map.set(key, (v = create()));
+  return v;
+};
+for (const w of ["fig", "kiwi", "pea"]) upsert(groups, w.length, () => []).push(w);
+console.log(groups);
+```
+
+**54.** Перша літера, що не повторюється.
+
+```js
+const first = (s) => {
+  const n = new Map();
+  for (const c of s) n.set(c, (n.get(c) ?? 0) + 1);
+  for (const [c, k] of n) if (k === 1) return c;
+  return null;
+};
+console.log(first("swiss"), first("aabb"));
+```
+
+**55.** Скільки підмасивів мають суму `k`?
+
+```js
+const count = (list, k) => {
+  const seen = new Map([[0, 1]]);
+  let sum = 0,
+    n = 0;
+  for (const x of list) {
+    sum += x;
+    n += seen.get(sum - k) ?? 0;
+    seen.set(sum, (seen.get(sum) ?? 0) + 1);
+  }
+  return n;
+};
+console.log(count([1, 1, 1], 2), count([3, -3, 3], 3), count([1, 2, 3], 7));
+```
+
+**56.** Групуйте анаграми.
+
+```js
+const g = Map.groupBy(["eat", "tea", "tan", "ate", "nat"], (w) => [...w].sort().join(""));
+console.log([...g.values()]);
+```
+
+**57.** Чи ізоморфні слова: літери замінено взаємно однозначно?
+
+```js
+const iso = (a, b) => {
+  const f = new Map(),
+    r = new Map();
+  return (
+    a.length === b.length &&
+    [...a].every((x, i) => {
+      const y = b[i];
+      if (!f.has(x) && !r.has(y)) {
+        f.set(x, y);
+        r.set(y, x);
+      }
+      return f.get(x) === y && r.get(y) === x;
+    })
+  );
+};
+console.log(iso("egg", "add"), iso("foo", "bar"), iso("ab", "aa"));
+```
+
+**58.** Ліве з'єднання: лишіть замовлення без користувача.
+
+```js
+const users = new Map([[1, "Ann"]]);
+console.log(
+  [
+    { id: "a", user: 1 },
+    { id: "b", user: 2 },
+  ].map((o) => ({ ...o, name: users.get(o.user) ?? null })),
+);
+```
+
+**59.** Обернений індекс: слово → документи.
+
+```js
+const docs = ["red tea", "green tea", "red car"];
+const index = new Map();
+docs.forEach((text, id) => {
+  for (const w of text.split(" ")) index.set(w, [...(index.get(w) ?? []), id]);
+});
+console.log(index.get("red"), index.get("tea"), index.get("none") ?? []);
+```
+
+**60.** Мемоізація функції з двома аргументами-об'єктами без витоку.
+
+```js
+const memo2 = (f) => {
+  const outer = new WeakMap();
+  return (a, b) => {
+    if (!outer.has(a)) outer.set(a, new WeakMap());
+    const inner = outer.get(a);
+    if (!inner.has(b)) inner.set(b, f(a, b));
+    return inner.get(b);
+  };
+};
+let calls = 0;
+const f = memo2((a, b) => (calls++, a.n + b.n));
+const a = { n: 1 },
+  b = { n: 2 };
+console.log(f(a, b), f(a, b), calls);
+```
 
 ### Відповіді
 
@@ -1359,3 +1792,29 @@ console.log([...m], removed);
    ```text
    ▶ true true
    ```
+
+51. Записи поспіль дають порядок вставки й швидкий обхід, кошики — швидкий пошук. Кошик зберігає лише номер запису, тож під час росту перебудовують дешеві номери.
+
+52. Зсув змінив би номери решти записів, на які посилаються кошики й живі ітератори. Могилка коштує O(1), а прибирання розподілено між багатьма діями під час перебудови.
+
+53. `▶ Map(2) { 3 => [ 'fig', 'pea' ], 4 => [ 'kiwi' ] }`
+
+54. `▶ w null`
+
+   Порядок вставки `Map` дає саме першу.
+
+55. `▶ 2 3 0`
+
+   Сума відрізка — різниця двох префіксів. Для кожного префікса питаємо, скільки було префіксів `sum - k`.
+
+56. `▶ [ [ 'eat', 'tea', 'ate' ], [ 'tan', 'nat' ] ]`
+
+57. `▶ true false false`
+
+58. `▶ [ { id: 'a', user: 1, name: 'Ann' }, { id: 'b', user: 2, name: null } ]`
+
+59. `▶ [ 0, 2 ] [ 0, 1 ] []`
+
+   Так працює пошук: запит із двох слів — перетин двох списків.
+
+60. `▶ 3 3 1`

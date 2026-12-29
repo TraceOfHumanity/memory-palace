@@ -331,6 +331,164 @@ console.log(isPalindrome(pal), isPalindrome(fromArray([1, 2, 2, 1])), isPalindro
 ▶ true true false racecar
 ```
 
+## 10. Чому Флойд знаходить саме вхід: доведення на числах
+
+Нехай до входу в цикл `a` кроків, а довжина циклу `c`. Коли вказівники зустрілися, повільний пройшов `s` кроків, швидкий — `2s`. Різниця `s` — ціла кількість кіл, тобто **`s` ділиться на `c`**.
+
+Повільний стоїть за `s − a` кроків від входу всередині циклу. Якщо він пройде ще `a`, вийде `s` кроків від входу, а це цілі кола — тобто він **на вході**. Інший вказівник, пущений із голови, теж дійде до входу рівно за `a`. Там і зустріч.
+
+```js
+const build = (a, c) => {
+  const nodes = Array.from({ length: a + c }, (_, id) => ({ id, next: null }));
+  nodes.forEach((node, i) => (node.next = nodes[i + 1] ?? nodes[a]));
+  return nodes[0];
+};
+const trace = (a, c) => {
+  const head = build(a, c);
+  let slow = head;
+  let fast = head;
+  let s = 0;
+  do {
+    slow = slow.next;
+    fast = fast.next.next;
+    s++;
+  } while (slow !== fast);
+  let finder = head;
+  while (finder !== slow) {
+    finder = finder.next;
+    slow = slow.next;
+  }
+  return { a, c, s, divides: s % c === 0, entry: finder.id };
+};
+console.table([trace(3, 4), trace(0, 5), trace(10, 3), trace(2, 1)]);
+let correct = true;
+for (let a = 0; a < 40; a++) for (let c = 1; c < 40; c++) correct &&= trace(a, c).entry === a && trace(a, c).divides && trace(a, c).s <= a + c;
+console.log(correct);
+```
+
+```text
+▶ ┌─────────┬────┬───┬────┬─────────┬───────┐
+▶ │ (index) │ a  │ c │ s  │ divides │ entry │
+▶ ├─────────┼────┼───┼────┼─────────┼───────┤
+▶ │ 0       │ 3  │ 4 │ 4  │ true    │ 3     │
+▶ │ 1       │ 0  │ 5 │ 5  │ true    │ 0     │
+▶ │ 2       │ 10 │ 3 │ 12 │ true    │ 10    │
+▶ │ 3       │ 2  │ 1 │ 2  │ true    │ 2     │
+▶ └─────────┴────┴───┴────┴─────────┴───────┘
+▶ true
+```
+
+Остання умова показує й межу часу: зустріч стається не пізніше ніж за `a + c` кроків повільного — він не встигає пройти більше ніж одне коло.
+
+## 11. Алгоритм Брента: менше кроків
+
+Флойд за кожен крок читає три посилання. Брент рухає лише одного, а «черепаху» час від часу **телепортує** на місце зайця, щоразу подвоюючи терпіння:
+
+```js
+const build = (a, c) => {
+  const nodes = Array.from({ length: a + c }, () => ({ next: null }));
+  nodes.forEach((node, i) => (node.next = nodes[i + 1] ?? nodes[a]));
+  return nodes[0];
+};
+const floyd = (head) => {
+  let reads = 0;
+  let slow = head;
+  let fast = head;
+  do {
+    slow = slow.next;
+    fast = fast.next.next;
+    reads += 3;
+  } while (slow !== fast);
+  return reads;
+};
+const brent = (head) => {
+  let reads = 1;
+  let power = 1;
+  let length = 1;
+  let tortoise = head;
+  let hare = head.next;
+  while (tortoise !== hare) {
+    if (power === length) {
+      tortoise = hare;
+      power *= 2;
+      length = 0;
+    }
+    hare = hare.next;
+    length++;
+    reads++;
+  }
+  return { length, reads };
+};
+for (const [a, c] of [[0, 1000], [1000, 10], [500, 500]]) console.log(a, c, "floyd:", floyd(build(a, c)), "brent:", brent(build(a, c)));
+```
+
+```text
+▶ 0 1000 floyd: 3000 brent: { length: 1000, reads: 2023 }
+▶ 1000 10 floyd: 3000 brent: { length: 10, reads: 1033 }
+▶ 500 500 floyd: 1500 brent: { length: 500, reads: 1011 }
+```
+
+Брент одразу дає й **довжину циклу**. Щоб знайти вхід, пускають двох із відривом рівно на цю довжину: зустрінуться на вході. Виграш відчутний, коли `next` дорогий — наприклад, коли це обчислення `f(x)` у пошуку колізій, а не читання з пам'яті.
+
+## 12. Природне сортування злиттям
+
+Список часто вже частково впорядкований. Замість різати навпіл — знайти готові відрізки й зливати їх, складаючи у «лічильник» (як у двійковому додаванні):
+
+```js
+const fromArray = (list) => list.reduceRight((next, value) => ({ value, next }), null);
+const toArray = (node) => {
+  const out = [];
+  for (; node; node = node.next) out.push(node.value);
+  return out;
+};
+let comparisons = 0;
+const merge = (a, b) => {
+  const dummy = { next: null };
+  let tail = dummy;
+  while (a && b) {
+    comparisons++;
+    if (a.value <= b.value) [tail.next, a] = [a, a.next];
+    else [tail.next, b] = [b, b.next];
+    tail = tail.next;
+  }
+  tail.next = a ?? b;
+  return dummy.next;
+};
+const naturalSort = (head) => {
+  const slots = [];
+  while (head) {
+    let run = head;
+    let last = head;
+    while (last.next && (comparisons++, last.value <= last.next.value)) last = last.next;
+    head = last.next;
+    last.next = null;
+    let i = 0;
+    for (; slots[i]; i++) {
+      run = merge(slots[i], run);
+      slots[i] = null;
+    }
+    slots[i] = run;
+  }
+  return slots.reduce((result, run) => (run ? merge(run, result) : result), null);
+};
+const measure = (list) => {
+  comparisons = 0;
+  const result = toArray(naturalSort(fromArray(list)));
+  return [result.every((x, i) => i === 0 || result[i - 1] <= x) && result.length === list.length, comparisons];
+};
+let seed = 5;
+const random = Array.from({ length: 1000 }, () => (seed = (seed * 48271) % 2147483647) % 1000);
+console.log("sorted:", measure([...Array(1000).keys()]), "one late:", measure([...Array(1000).keys(), 5]), "random:", measure(random));
+```
+
+```text
+▶ sorted: [ true, 999 ] one late: [ true, 1007 ] random: [ true, 9241 ]
+```
+
+Комірка `i` тримає злиття приблизно `2ⁱ` відрізків, тож зливаються завжди схожі за розміром. Для впорядкованого списку — один прохід, O(n). Пам'ять — лише посилання на відрізки; схоже сортує списки ядро Linux.
+
+Порядок аргументів `merge(slots[i], run)` важливий: старші відрізки йдуть першими, і рівні елементи не міняються місцями — сортування **стабільне**.
+
 ## Кілька способів зрозуміти
 
 **1. Як робота з «вікном» з двох пальців.** Більшість прийомів — це два пальці на списку: один попереду, інший позаду, з фіксованою різницею (k-й з кінця) або різною швидкістю (середина, цикл). Вони замінюють знання довжини й доступ за індексом.
@@ -340,6 +498,65 @@ console.log(isPalindrome(pal), isPalindrome(fromArray([1, 2, 2, 1])), isPalindro
 **3. Як рух по функціональному графу.** Список з можливим циклом — це послідовність `x, f(x), f(f(x)), ...`. Будь-яка така послідовність на скінченній множині колись зациклюється («ρ-форма»), і алгоритм Флойда знаходить і цикл, і вхід у нього, не зберігаючи відвідані стани.
 
 **4. Як рекурсивна структура.** Список — це голова плюс список. Звідси рекурсивні розв'язки: розворот (розвернути хвіст і причепити голову в кінець), злиття (менша голова + злиття решти), сортування злиттям. Вони прозорі, але глибина рекурсії дорівнює довжині списку, тому в JavaScript для довгих списків їх переписують ітеративно, окрім сортування злиттям, де глибина лише log n.
+
+### Ключовий приклад: чи є цикл — трьома способами
+
+```js
+const build = (a, c) => {
+  const nodes = Array.from({ length: a + c }, (_, id) => ({ id, next: null }));
+  nodes.forEach((node, i) => (node.next = nodes[i + 1] ?? (c ? nodes[a] : null)));
+  return nodes[0];
+};
+const withSet = (head) => {
+  const seen = new Set();
+  for (let node = head; node; node = node.next) {
+    if (seen.has(node)) return { entry: node.id, memory: seen.size };
+    seen.add(node);
+  }
+  return { entry: null, memory: seen.size };
+};
+const floyd = (head) => {
+  let slow = head;
+  let fast = head;
+  while (fast?.next) {
+    slow = slow.next;
+    fast = fast.next.next;
+    if (slow !== fast) continue;
+    for (slow = head; slow !== fast; slow = slow.next) fast = fast.next;
+    return { entry: slow.id, memory: 2 };
+  }
+  return { entry: null, memory: 2 };
+};
+const byReversal = (head) => {
+  const flip = (node) => {
+    let previous = null;
+    while (node) [node.next, previous, node] = [previous, node, node.next];
+    return previous;
+  };
+  const end = flip(head);
+  flip(end);
+  return { cyclic: end === head && head.next !== null, memory: 2 };
+};
+for (const solve of [withSet, floyd, byReversal]) console.log(solve.name.padEnd(10), solve(build(3, 4)), solve(build(5, 0)));
+```
+
+```text
+▶ withSet    { entry: 3, memory: 7 } { entry: null, memory: 5 }
+▶ floyd      { entry: 3, memory: 2 } { entry: null, memory: 2 }
+▶ byReversal { cyclic: true, memory: 2 } { cyclic: false, memory: 2 }
+```
+
+- **Множина відвіданих** ✓ — перше, що варто написати: зрозуміло й одразу дає вхід. O(n) пам'яті.
+- **Флойд** ✓ — O(1) пам'яті, вхід теж знаходить.
+- **Розворот** ✓ як трюк: якщо є цикл, розвернутий список повертає вас до **голови**. Та він змінює чужі дані, хоч і на мить.
+
+**Урок:** спершу проста версія, потім економна. Різниця між ними — не «правильно» й «неправильно», а O(n) пам'яті, яка не завжди чогось варта.
+
+### Передбачте
+
+1. Швидкий робить три кроки, повільний один. Чи зустрінуться завжди? 2. Список із двох вузлів без циклу. Скільки кіл зробить Флойд? 3. Перетин списків, у яких рівні **значення**, але різні вузли?
+
+*Міркування:* 1 — так: обидва виходять із голови, і після `s` кроків різниця `2s` ділиться на `c` для кожного кратного `c`; потрібно лише, щоб повільний уже був у циклі. 2 — одне: далі `fast` стає `null`. 3 — перетину немає: порівнюють вузли.
 
 ## Типові помилки
 
@@ -1084,6 +1301,102 @@ console.log(toArray(deleteMiddle(fromArray([1, 3, 4, 7, 1, 2, 6]))), toArray(del
 
 **50.** Порівняйте сортування списку з 200 000 вузлів двома способами: власне сортування злиттям на місці проти «скопіювати в масив, `sort`, переписати значення у вузли». Виведіть, чи результати однакові і чи кількість вузлів збереглася.
 
+### Рівень 7. Глибше
+
+**51.** Знайдіть повторене число серед `1..n` у масиві з `n + 1` елемента, не змінюючи його й без пам'яті.
+
+```js
+const duplicate = (a) => {
+  let s = a[0],
+    f = a[a[0]];
+  while (s !== f) {
+    s = a[s];
+    f = a[a[f]];
+  }
+  for (s = 0; s !== f;) {
+    s = a[s];
+    f = a[f];
+  }
+  return s;
+};
+console.log(duplicate([1, 3, 4, 2, 2]), duplicate([3, 1, 3, 4, 2]));
+```
+
+**52.** Довжина періоду дробу `1/n`.
+
+```js
+const period = (n) => {
+  const next = (r) => (r * 10) % n;
+  let power = 1,
+    len = 1,
+    t = 1 % n,
+    h = next(t);
+  while (t !== h) {
+    if (power === len) {
+      t = h;
+      power *= 2;
+      len = 0;
+    }
+    h = next(h);
+    len++;
+  }
+  return h === 0 ? 0 : len;
+};
+console.log([3, 7, 8, 13, 97].map(period));
+```
+
+**53.** Чи є число «щасливим»: сума квадратів цифр зрештою дає 1?
+
+```js
+const happy = (n) => {
+  const f = (x) => [...String(x)].reduce((s, d) => s + d * d, 0);
+  let s = n,
+    q = f(n);
+  while (q !== 1 && s !== q) {
+    s = f(s);
+    q = f(f(q));
+  }
+  return q === 1;
+};
+console.log([19, 7, 4, 2].map(happy));
+```
+
+**54.** Чому `merge` з `<` замість `<=` ламає стабільність?
+
+**55.** Відсортуйте список із нулів, одиниць і двійок за один прохід.
+
+```js
+const sort3 = (head) => {
+  const d = [0, 1, 2].map(() => ({ next: null }));
+  const t = [...d];
+  for (let n = head; n; n = n.next) t[n.value] = t[n.value].next = n;
+  t[2].next = null;
+  t[1].next = d[2].next;
+  t[0].next = d[1].next ?? d[2].next;
+  return d[0].next ?? d[1].next ?? d[2].next;
+};
+const out = [];
+for (let n = sort3([2, 0, 1, 2, 0].reduceRight((next, value) => ({ value, next }), null)); n; n = n.next)
+  out.push(n.value);
+console.log(out);
+```
+
+**56.** Приберіть повтори в **невпорядкованому** списку: з пам'яттю й без.
+
+```js
+const dedupe = (head) => {
+  for (let a = head; a; a = a.next)
+    for (let b = a; b.next;)
+      if (b.next.value === a.value) b.next = b.next.next;
+      else b = b.next;
+  return head;
+};
+const out = [];
+for (let n = dedupe([3, 1, 3, 2, 1].reduceRight((next, value) => ({ value, next }), null)); n; n = n.next)
+  out.push(n.value);
+console.log(out);
+```
+
 ### Відповіді
 
 1. `▶ 1 2 2 4 undefined`
@@ -1659,3 +1972,23 @@ console.log(toArray(deleteMiddle(fromArray([1, 3, 4, 7, 1, 2, 6]))), toArray(del
    ```text
    ▶ true true true
    ```
+
+51. `▶ 2 3`
+
+   Масив — це список, де `next(i) = a[i]`. Повторене значення — два вузли з однаковим наступним, тобто вхід у цикл.
+
+52. `▶ [ 1, 6, 0, 6, 96 ]`
+
+   Остачі від ділення — послідовність `r → 10r mod n`; період дробу — її цикл.
+
+53. `▶ [ true, true, false, false ]`
+
+54. За рівності він узяв би елемент із правого списку раніше за лівий, хоч лівий стояв першим.
+
+55. `▶ [ 0, 0, 1, 2, 2 ]`
+
+   `t[1].next` задають **після** `t[2]`, а `t[0]` — останнім; якщо одиниць немає, `d[1].next` порожній і беремо двійки.
+
+56. `▶ [ 3, 1, 2 ]`
+
+   Без пам'яті — O(n²). Із `Set` відвіданих значень — O(n) часу й O(n) пам'яті.

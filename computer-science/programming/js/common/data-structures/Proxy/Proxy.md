@@ -397,6 +397,268 @@ console.log(s1 === s2, tProxy > tPlain);
 ▶ true true
 ```
 
+## 9. Реактивність по-справжньому
+
+Проста реактивність із замикань має три діри: залежності не прибираються, ефект може зациклитися, а кілька змін підряд запускають його кілька разів. Закриймо всі:
+
+```js
+const createSystem = () => {
+  const targets = new WeakMap();
+  const proxies = new WeakMap();
+  const queue = new Set();
+  let active = null;
+  let scheduled = false;
+
+  const flush = () => {
+    scheduled = false;
+    for (const effect of queue) {
+      queue.delete(effect);
+      effect.run();
+    }
+  };
+  const track = (target, key) => {
+    if (!active) return;
+    if (!targets.has(target)) targets.set(target, new Map());
+    const byKey = targets.get(target);
+    if (!byKey.has(key)) byKey.set(key, new Set());
+    byKey.get(key).add(active);
+    active.sources.add(byKey.get(key));
+  };
+  const trigger = (target, key) => {
+    for (const effect of targets.get(target)?.get(key) ?? []) if (effect !== active) queue.add(effect);
+    if (queue.size && !scheduled) {
+      scheduled = true;
+      queueMicrotask(flush);
+    }
+  };
+  const KEYS = Symbol("keys");
+  const reactive = (target) => {
+    if (Object(target) !== target) return target;
+    if (proxies.has(target)) return proxies.get(target);
+    const proxy = new Proxy(target, {
+      get(t, key, receiver) {
+        track(t, key);
+        return reactive(Reflect.get(t, key, receiver));
+      },
+      ownKeys(t) {
+        track(t, KEYS);
+        return Reflect.ownKeys(t);
+      },
+      set(t, key, value, receiver) {
+        const existed = Object.hasOwn(t, key);
+        const old = t[key];
+        const ok = Reflect.set(t, key, value, receiver);
+        if (!existed) trigger(t, KEYS);
+        if (!existed || !Object.is(old, value)) trigger(t, key);
+        return ok;
+      },
+      deleteProperty(t, key) {
+        const existed = Object.hasOwn(t, key);
+        const ok = Reflect.deleteProperty(t, key);
+        if (existed && ok) {
+          trigger(t, KEYS);
+          trigger(t, key);
+        }
+        return ok;
+      },
+    });
+    proxies.set(target, proxy);
+    return proxy;
+  };
+  const effect = (fn) => {
+    const self = {
+      sources: new Set(),
+      run() {
+        self.stop();
+        const previous = active;
+        active = self;
+        try {
+          fn();
+        } finally {
+          active = previous;
+        }
+      },
+      stop() {
+        for (const source of self.sources) source.delete(self);
+        self.sources.clear();
+      },
+    };
+    self.run();
+    return self.stop;
+  };
+  return { reactive, effect };
+};
+
+const { reactive, effect } = createSystem();
+const state = reactive({ show: true, user: { name: "Ann" }, items: {} });
+const log = [];
+effect(() => log.push(state.show ? `name ${state.user.name}` : "hidden"));
+effect(() => log.push(`${Object.keys(state.items).length} items`));
+
+state.user.name = "Bob";
+state.user.name = "Cat";
+await null;
+state.show = false;
+await null;
+state.user.name = "Dan";
+state.items.a = 1;
+await null;
+console.log(log);
+console.log(state.user === state.user);
+```
+
+```text
+▶ [ 'name Ann', '0 items', 'name Cat', 'hidden', '1 items' ]
+▶ true
+```
+
+- Дві зміни імені — **один** запуск із останнім значенням: пакетування через мікрозадачу.
+- Після `show = false` зміна імені ефекту **не** торкнулася: перед кожним запуском залежності скидаються й збираються наново.
+- `Object.keys` теж залежність: пастка `ownKeys` стежить за складом ключів окремим символом.
+- `state.user === state.user` лише тому, що проксі запам'ятовано у `WeakMap`.
+
+Це майже ядро Vue 3. Справжнє ще вміє масиви, `Map`, `Set` і обчислені значення.
+
+## 10. Незмінне оновлення звичним записом: як працює Immer
+
+Хочеться писати `draft.items[0].done = true`, а отримати новий об'єкт зі спільними частинами. Проксі робить **копію при першому записі**:
+
+```js
+const DRAFT = Symbol("draft");
+const produce = (base, recipe) => {
+  const createDraft = (original, parentChanged = () => {}) => {
+    const state = { original, copy: null, children: new Map() };
+    const markChanged = () => {
+      if (state.copy) return;
+      state.copy = Array.isArray(original) ? [...original] : { ...original };
+      parentChanged();
+    };
+    const latest = () => state.copy ?? state.original;
+    const proxy = new Proxy(original, {
+      get(_, key) {
+        if (key === DRAFT) return state;
+        const value = latest()[key];
+        if (Object(value) !== value || typeof value === "function") return value;
+        if (value[DRAFT]) return value;
+        if (value !== original[key]) return value;
+        if (!state.children.has(key)) state.children.set(key, createDraft(value, markChanged));
+        return state.children.get(key);
+      },
+      set(_, key, value) {
+        if (Object.is(latest()[key], value) && Object.hasOwn(latest(), key)) return true;
+        markChanged();
+        state.children.delete(key);
+        state.copy[key] = value;
+        return true;
+      },
+      deleteProperty(_, key) {
+        markChanged();
+        state.children.delete(key);
+        return delete state.copy[key];
+      },
+      has: (_, key) => key in latest(),
+      ownKeys: () => Reflect.ownKeys(latest()),
+      getOwnPropertyDescriptor(_, key) {
+        const descriptor = Object.getOwnPropertyDescriptor(latest(), key);
+        return descriptor && { ...descriptor, value: proxy[key], configurable: key !== "length" || !Array.isArray(original) };
+      },
+    });
+    return proxy;
+  };
+  const finish = (draft) => {
+    const { original, copy, children } = draft[DRAFT];
+    if (!copy) return original;
+    for (const [key, child] of children) copy[key] = finish(child);
+    return copy;
+  };
+  const draft = createDraft(base);
+  recipe(draft);
+  return finish(draft);
+};
+
+const state = { user: { name: "Ann" }, items: [{ id: 1, done: false }, { id: 2, done: false }] };
+const next = produce(state, (draft) => {
+  draft.items[0].done = true;
+  draft.items.push({ id: 3, done: false });
+});
+console.log(next.items.map((x) => x.done), state.items.map((x) => x.done), next.items.length, state.items.length);
+console.log(next.user === state.user, next.items[1] === state.items[1], next.items[0] === state.items[0]);
+console.log(produce(state, (draft) => void draft.user.name) === state, produce(state, (draft) => { draft.user.name = "Ann"; }) === state);
+```
+
+```text
+▶ [ true, false, false ] [ false, false ] 3 2
+▶ true true false
+▶ true true
+```
+
+Читання створює чернетки **ліниво**, запис робить поверхневу копію й повідомляє батьків. Незачеплене лишається тим самим об'єктом, а «запис» того самого значення змін не дає взагалі. Це навчальна версія: у ній не можна переставляти чернетки з місця на місце — справжній Immer уміє й це.
+
+## 11. Мембрана: межа, яку не обійти
+
+Видати об'єкт «лише для читання» мало: з нього дістануть вкладений. **Мембрана** обгортає все, що перетинає межу, в обидва боки, — і вимикає все одним рухом:
+
+```js
+const createMembrane = (root) => {
+  let open = true;
+  const wrapped = new WeakMap();
+  const unwrapped = new WeakMap();
+  const guard = () => {
+    if (!open) throw new Error("Access revoked");
+  };
+  const wrap = (value) => {
+    if (Object(value) !== value) return value;
+    if (wrapped.has(value)) return wrapped.get(value);
+    const shadow = typeof value === "function" ? function () {} : Array.isArray(value) ? [] : {};
+    const proxy = new Proxy(shadow, {
+      get(_, key) {
+        guard();
+        return wrap(Reflect.get(value, key));
+      },
+      has(_, key) {
+        guard();
+        return Reflect.has(value, key);
+      },
+      set() {
+        guard();
+        return false;
+      },
+      apply(_, self, args) {
+        guard();
+        return wrap(Reflect.apply(value, unwrapped.get(self) ?? self, args));
+      },
+    });
+    wrapped.set(value, proxy);
+    unwrapped.set(proxy, value);
+    return proxy;
+  };
+  return { proxy: wrap(root), revoke: () => (open = false) };
+};
+const account = { owner: { name: "Ann" }, balance: 10, getOwner() { return this.owner; } };
+const { proxy, revoke } = createMembrane(account);
+const owner = proxy.getOwner();
+console.log(owner.name, owner === proxy.owner, owner === account.owner);
+try {
+  owner.name = "Eve";
+} catch (error) {
+  console.log(error.name, account.owner.name);
+}
+revoke();
+try {
+  owner.name;
+} catch (error) {
+  console.log(error.message);
+}
+```
+
+```text
+▶ Ann true false
+▶ TypeError Ann
+▶ Access revoked
+```
+
+Навіть `owner`, отриманий раніше, помер разом із доступом. Ціль проксі тут — **порожня тінь**, а не справжній об'єкт: інакше інваріанти заморожених полів заборонили б повертати обгортку замість справжнього значення. (У цій версії `Object.keys(proxy)` побачить порожню тінь; повна мембрана переносить туди й ключі.)
+
 ## Кілька способів зрозуміти
 
 **1. Як секретар перед кабінетом.** Усі звернення до об'єкта проходять через секретаря-обробника: він може пропустити запит далі (`Reflect`), змінити його, записати в журнал або відмовити. Сам об'єкт не знає, що в нього є секретар.
@@ -406,6 +668,64 @@ console.log(s1 === s2, tProxy > tPlain);
 **3. Як «екзотичний» об'єкт з правилами.** Масиви, `arguments`, рядкові обгортки — вбудовані об'єкти з нестандартною поведінкою властивостей. Проксі дає змогу створювати власні такі об'єкти, але в межах інваріантів, що захищають незмінні факти цілі.
 
 **4. Як мембрана.** Проксі можна вкладати й обгортати ним усе, що з нього читають: вкладені об'єкти, результати функцій. Так будують ізоляцію між частинами програми — пісочниці, контроль доступу, реактивні дерева стану, — де будь-яке посилання, що перетинає межу, проходить через обробник.
+
+### Ключовий приклад: заборонити невідоме поле — трьома способами
+
+Помилка в назві `settings.tiemout` тихо дає `undefined`. Як її піймати?
+
+```js
+const settings = { timeout: 5, retries: 2 };
+
+const read = (object, key) => {
+  if (!(key in object)) throw new ReferenceError(`Unknown setting: ${key}`);
+  return object[key];
+};
+class Settings {
+  #data;
+  constructor(data) {
+    this.#data = data;
+  }
+  get timeout() {
+    return this.#data.timeout;
+  }
+}
+const strict = (object) =>
+  new Proxy(object, {
+    get(target, key, receiver) {
+      if (typeof key === "string" && !(key in target) && key !== "then" && key !== "toJSON") throw new ReferenceError(`Unknown setting: ${key}`);
+      return Reflect.get(target, key, receiver);
+    },
+  });
+const attempt = (run) => {
+  try {
+    return run();
+  } catch (error) {
+    return error.message;
+  }
+};
+console.log("function:", read(settings, "timeout"), attempt(() => read(settings, "tiemout")));
+console.log("class:   ", new Settings(settings).timeout, new Settings(settings).tiemout);
+const safe = strict(settings);
+console.log("proxy:   ", safe.timeout, attempt(() => safe.tiemout), JSON.stringify(safe), (await safe) === safe);
+```
+
+```text
+▶ function: 5 Unknown setting: tiemout
+▶ class:    5 undefined
+▶ proxy:    5 Unknown setting: tiemout {"timeout":5,"retries":2} true
+```
+
+- **Функція** ✓ — прозоро й швидко, але її легко забути викликати.
+- **Клас** ✓ — помилку зловить TypeScript, а не виконання.
+- **Проксі** ✓ — ловить завжди, навіть динамічні ключі. Довелося пам'ятати про `then` (його шукає `await`) і `toJSON`.
+
+**Урок:** проксі перехоплює **все**, зокрема запити самої мови. Якщо форму відомо наперед, типи дешевші й кажуть про помилку раніше.
+
+### Передбачте
+
+1. `new Proxy([], {}) instanceof Array`. 2. `new Proxy(new Map(), {}).size`. 3. Пастка `get` завжди повертає `1`. Що дасть `proxy.x` для замороженої цілі з `x: 5`?
+
+*Міркування:* 1 — `true`: прототип береться з цілі. 2 — `TypeError`: гетер `size` потребує справжньої `Map`. 3 — `TypeError`: інваріант не дає брехати про незмінну властивість.
 
 ## Типові помилки
 
@@ -943,6 +1263,90 @@ console.log(p(), p.name, target.name, p.call(null), Function.prototype.call.call
 **49.** Напишіть `caseInsensitive(obj)` — проксі, у якого ключі нечутливі до регістру для читання, запису, `in` і `delete` (зберігається регістр першого запису). Перевірте з HTTP-заголовками.
 
 **50.** Порівняйте швидкість 2 000 000 читань властивості звичайного об'єкта, проксі з порожнім обробником і проксі з пасткою `get`. Виведіть, чи суми однакові, і чи обидва проксі повільніші за звичайний об'єкт.
+
+### Рівень 7. Глибше
+
+**51.** Чому `proxy.items.push(4)` спрацьовує в пастці `set` двічі?
+
+```js
+const log = [];
+const p = new Proxy([1], {
+  set(t, k, v, r) {
+    log.push(`${k}=${v}`);
+    return Reflect.set(t, k, v, r);
+  },
+});
+p.push(4);
+console.log(log);
+```
+
+**52.** Чому пастка `set`, що повернула `false`, у модулі кидає помилку?
+
+```js
+const p = new Proxy({}, { set: () => false });
+try {
+  p.x = 1;
+} catch (e) {
+  console.log(e.name);
+}
+console.log(Reflect.set(p, "x", 1));
+```
+
+**53.** Проксі, що рахує, які поля справді читали.
+
+```js
+const usage = (o) => {
+  const used = new Set();
+  return {
+    used,
+    proxy: new Proxy(o, {
+      get(t, k, r) {
+        if (typeof k === "string") used.add(k);
+        return Reflect.get(t, k, r);
+      },
+    }),
+  };
+};
+const { used, proxy } = usage({ a: 1, b: 2, c: 3 });
+const { a, c } = proxy;
+console.log([...used]);
+```
+
+**54.** Чому Immer не змінює вихідний стан, якщо чернетку лише прочитали?
+
+**55.** Заборона видаляти й додавати, але дозвіл змінювати.
+
+```js
+const sealed = (o) =>
+  new Proxy(o, {
+    set: (t, k, v, r) => Object.hasOwn(t, k) && Reflect.set(t, k, v, r),
+    deleteProperty: () => false,
+    defineProperty: (t, k, d) => Object.hasOwn(t, k) && Reflect.defineProperty(t, k, d),
+  });
+const s = sealed({ a: 1 });
+s.a = 2;
+console.log(s.a, Reflect.set(s, "b", 1), Reflect.deleteProperty(s, "a"));
+```
+
+**56.** Чому `structuredClone(proxy)` падає?
+
+```js
+try {
+  structuredClone(new Proxy({}, {}));
+} catch (e) {
+  console.log(e.name);
+}
+```
+
+**57.** Ланцюжок будь-якої глибини, що збирає шлях: `$.user.name` → `"user.name"`.
+
+```js
+const path = (parts = []) =>
+  new Proxy({}, { get: (_, k) => (k === Symbol.toPrimitive ? () => parts.join(".") : path([...parts, k])) });
+console.log(`${path().user.address.city}`);
+```
+
+**58.** Чи може ефект, що змінює власну залежність, зациклитися?
 
 ### Відповіді
 
@@ -1497,3 +1901,30 @@ console.log(p(), p.name, target.name, p.call(null), Function.prototype.call.call
    ```text
    ▶ true true true
    ```
+
+51. `▶ [ '1=4', 'length=2' ]`
+
+   `push` пише елемент і окремо `length`. Реактивні системи мусять це враховувати, щоб не запускати ефект двічі.
+
+52. Результат:
+
+   ```text
+   ▶ TypeError
+   ▶ false
+   ```
+
+53. `▶ [ 'a', 'c' ]`
+
+   Так бібліотеки дізнаються, від яких полів залежить компонент.
+
+54. Копія створюється в пастці `set`. Без запису `copy` лишається порожнім, і `finish` повертає оригінал — той самий об'єкт.
+
+55. `▶ 2 false false`
+
+56. `▶ DataCloneError`
+
+   Алгоритм клонування не копіює проксі: пастки перенести неможливо. Спершу зробіть звичайну копію, наприклад `{ ...proxy }`.
+
+57. `▶ user.address.city`
+
+58. У системі вище — ні: `trigger` пропускає ефект, який саме виконується. Але два ефекти, що змінюють залежності один одного, зацикляться; тому Vue рахує повтори й зупиняє після сотні.

@@ -218,6 +218,196 @@ console.log(rates);
 | видалення | неможливе (класичний) / O(k) (лічильний) | лічильний — ×4–8 |
 | об'єднання | O(m) | — |
 
+## 8. Звідки формула: перевіримо кожен крок
+
+Не вірте формулам на слово — виміряйте кожну ланку. Кинемо `kn` бітів навмання в масив із `m` і порівняємо:
+
+```js
+let seed = 21;
+const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+const experiment = (m, n, k) => {
+  const bits = new Uint8Array(m);
+  for (let i = 0; i < n * k; i++) bits[random(m)] = 1;
+  const filled = bits.reduce((a, b) => a + b, 0) / m;
+  let wrong = 0;
+  const trials = 100_000;
+  for (let i = 0; i < trials; i++) {
+    let all = true;
+    for (let j = 0; j < k && all; j++) all = bits[random(m)] === 1;
+    if (all) wrong++;
+  }
+  const theoryFilled = 1 - Math.exp((-k * n) / m);
+  return { k, filled: filled.toFixed(2), theoryFilled: theoryFilled.toFixed(2), wrong: (wrong / trials).toFixed(3), theoryWrong: (theoryFilled ** k).toFixed(3) };
+};
+console.table([1, 2, 4, 7, 10, 14].map((k) => experiment(10_000, 1000, k)));
+```
+
+```text
+▶ ┌─────────┬────┬────────┬──────────────┬─────────┬─────────────┐
+▶ │ (index) │ k  │ filled │ theoryFilled │ wrong   │ theoryWrong │
+▶ ├─────────┼────┼────────┼──────────────┼─────────┼─────────────┤
+▶ │ 0       │ 1  │ '0.09' │ '0.10'       │ '0.093' │ '0.095'     │
+▶ │ 1       │ 2  │ '0.18' │ '0.18'       │ '0.033' │ '0.033'     │
+▶ │ 2       │ 4  │ '0.33' │ '0.33'       │ '0.012' │ '0.012'     │
+▶ │ 3       │ 7  │ '0.51' │ '0.50'       │ '0.008' │ '0.008'     │
+▶ │ 4       │ 10 │ '0.63' │ '0.63'       │ '0.010' │ '0.010'     │
+▶ │ 5       │ 14 │ '0.75' │ '0.75'       │ '0.018' │ '0.019'     │
+▶ └─────────┴────┴────────┴──────────────┴─────────┴─────────────┘
+```
+
+- **Мало хешів** — кожна перевірка слабка: один випадковий збіг, і помилка.
+- **Багато хешів** — масив забивається одиницями, і збігаються всі.
+- Найкраще посередині — `k = (m/n)·ln 2 ≈ 7`, і саме тоді **заповнена рівно половина**. Це не збіг: масив, де нулів і одиниць порівну, несе найбільше інформації.
+
+Нижня межа для **будь-якої** такої структури — `log₂(1/p)` бітів на елемент. Блум витрачає в 1,44 раза більше; решту намагаються відіграти новіші фільтри.
+
+## 9. Фільтр зозулі: коротші й з видаленням
+
+Замість бітів зберігаймо **відбитки** — кілька бітів від хеша елемента. У кожного два можливі кошики; якщо обидва повні, новий виштовхує старий, і той летить у свій другий кошик — як зозуленя.
+
+```js
+const mix = (n) => {
+  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
+  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
+  return (n ^ (n >>> 16)) >>> 0;
+};
+class CuckooFilter {
+  #slots;
+  #mask;
+  #seed = 1;
+  size = 0;
+  constructor(buckets) {
+    this.#slots = new Uint16Array(buckets * 4);
+    this.#mask = buckets - 1;
+  }
+  #locate(item) {
+    const hash = mix(item);
+    const print = (hash >>> 20) || 1;
+    const first = hash & this.#mask;
+    return [print, first, this.#other(first, print)];
+  }
+  #other(bucket, print) {
+    return (bucket ^ mix(print)) & this.#mask;
+  }
+  #replace(bucket, from, to) {
+    for (let i = bucket * 4; i < bucket * 4 + 4; i++) {
+      if (this.#slots[i] !== from) continue;
+      this.#slots[i] = to;
+      return true;
+    }
+    return false;
+  }
+  add(item) {
+    let [print, first, second] = this.#locate(item);
+    if (this.#replace(first, 0, print) || this.#replace(second, 0, print)) return ++this.size > 0;
+    let bucket = first;
+    for (let kicks = 0; kicks < 500; kicks++) {
+      this.#seed = (this.#seed * 48271) % 2147483647;
+      const victim = bucket * 4 + (this.#seed & 3);
+      [print, this.#slots[victim]] = [this.#slots[victim], print];
+      bucket = this.#other(bucket, print);
+      if (this.#replace(bucket, 0, print)) return ++this.size > 0;
+    }
+    return false;
+  }
+  has(item) {
+    const [print, first, second] = this.#locate(item);
+    for (const bucket of [first, second]) for (let i = bucket * 4; i < bucket * 4 + 4; i++) if (this.#slots[i] === print) return true;
+    return false;
+  }
+  delete(item) {
+    const [print, first, second] = this.#locate(item);
+    if (!this.#replace(first, print, 0) && !this.#replace(second, print, 0)) return false;
+    this.size--;
+    return true;
+  }
+}
+const filter = new CuckooFilter(4096);
+let added = 0;
+while (added < 15_000 && filter.add(added)) added++;
+let missing = 0;
+for (let i = 0; i < added; i++) if (!filter.has(i)) missing++;
+let wrong = 0;
+for (let i = 1_000_000; i < 1_100_000; i++) if (filter.has(i)) wrong++;
+console.log({ added, load: (added / 16384).toFixed(2), missing, errorBelowHalfPercent: wrong / 100_000 < 0.005 });
+for (let i = 0; i < 5000; i++) filter.delete(i);
+let kept = true;
+for (let i = 5000; i < added; i++) kept &&= filter.has(i);
+console.log(filter.size, kept);
+```
+
+```text
+▶ { added: 15000, load: '0.92', missing: 0, errorBelowHalfPercent: true }
+▶ 10000 true
+```
+
+Другий кошик рахують із першого **та самого відбитка**: `інший = кошик XOR хеш(відбиток)`. Тому, виштовхуючи, не потрібен сам елемент — а його й немає.
+
+Видаляти можна **лише те, що справді додавали**. Видалення «чужого» елемента з тим самим відбитком знищить справжній запис, і фільтр почне казати «точно немає» на наявне.
+
+## 10. HyperLogLog: порахувати унікальних у кілобайті
+
+Скільки різних відвідувачів? `Set` потребує пам'яті на кожного. Інакше: випадковий хеш починається з `k` нулів приблизно раз на `2ᵏ`. Побачили хеш із двадцятьма нулями — певно, різних було близько мільйона.
+
+Одне спостереження ненадійне, тож розкладаємо потік на 1024 частини й усереднюємо:
+
+```js
+const mix = (n) => {
+  n = Math.imul(n ^ (n >>> 16), 0x85ebca6b);
+  n = Math.imul(n ^ (n >>> 13), 0xc2b2ae35);
+  return (n ^ (n >>> 16)) >>> 0;
+};
+class HyperLogLog {
+  constructor(bits = 10) {
+    this.bits = bits;
+    this.registers = new Uint8Array(1 << bits);
+  }
+  add(item) {
+    const hash = mix(item);
+    const index = hash >>> (32 - this.bits);
+    const rank = Math.clz32((hash << this.bits) | (1 << (this.bits - 1))) + 1;
+    if (rank > this.registers[index]) this.registers[index] = rank;
+  }
+  get count() {
+    const m = this.registers.length;
+    let sum = 0;
+    let zeros = 0;
+    for (const rank of this.registers) {
+      sum += 2 ** -rank;
+      if (rank === 0) zeros++;
+    }
+    const estimate = ((0.7213 / (1 + 1.079 / m)) * m * m) / sum;
+    return Math.round(estimate <= 2.5 * m && zeros ? m * Math.log(m / zeros) : estimate);
+  }
+  merge(other) {
+    const result = new HyperLogLog(this.bits);
+    result.registers = this.registers.map((rank, i) => Math.max(rank, other.registers[i]));
+    return result;
+  }
+}
+const close = (estimate, real) => `${real}: within 8% ${Math.abs(estimate - real) / real < 0.08}`;
+for (const real of [100, 10_000, 1_000_000]) {
+  const counter = new HyperLogLog();
+  for (let i = 0; i < real; i++) counter.add(i);
+  for (let i = 0; i < real; i += 3) counter.add(i);
+  console.log(close(counter.count, real), counter.registers.byteLength, "bytes");
+}
+const monday = new HyperLogLog();
+const tuesday = new HyperLogLog();
+for (let i = 0; i < 60_000; i++) monday.add(i);
+for (let i = 30_000; i < 90_000; i++) tuesday.add(i);
+console.log("two days", close(monday.merge(tuesday).count, 90_000));
+```
+
+```text
+▶ 100: within 8% true 1024 bytes
+▶ 10000: within 8% true 1024 bytes
+▶ 1000000: within 8% true 1024 bytes
+▶ two days 90000: within 8% true
+```
+
+Кілобайт — на сто відвідувачів і на мільйон. Типова похибка `1,04/√m`, тут близько 3 %. Повтори нічого не змінюють (беремо максимум), а **об'єднання днів** — просто максимум по комірках: спільні відвідувачі не подвоюються. Це вміє `PFCOUNT` у Redis.
+
 ## Кілька способів зрозуміти
 
 **1. Як хеш-таблиця, що забула ключі.** Хеш-таблиця зберігає ключ у кошику, щоб перевірити рівність. Фільтр Блума залишає лише позначку «у цей кошик щось потрапляло» — і в кількох кошиках одразу, щоб випадковий збіг був рідкісним. Без ключів не можна відрізнити «свій» збіг від чужого, звідси хибнопозитивні відповіді.
@@ -227,6 +417,66 @@ console.log(rates);
 **3. Як компроміс точність — пам'ять.** Точна відповідь на питання належності для довільних елементів вимагає зберігати щось, пропорційне розміру елементів. Дозволивши помилку `p` лише в один бік, отримуємо `1.44 · log₂(1/p)` біта на елемент незалежно від того, URL це чи хеш файлу.
 
 **4. Як фільтр перед дорогими дверима.** Фільтр не замінює перевірку, а відсікає більшість безнадійних запитів. Якщо 99% запитів — до неіснуючих ключів, фільтр з похибкою 1% прибирає майже всі дорогі звернення, а решту перевіряють як звичайно.
+
+### Ключовий приклад: чи бачили ми цю адресу — трьома способами
+
+```js
+const hash = (text, seed) => {
+  let h = seed ^ 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+};
+const COUNT = 20_000;
+const url = (i) => `https://site.test/page/${i}`;
+
+const exact = new Set();
+const prints = new Set();
+const bits = new Uint8Array(COUNT * 1.25);
+const M = bits.length * 8;
+const places = (text) => {
+  const a = hash(text, 1);
+  const b = hash(text, 2) | 1;
+  return Array.from({ length: 7 }, (_, i) => ((a + i * b) >>> 0) % M);
+};
+for (let i = 0; i < COUNT; i++) {
+  exact.add(url(i));
+  prints.add(hash(url(i), 1));
+  for (const p of places(url(i))) bits[p >> 3] |= 1 << (p & 7);
+}
+const inBits = (text) => places(text).every((p) => bits[p >> 3] & (1 << (p & 7)));
+const errors = (has) => {
+  let missed = 0;
+  let extra = 0;
+  for (let i = 0; i < COUNT; i++) {
+    if (!has(url(i))) missed++;
+    if (has(url(i + COUNT))) extra++;
+  }
+  return `missed ${missed}, false alarms below 1.5%: ${extra / COUNT < 0.015}`;
+};
+console.log("set:   ", errors((text) => exact.has(text)), "| text alone, bytes:", [...exact].reduce((n, text) => n + text.length, 0));
+console.log("hashes:", errors((text) => prints.has(hash(text, 1))), "| bytes at least:", COUNT * 4);
+console.log("bloom: ", errors(inBits), "| bytes:", bits.length);
+```
+
+```text
+▶ set:    missed 0, false alarms below 1.5%: true | text alone, bytes: 548890
+▶ hashes: missed 0, false alarms below 1.5%: true | bytes at least: 80000
+▶ bloom:  missed 0, false alarms below 1.5%: true | bytes: 25000
+```
+
+- **`Set` рядків** ✓ — точно; поки вистачає пам'яті, не вигадуйте нічого.
+- **`Set` хешів** ✓ — без довгих рядків, помилки дуже рідкісні, можна видаляти.
+- **Фільтр Блума** ✓ — найменше пам'яті, відома наперед частка помилок, видаляти не можна.
+
+**Урок:** спершу скажіть, **що станеться через помилку**. Краулер пропустить сторінку — дрібниця. Відмовити людині, бо «пароль уже зламано», — теж терпимо. Списати гроші двічі — ні.
+
+### Передбачте
+
+1. Фільтр каже «немає». Чи варто перевіряти базу? 2. Об'єднали два фільтри через OR. Похибка зросла, спала чи та сама? 3. Додали той самий елемент сто разів. Скільки нових бітів?
+
+*Міркування:* 1 — ні, це єдина точна відповідь. 2 — зросла: одиниць більше. 3 — жодного після першого разу.
 
 ## Типові помилки
 
@@ -699,6 +949,48 @@ console.log(f.has("a,b"), f.has(["a", "b"]), f.has(["a,b"]), String([["a"], "b"]
 
 **50.** Реалізуйте **Count-Min Sketch** — ймовірнісний підрахунок частот: `depth` рядків по `width` лічильників у `Uint32Array`, кожен рядок зі своїм хешем; `add(item, count = 1)` збільшує по одному лічильнику в кожному рядку, `estimate(item)` повертає мінімум. Перевірте на потоці зі степеневим розподілом: оцінки ніколи не менші за точні частоти, а для популярних елементів відносна похибка мала.
 
+### Рівень 8. Глибше
+
+**51.** Скільки пам'яті фільтр потребує для 10 мільйонів елементів і похибки 0,1 %?
+
+```js
+const m = (-1e7 * Math.log(0.001)) / Math.LN2 ** 2;
+console.log((m / 8 / 1e6).toFixed(1), "MB,", Math.round((m / 1e7) * Math.LN2), "hashes");
+```
+
+**52.** Оцініть кількість елементів за часткою одиниць.
+
+```js
+const estimate = (m, k, ones) => Math.round((-m / k) * Math.log(1 - ones / m));
+console.log(estimate(10_000, 7, 5034));
+```
+
+**53.** Чому не можна зменшити фільтр удвічі, просто відкинувши половину?
+
+**54.** У якій частці запитів фільтр із похибкою 1 % рятує диск, якщо 90 % ключів відсутні?
+
+```js
+console.log((0.9 * 0.99).toFixed(3));
+```
+
+**55.** Чому послідовність «найдовша серія нулів» не залежить від повторів?
+
+**56.** Приблизний підрахунок частот (Count-Min) на трьох рядках.
+
+```js
+const h = (s, r) => {
+  let x = r * 7919;
+  for (const c of s) x = (x * 31 + c.charCodeAt(0)) % 1_000_003;
+  return x % 50;
+};
+const t = [1, 2, 3].map(() => Array(50).fill(0));
+const words = "a b a c a b d a".split(" ");
+for (const w of words) t.forEach((row, r) => row[h(w, r + 1)]++);
+console.log(["a", "b", "z"].map((w) => Math.min(...t.map((row, r) => row[h(w, r + 1)]))));
+```
+
+**57.** Чому видалення невідомого елемента небезпечне для фільтра зозулі?
+
 ### Відповіді
 
 1. `▶ [ 9, 2 ] 1 0 1 16`
@@ -1031,3 +1323,21 @@ console.log(f.has("a,b"), f.has(["a", "b"]), f.has(["a,b"]), String([["a"], "b"]
    ▶   'page5:3356'
    ▶ ] true 20000
    ```
+
+51. `▶ 18.0 MB, 10 hashes`
+
+52. `▶ 1000`
+
+   З формули заповнення: `ones/m = 1 − e^(−kn/m)`. Тут виходить близько тисячі.
+
+53. Відкинувши біти, загубимо частину елементів. Але **скласти** половини через OR можна, якщо розмір — степінь двійки: остача за `m/2` веде саме туди. Похибка зросте.
+
+54. `▶ 0.891`
+
+55. Той самий елемент дає той самий хеш, а максимум від повторення не змінюється.
+
+56. `▶ [ 4, 2, 0 ]`
+
+   Мінімум по рядках: зіткнення можуть лише завищити, ніколи не занизити.
+
+57. Воно може стерти такий самий відбиток **іншого**, справжнього елемента. З'явиться хибне «немає», чого фільтр обіцяв не робити.

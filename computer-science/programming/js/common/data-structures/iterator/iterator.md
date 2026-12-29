@@ -350,6 +350,235 @@ console.log(big.values().reduce((m, x) => (x > m ? x : m), -Infinity));
 ▶ 199999
 ```
 
+## 11. `for...of` по кроках: коли саме викликається `return`
+
+Розгорнімо цикл у те, що робить рушій. Найцікавіше — помилки:
+
+```js
+const forOf = (iterable, body) => {
+  const iterator = iterable[Symbol.iterator]();
+  while (true) {
+    const { value, done } = iterator.next();
+    if (done) return;
+    let verdict;
+    try {
+      verdict = body(value);
+    } catch (error) {
+      try {
+        iterator.return?.();
+      } catch {}
+      throw error;
+    }
+    if (verdict === "break") {
+      const result = iterator.return?.();
+      if (result !== undefined && Object(result) !== result) throw new TypeError("return() must give an object");
+      return;
+    }
+  }
+};
+
+const source = (log, { failAt = Infinity, failOnReturn = false } = {}) => ({
+  [Symbol.iterator]() {
+    let i = 0;
+    return {
+      next() {
+        log.push(`next ${++i}`);
+        if (i === failAt) throw new Error("next failed");
+        return { value: i, done: i > 3 };
+      },
+      return() {
+        log.push("return");
+        if (failOnReturn) throw new Error("return failed");
+        return {};
+      },
+    };
+  },
+});
+const attempt = (run) => {
+  const log = [];
+  try {
+    run(log);
+  } catch (error) {
+    log.push(error.message);
+  }
+  return log.join(", ");
+};
+const cases = {
+  finished: [{}, () => {}],
+  broken: [{}, () => "break"],
+  bodyThrows: [{}, () => { throw new Error("body failed"); }],
+  nextThrows: [{ failAt: 2 }, () => {}],
+  bothThrow: [{ failOnReturn: true }, () => { throw new Error("body failed"); }],
+};
+for (const [name, [options, body]] of Object.entries(cases)) {
+  const mine = attempt((log) => forOf(source(log, options), body));
+  const real = attempt((log) => {
+    for (const value of source(log, options)) if (body(value) === "break") break;
+  });
+  console.log(name.padEnd(11), mine === real, mine);
+}
+```
+
+```text
+▶ finished    true next 1, next 2, next 3, next 4
+▶ broken      true next 1, return
+▶ bodyThrows  true next 1, return, body failed
+▶ nextThrows  true next 1, next 2, next failed
+▶ bothThrow   true next 1, return, body failed
+```
+
+Три правила, які звідси видно:
+
+1. **Дійшли до кінця — `return` не кличуть.** Джерело закінчилося саме, прибирати має воно.
+2. **Впав сам `next` — теж не кличуть.** Рушій вважає зламаний ітератор уже недієздатним.
+3. **Впали і тіло, і `return` — перемагає помилка тіла.** Вона сталася першою й важливіша.
+
+## 12. Свої ліниві оператори без витоків
+
+Написати `take` легко. Написати `take`, що **закриває джерело**, — уже треба думати:
+
+```js
+const tracked = function* (name, items, log) {
+  try {
+    yield* items;
+  } finally {
+    log.push(`${name} closed`);
+  }
+};
+
+const takeBadly = (iterable, n) => {
+  const iterator = iterable[Symbol.iterator]();
+  return { [Symbol.iterator]: () => ({ next: () => (n-- > 0 ? iterator.next() : { value: undefined, done: true }) }) };
+};
+const take = function* (iterable, n) {
+  if (n <= 0) return;
+  for (const item of iterable) {
+    yield item;
+    if (--n === 0) return;
+  }
+};
+const zip = function* (...iterables) {
+  using stack = new DisposableStack();
+  const iterators = iterables.map((iterable) => {
+    const iterator = iterable[Symbol.iterator]();
+    stack.defer(() => iterator.return?.());
+    return iterator;
+  });
+  while (true) {
+    const results = iterators.map((iterator) => iterator.next());
+    if (results.some(({ done }) => done)) return;
+    yield results.map(({ value }) => value);
+  }
+};
+
+let log = [];
+console.log([...takeBadly(tracked("a", [1, 2, 3], log), 2)], log);
+log = [];
+console.log([...take(tracked("a", [1, 2, 3], log), 2)], log);
+log = [];
+console.log([...zip(tracked("a", [1, 2, 3], log), tracked("b", "xy", log))], log);
+```
+
+```text
+▶ [ 1, 2 ] []
+▶ [ 1, 2 ] [ 'a closed' ]
+▶ [ [ 1, 'x' ], [ 2, 'y' ] ] [ 'b closed', 'a closed' ]
+```
+
+Перший варіант лишив відкритим файл чи з'єднання, що ховалося б за `tracked`. Генератор із `for...of` усередині робить усе сам: `return` ззовні виконує `finally`, а той закриває внутрішній цикл.
+
+`zip` тримає кілька джерел відразу, тож закриває всі. (Виклик `return` на вже завершеному генераторі нічого не робить, тому зайвий виклик безпечний.)
+
+## 13. Розгалуження: `tee` і ціна пам'яті
+
+Ітератор одноразовий. Якщо двом споживачам потрібна та сама послідовність, доводиться **буферизувати різницю** між ними:
+
+```js
+const tee = (iterable) => {
+  const iterator = iterable[Symbol.iterator]();
+  const buffer = [];
+  let start = 0;
+  const positions = [0, 0];
+  const stats = { peak: 0 };
+  const branch = function* (me) {
+    while (true) {
+      if (positions[me] === start + buffer.length) {
+        const { value, done } = iterator.next();
+        if (done) return;
+        buffer.push(value);
+        stats.peak = Math.max(stats.peak, buffer.length);
+      }
+      const value = buffer[positions[me] - start];
+      positions[me]++;
+      while (start < Math.min(...positions)) {
+        buffer.shift();
+        start++;
+      }
+      yield value;
+    }
+  };
+  return [branch(0), branch(1), stats];
+};
+const numbers = () => Iterator.from([1, 2, 3, 4, 5, 6]);
+
+const [a, b, together] = tee(numbers());
+const pairs = [];
+for (const x of a) pairs.push(x + b.next().value);
+console.log(pairs, together.peak);
+
+const [c, d, apart] = tee(numbers());
+console.log([...c].length, [...d].length, apart.peak);
+```
+
+```text
+▶ [ 2, 4, 6, 8, 10, 12 ] 1
+▶ 6 6 6
+```
+
+Ідуть нога в ногу — у буфері одне значення. Один вирвався вперед — у буфері **все**, і лінивість зникла. Та сама пастка чекає на `ReadableStream.tee()` у браузері.
+
+Звідси правило: перш ніж розгалужувати, спитайте, чи не можна порахувати обидва результати **за один прохід**.
+
+## 14. Злиття двох упорядкованих джерел
+
+Приклад, де потрібен ручний `next()`: `for...of` тягне лише одне джерело, а тут треба вирішувати, **з якого** брати.
+
+```js
+const mergeSorted = function* (left, right, compare = (a, b) => a - b) {
+  const a = Iterator.from(left);
+  const b = Iterator.from(right);
+  try {
+    let x = a.next();
+    let y = b.next();
+    while (!x.done || !y.done) {
+      if (y.done || (!x.done && compare(x.value, y.value) <= 0)) {
+        yield x.value;
+        x = a.next();
+      } else {
+        yield y.value;
+        y = b.next();
+      }
+    }
+  } finally {
+    a.return?.();
+    b.return?.();
+  }
+};
+const evens = Iterator.from({ next: ((n) => () => ({ value: (n += 2), done: false }))(-2) });
+console.log([...mergeSorted(evens, [1, 1, 5]).take(8)]);
+console.log([...mergeSorted([], [3]), ...mergeSorted([], [])]);
+```
+
+```text
+▶ [
+▶   0, 1, 1, 2,
+▶   4, 5, 6, 8
+▶ ]
+▶ [ 3 ]
+```
+
+Перше джерело нескінченне, і це не заважає. Так зливають журнали з двох серверів і відсортовані шматки, що не влізли в пам'ять.
+
 ## Кілька способів зрозуміти
 
 **1. Як курсор.** Ітератор — це закладка в послідовності: `next()` читає наступний елемент і зсуває закладку. Закладка одна, тому ітератор одноразовий; книга (iterable) може видати скільки завгодно нових закладок.
@@ -359,6 +588,54 @@ console.log(big.values().reduce((m, x) => (x > m ? x : m), -Infinity));
 **3. Як «витягування» (pull).** Споживач сам просить наступне значення тоді, коли готовий. Звідси лінивість, нескінченні послідовності й ранній вихід: якщо ніхто не попросив — нічого не обчислено. Протилежна модель — «проштовхування» (push): події, колбеки, `Observable`.
 
 **4. Як конвеєр на заводі.** Iterator helpers — станції конвеєра: кожен елемент проходить `map`, `filter`, `take` по черзі, і на складі (масив) опиняється лише кінцевий результат. Конвеєр з масивами — навпаки, кожна станція обробляє всю партію й передає її далі.
+
+### Ключовий приклад: перші дві помилки з журналу — трьома способами
+
+```js
+const createLog = (reads) => ({
+  *[Symbol.iterator]() {
+    for (let i = 1; i <= 100_000; i++) {
+      reads.count++;
+      yield i % 40 === 0 ? `ERROR line ${i}` : `info ${i}`;
+    }
+  },
+});
+const isError = (line) => line.startsWith("ERROR");
+const numberOf = (line) => Number(line.split(" ").at(-1));
+
+const viaArray = { count: 0 };
+console.log([...createLog(viaArray)].filter(isError).map(numberOf).slice(0, 2), viaArray.count);
+
+const viaLoop = { count: 0 };
+const found = [];
+for (const line of createLog(viaLoop)) {
+  if (!isError(line)) continue;
+  found.push(numberOf(line));
+  if (found.length === 2) break;
+}
+console.log(found, viaLoop.count);
+
+const viaHelpers = { count: 0 };
+console.log(Iterator.from(createLog(viaHelpers)).filter(isError).map(numberOf).take(2).toArray(), viaHelpers.count);
+```
+
+```text
+▶ [ 40, 80 ] 100000
+▶ [ 40, 80 ] 80
+▶ [ 40, 80 ] 80
+```
+
+- **Масив** ✓ для даних, що вже в пам'яті. Тут прочитано всі сто тисяч.
+- **Цикл із `break`** ✓ — читає рівно скільки треба й закриває джерело.
+- **Помічники ітераторів** ✓ — той самий порядок слів, що в масивів, а працює як цикл.
+
+**Урок:** `filter().slice()` і `filter().take()` на вигляд — близнюки. Різниця в тому, **хто кого штовхає**: масив проштовхує все вперед, ітератор тягне по одному на вимогу.
+
+### Передбачте
+
+1. `const [first] = generator()`. Що станеться з генератором? 2. `const it = [1, 2, 3].values(); it.next(); [...it]`. 3. `new Set([1, 2]).values().map((x) => x * 2).length`.
+
+*Міркування:* 1 — його закрито: деструктуризація взяла один елемент і викликала `return`. 2 — `[2, 3]`: ітератор продовжує з місця зупинки. 3 — `undefined`: це ітератор, а не масив, довжини він не знає.
 
 ## Типові помилки
 
@@ -817,6 +1094,130 @@ console.log(all, await Array.fromAsync([1, Promise.resolve(2)], (x) => x * 3));
 **49.** Напишіть `range(start, end, step = 1)` як клас-iterable з підтримкою від'ємного кроку, методами `includes(x)` і `length` за O(1) (без обходу) і перевіркою `step !== 0`. Покажіть, що його можна обходити повторно.
 
 **50.** Порівняйте споживання пам'яті й раннє завершення: знайдіть перше число з 1 000 000 перших натуральних, квадрат якого ділиться на 9 973, двома способами — через масив (`Array.from` + `map` + `find`) і через ітераторний конвеєр. Виведіть знайдене число й кількість викликів `map` у кожному способі.
+
+### Рівень 7. Глибше
+
+**51.** Чи викличе рушій `return`, якщо `next` кинув помилку?
+
+**52.** Скільки елементів прочитає `const [a, , b] = source`?
+
+```js
+let n = 0;
+const source = {
+  *[Symbol.iterator]() {
+    while (true) yield ++n;
+  },
+};
+const [a, , b] = source;
+console.log(a, b, n);
+```
+
+**53.** Напишіть лінивий `flatten(depth)` для вкладених масивів.
+
+```js
+const flatten = function* (list, depth = Infinity) {
+  for (const x of list)
+    if (Array.isArray(x) && depth > 0) yield* flatten(x, depth - 1);
+    else yield x;
+};
+console.log([...flatten([1, [2, [3, [4]]]])], [...flatten([1, [2, [3]]], 1)]);
+```
+
+**54.** Лінивий `uniqueBy`, що працює з нескінченним джерелом.
+
+```js
+const uniqueBy = function* (it, key) {
+  const seen = new Set();
+  for (const x of it) {
+    const k = key(x);
+    if (!seen.has(k)) {
+      seen.add(k);
+      yield x;
+    }
+  }
+};
+const counter = function* () {
+  for (let i = 0; ; i++) yield i;
+};
+console.log(
+  uniqueBy(counter(), (x) => x % 3)
+    .take(3)
+    .toArray(),
+);
+```
+
+**55.** Згрупуйте **сусідні** елементи з однаковим ключем.
+
+```js
+const runs = function* (it, key) {
+  let group = [],
+    last;
+  for (const x of it) {
+    const k = key(x);
+    if (group.length && k !== last) {
+      yield [last, group];
+      group = [];
+    }
+    group.push(x);
+    last = k;
+  }
+  if (group.length) yield [last, group];
+};
+console.log(JSON.stringify([...runs([1, 3, 2, 4, 5], (x) => x % 2)]));
+```
+
+**56.** Ітератор із підгляданням на один уперед.
+
+```js
+const peekable = (it) => {
+  const i = it[Symbol.iterator]();
+  let ahead = i.next();
+  return {
+    peek: () => ahead.value,
+    get done() {
+      return ahead.done;
+    },
+    next() {
+      const now = ahead;
+      if (!now.done) ahead = i.next();
+      return now;
+    },
+    [Symbol.iterator]() {
+      return this;
+    },
+  };
+};
+const p = peekable("abc");
+console.log(p.peek(), p.next().value, p.peek(), [...p], p.done);
+```
+
+**57.** Чому `Math.max(...hugeIterator)` небезпечно і чим замінити?
+
+```js
+const range = function* (n) {
+  for (let i = 0; i < n; i++) yield i;
+};
+console.log(range(300_000).reduce((a, b) => (a > b ? a : b)));
+```
+
+**58.** Прочитайте асинхронне джерело, доки не набереться `n`, і переконайтеся, що воно закрилося.
+
+```js
+const log = [];
+const src = async function* () {
+  try {
+    for (let i = 0; ; i++) yield i;
+  } finally {
+    log.push("closed");
+  }
+};
+const out = [];
+for await (const x of src()) {
+  out.push(x);
+  if (out.length === 3) break;
+}
+console.log(out, log);
+```
 
 ### Відповіді
 
@@ -1399,3 +1800,25 @@ console.log(all, await Array.fromAsync([1, Promise.resolve(2)], (x) => x * 3));
    ```text
    ▶ 9973 9973 1000000 9973
    ```
+
+51. Ні. Ітератор, що впав, вважається зламаним, і прибрати за собою мусить сам — до того, як кинути.
+
+52. `▶ 1 3 3`
+
+53. `▶ [ 1, 2, 3, 4 ] [ 1, 2, [ 3 ] ]`
+
+54. `▶ [ 0, 1, 2 ]`
+
+   Попросити `take(4)` тут не можна: четвертого унікального немає, і цикл шукатиме вічно.
+
+55. `▶ [[1,[1,3]],[0,[2,4]],[1,[5]]]`
+
+56. `▶ a a b [ 'b', 'c' ] true`
+
+   Основа будь-якого розбирача: вирішити, що робити, не з'ївши символу.
+
+57. `▶ 299999`
+
+   Розгортання кладе всі значення в стек аргументів. `reduce` тримає одне.
+
+58. `▶ [ 0, 1, 2 ] [ 'closed' ]`

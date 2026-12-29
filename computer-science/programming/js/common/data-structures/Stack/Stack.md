@@ -380,6 +380,195 @@ console.log(mins);
 ▶ [ 1, 3, 3, 3, 5 ]
 ```
 
+## 6. Стекова машина: компілятор на сто рядків
+
+Python, JVM і WebAssembly зрештою виконують прості команди **стекової машини**: ті беруть операнди зі стека й кладуть туди результат. (V8 обрав інше: його байт-код працює з регістрами.) Побудуємо повний шлях від тексту до відповіді:
+
+```js
+const compile = (source) => {
+  const tokens = source.match(/\d+|[a-z]+|<=|[-+*()<>?:,]/g);
+  const code = [];
+  let at = 0;
+  const POWER = { "<": 1, "<=": 1, "+": 2, "-": 2, "*": 3 };
+  const expect = (token) => {
+    if (tokens[at++] !== token) throw new SyntaxError(`Expected ${token} at token ${at}`);
+  };
+  const primary = () => {
+    const token = tokens[at++];
+    if (/^\d/.test(token)) code.push(["push", Number(token)]);
+    else if (token === "(") {
+      expression();
+      expect(")");
+    } else if (tokens[at] === "(") {
+      at++;
+      expression();
+      expect(")");
+      code.push(["call"]);
+    } else code.push(["arg"]);
+  };
+  const binary = (minimum) => {
+    primary();
+    while (POWER[tokens[at]] >= minimum) {
+      const operator = tokens[at++];
+      binary(POWER[operator] + 1);
+      code.push([operator]);
+    }
+  };
+  const expression = () => {
+    binary(1);
+    if (tokens[at] !== "?") return;
+    at++;
+    const skipThen = code.push(["jumpIfFalse", 0]) - 1;
+    expression();
+    const skipElse = code.push(["jump", 0]) - 1;
+    expect(":");
+    code[skipThen][1] = code.length;
+    expression();
+    code[skipElse][1] = code.length;
+  };
+  expression();
+  if (at !== tokens.length) throw new SyntaxError(`Unexpected ${tokens[at]}`);
+  code.push(["return"]);
+  return code;
+};
+
+const execute = (code, argument) => {
+  const values = [];
+  const frames = [{ pc: 0, argument }];
+  let deepest = 0;
+  const operators = { "+": (a, b) => a + b, "-": (a, b) => a - b, "*": (a, b) => a * b, "<": (a, b) => a < b, "<=": (a, b) => a <= b };
+  while (true) {
+    deepest = Math.max(deepest, frames.length);
+    const frame = frames.at(-1);
+    const [name, operand] = code[frame.pc++];
+    if (name === "push") values.push(operand);
+    else if (name === "arg") values.push(frame.argument);
+    else if (name === "jump") frame.pc = operand;
+    else if (name === "jumpIfFalse") {
+      if (!values.pop()) frame.pc = operand;
+    } else if (name === "call") frames.push({ pc: 0, argument: values.pop() });
+    else if (name === "return") {
+      frames.pop();
+      if (frames.length === 0) return { value: values.pop(), deepest };
+    } else {
+      const right = values.pop();
+      const left = values.pop();
+      values.push(operators[name](left, right));
+    }
+  }
+};
+const show = (code) => code.map((parts, i) => `${i}:${parts.join(" ")}`).join("  ");
+console.log(show(compile("2 + 3 * n")));
+console.log(execute(compile("2 + 3 * n"), 4).value, execute(compile("10 - 3 - 2"), 0).value);
+const factorial = compile("n <= 1 ? 1 : n * f(n - 1)");
+console.log(show(factorial));
+console.log(execute(factorial, 10), execute(compile("n < 2 ? n : f(n - 1) + f(n - 2)"), 15).value);
+console.log(execute(compile("n < 1 ? 0 : 1 + f(n - 1)"), 100_000));
+```
+
+```text
+▶ 0:push 2  1:push 3  2:arg  3:*  4:+  5:return
+▶ 14 5
+▶ 0:arg  1:push 1  2:<=  3:jumpIfFalse 6  4:push 1  5:jump 12  6:arg  7:arg  8:push 1  9:-  10:call  11:*  12:return
+▶ { value: 3628800, deepest: 10 } 610
+▶ { value: 100000, deepest: 100001 }
+```
+
+Стеків тут **два**: значень і кадрів. Кадр — це «де я зупинився» та «з чим мене викликали»; саме так живе стек викликів у справжній мові. А що кадри тепер у нашому масиві, рекурсія на сто тисяч рівнів — не проблема.
+
+Дужок у команд немає: порядок уже закладено компілятором. Ось чому постфіксний запис зручний машинам.
+
+## 7. Рекурсія → явний стек: механічний рецепт
+
+Для обходів досить стека вузлів. Складніше, коли після повернення треба **щось доробити**. Рецепт: кожен кадр пам'ятає стан — на якому він кроці.
+
+```js
+const depthRecursive = (node) => 1 + Math.max(0, ...node.children.map(depthRecursive));
+
+const depthIterative = (root) => {
+  let returned = 0;
+  const stack = [{ node: root, next: 0, best: 0 }];
+  while (stack.length) {
+    const frame = stack.at(-1);
+    if (frame.next > 0) frame.best = Math.max(frame.best, returned);
+    if (frame.next < frame.node.children.length) {
+      stack.push({ node: frame.node.children[frame.next++], next: 0, best: 0 });
+    } else {
+      returned = 1 + frame.best;
+      stack.pop();
+    }
+  }
+  return returned;
+};
+const tree = { children: [{ children: [{ children: [] }] }, { children: [] }] };
+console.log(depthRecursive(tree), depthIterative(tree));
+
+let chain = { children: [] };
+for (let i = 0; i < 200_000; i++) chain = { children: [chain] };
+let failed = "";
+try {
+  depthRecursive(chain);
+} catch (error) {
+  failed = error.name;
+}
+console.log(failed, depthIterative(chain));
+```
+
+```text
+▶ 3 3
+▶ RangeError 200001
+```
+
+| У рекурсії | У явному стеку |
+|---|---|
+| параметри й локальні змінні | поля кадру |
+| виклик | `push` нового кадру |
+| місце, куди повертатися | поле `next` |
+| значення `return` | змінна `returned` |
+
+Обмеження стека викликів залежить від середовища (близько десяти тисяч кадрів), а масив обмежений лише пам'яттю.
+
+## 8. Монотонний стек: порахувати внесок кожного
+
+«Сума мінімумів усіх підмасивів». Підмасивів O(n²), але спитаймо інакше: **у скількох підмасивах цей елемент — мінімум?** Стек знаходить найближчі менші зліва й справа за один прохід:
+
+```js
+const brute = (list) => {
+  let sum = 0;
+  for (let i = 0; i < list.length; i++) {
+    let min = Infinity;
+    for (let j = i; j < list.length; j++) sum += min = Math.min(min, list[j]);
+  }
+  return sum;
+};
+const byContribution = (list) => {
+  const stack = [];
+  let sum = 0;
+  for (let i = 0; i <= list.length; i++) {
+    while (stack.length && (i === list.length || list[stack.at(-1)] >= list[i])) {
+      const middle = stack.pop();
+      const left = stack.at(-1) ?? -1;
+      sum += list[middle] * (middle - left) * (i - middle);
+    }
+    stack.push(i);
+  }
+  return sum;
+};
+console.log(brute([3, 1, 2, 4]), byContribution([3, 1, 2, 4]));
+let seed = 1;
+const random = () => (seed = (seed * 48271) % 2147483647) % 6;
+console.log(Array.from({ length: 300 }, () => Array.from({ length: 12 }, random)).every((list) => brute(list) === byContribution(list)));
+```
+
+```text
+▶ 17 17
+▶ true
+```
+
+Коли елемент знімають зі стека, про нього відомо все: новий вершинний — перший менший **зліва**, поточний `i` — перший не більший **справа**. Початок можна обрати `middle − left` способами, кінець — `i − middle`.
+
+Тонке місце — рівні числа. З одного боку порівнюємо строго, з іншого — ні; інакше підмасив із двома однаковими мінімумами порахували б двічі або жодного разу.
+
 ## Кілька способів зрозуміти
 
 **1. Як стопка тарілок.** Кладемо зверху, беремо зверху; щоб дістати нижню, треба зняти всі верхні. Цього образу достатньо, щоб передбачити порядок будь-якої послідовності `push`/`pop`.
@@ -389,6 +578,67 @@ console.log(mins);
 **3. Як інверсія порядку.** Стек перевертає послідовність: що надійшло першим, вийде останнім. Тому він природно пов'язує «відкриття» з найближчим «закриттям» і вміє розвертати рядки, шляхи й історію.
 
 **4. Як явна форма рекурсії.** Будь-який рекурсивний алгоритм використовує стек викликів неявно; переписавши його з власним стеком, отримуємо той самий алгоритм без обмеження глибини й з повним контролем над станом.
+
+### Ключовий приклад: через скільки днів потеплішає — трьома способами
+
+```js
+const days = [20, 21, 19, 18, 22, 17];
+
+let steps = 0;
+const nested = (list) => list.map((t, i) => {
+  for (let j = i + 1; j < list.length; j++) {
+    steps++;
+    if (list[j] > t) return j - i;
+  }
+  return 0;
+});
+const withStack = (list) => {
+  const answer = list.map(() => 0);
+  const waiting = [];
+  for (const [i, t] of list.entries()) {
+    while (waiting.length && (steps++, list[waiting.at(-1)] < t)) {
+      const day = waiting.pop();
+      answer[day] = i - day;
+    }
+    waiting.push(i);
+  }
+  return answer;
+};
+const jumps = (list) => {
+  const answer = list.map(() => 0);
+  for (let i = list.length - 2; i >= 0; i--) {
+    let j = i + 1;
+    while ((steps++, list[j] <= list[i]) && answer[j] > 0) j += answer[j];
+    if (list[j] > list[i]) answer[i] = j - i;
+  }
+  return answer;
+};
+const cooling = Array.from({ length: 2000 }, (_, i) => 5000 - i);
+for (const solve of [nested, withStack, jumps]) {
+  const small = solve(days);
+  steps = 0;
+  solve(cooling);
+  console.log(solve.name.padEnd(9), small.join(" "), "| steps on cooling days:", steps);
+}
+```
+
+```text
+▶ nested    1 3 2 1 0 0 | steps on cooling days: 1999000
+▶ withStack 1 3 2 1 0 0 | steps on cooling days: 1999
+▶ jumps     1 3 2 1 0 0 | steps on cooling days: 1999
+```
+
+- **Цикл у циклі** ✓ для короткого списку. На затяжному похолоданні — два мільйони кроків.
+- **Стек днів, що чекають** ✓ — кожен день раз покладено й раз знято. Працює й на **потоці**, де майбутнього ще не видно.
+- **Стрибки за готовими відповідями** ✓ — без окремого стека, але треба весь масив і прохід з кінця.
+
+**Урок:** монотонний стек — це список тих, **хто ще чекає відповіді**. Щойно вона з'являється, їх обслуговують разом і назавжди забувають.
+
+### Передбачте
+
+1. Поклали 1, 2, 3, зняли два, поклали 4. Що на вершині й що під нею? 2. Чи може зі стека вийти `3, 1, 2`, якщо кладемо 1, 2, 3 у цьому порядку? 3. Скільки разів щонайбільше виконається `pop` за `n` елементів у монотонному стеку?
+
+*Міркування:* 1 — `4`, під нею `1`. 2 — ні: щоб першою вийшла 3, під нею лежать 1 і 2, причому 2 зверху. 3 — `n`: зняти можна лише покладене.
 
 ## Типові помилки
 
@@ -937,6 +1187,156 @@ console.log(hanoi(2), hanoi(3).length, hanoi(10).length);
 **49.** Напишіть `PersistentStack` — незмінний стек на зв'язному списку з методами `push(x)` і `pop()`, що повертають **новий** стек, полем `size` і ітератором. Покажіть, що старі версії не змінюються і ділять спільні вузли.
 
 **50.** Порівняйте пам'ять стека на масиві й стека на зв'язному списку з 1 000 000 чисел (запустіть з `--expose-gc`). Виведіть округлені мегабайти для кожного й чи список займає щонайменше вдвічі більше.
+
+### Рівень 6. Глибше
+
+**51.** Чи можлива така послідовність виходу зі стека?
+
+```js
+const possible = (pushed, popped) => {
+  const s = [];
+  let i = 0;
+  for (const x of pushed) {
+    s.push(x);
+    while (s.length && s.at(-1) === popped[i]) {
+      s.pop();
+      i++;
+    }
+  }
+  return s.length === 0;
+};
+console.log(possible([1, 2, 3], [2, 3, 1]), possible([1, 2, 3], [3, 1, 2]));
+```
+
+**52.** Відсортуйте стек, маючи лише ще один стек.
+
+```js
+const sort = (s) => {
+  const out = [];
+  while (s.length) {
+    const x = s.pop();
+    while (out.length && out.at(-1) > x) s.push(out.pop());
+    out.push(x);
+  }
+  return out;
+};
+console.log(sort([3, 1, 4, 1, 5]));
+```
+
+**53.** Де саме помилка в дужках? Поверніть позицію.
+
+```js
+const check = (text) => {
+  const pair = { ")": "(", "]": "[", "}": "{" };
+  const s = [];
+  for (const [i, c] of [...text].entries()) {
+    if ("([{".includes(c)) s.push([c, i]);
+    else if (pair[c] && s.pop()?.[0] !== pair[c]) return i;
+  }
+  return s.length ? s[0][1] : -1;
+};
+console.log(check("(a[b]c)"), check("(a]"), check("((a)"));
+```
+
+**54.** Стек із мінімумом і лише **одним** додатковим числом на стек.
+
+```js
+class MinStack {
+  s = [];
+  min = Infinity;
+  push(x) {
+    if (!this.s.length) {
+      this.s.push(0);
+      this.min = x;
+    } else {
+      this.s.push(x - this.min);
+      if (x < this.min) this.min = x;
+    }
+  }
+  pop() {
+    const d = this.s.pop();
+    if (d >= 0) return this.min + d;
+    const x = this.min;
+    this.min -= d;
+    return x;
+  }
+}
+const m = new MinStack();
+[5, 3, 7, 2].forEach((x) => m.push(x));
+const seen = [];
+while (m.s.length) seen.push([m.min, m.pop()].join("/"));
+console.log(seen.join(" "));
+```
+
+**55.** Обчисліть `a + b * (c - d)` за один прохід двома стеками.
+
+```js
+const calc = (text) => {
+  const nums = [],
+    ops = [];
+  const P = { "+": 1, "-": 1, "*": 2, "/": 2 };
+  const F = { "+": (a, b) => a + b, "-": (a, b) => a - b, "*": (a, b) => a * b, "/": (a, b) => a / b };
+  const apply = () => {
+    const b = nums.pop(),
+      a = nums.pop();
+    nums.push(F[ops.pop()](a, b));
+  };
+  for (const t of text.match(/\d+|[-+*/()]/g)) {
+    if (/\d/.test(t)) nums.push(+t);
+    else if (t === "(") ops.push(t);
+    else if (t === ")") {
+      while (ops.at(-1) !== "(") apply();
+      ops.pop();
+    } else {
+      while (P[ops.at(-1)] >= P[t]) apply();
+      ops.push(t);
+    }
+  }
+  while (ops.length) apply();
+  return nums[0];
+};
+console.log(calc("2+3*(4-1)"), calc("10-4-3"), calc("8/4/2"));
+```
+
+**56.** Скільки кадрів триматиме машина вище для `f(n-1) + f(n-2)` і чому не `2ⁿ`?
+
+**57.** Приберіть `k` цифр, щоб число стало найменшим.
+
+```js
+const smallest = (s, k) => {
+  const out = [];
+  for (const d of s) {
+    while (k > 0 && out.at(-1) > d) {
+      out.pop();
+      k--;
+    }
+    out.push(d);
+  }
+  return (
+    out
+      .slice(0, out.length - k)
+      .join("")
+      .replace(/^0+(?=.)/, "") || "0"
+  );
+};
+console.log(smallest("1432219", 3), smallest("10200", 1), smallest("10", 2));
+```
+
+**58.** Батут: хвостова рекурсія без переповнення.
+
+```js
+const trampoline =
+  (f) =>
+  (...a) => {
+    let r = f(...a);
+    while (typeof r === "function") r = r();
+    return r;
+  };
+const sum = trampoline(function go(n, acc = 0) {
+  return n === 0 ? acc : () => go(n - 1, acc + n);
+});
+console.log(sum(1_000_000));
+```
 
 ### Відповіді
 
@@ -1566,3 +1966,27 @@ console.log(hanoi(2), hanoi(3).length, hanoi(10).length);
    ```text
    ▶ 10 38 true 1000000 999999
    ```
+
+51. `▶ true false`
+
+52. `▶ [ 1, 1, 3, 4, 5 ]`
+
+   O(n²): сортування вставками, де «зсув» — перекладання між стеками.
+
+53. `▶ -1 2 0`
+
+54. `▶ 2/2 3/7 3/3 5/5`
+
+   Зберігаємо різницю з мінімумом. Від'ємна різниця означає «тут мінімум змінився», і з неї відновлюється попередній. Точно лише для цілих, поки різниці не втрачають точності.
+
+55. `▶ 11 3 1`
+
+   `>=` дає ліву асоціативність: `10-4-3` — це `(10-4)-3`.
+
+56. Не більше `n`: гілки виконуються по черзі, тож на стеку лише поточний шлях. `2ⁿ` — кількість **викликів**, а не глибина.
+
+57. `▶ 1219 200 0`
+
+58. `▶ 500000500000`
+
+   Функція повертає «що робити далі», і стек щоразу порожніє.

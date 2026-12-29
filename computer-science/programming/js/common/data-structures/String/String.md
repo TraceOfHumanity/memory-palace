@@ -2,7 +2,7 @@
 
 Рядок — найчастіша структура даних у будь-якій програмі: імена, URL, JSON, HTML, повідомлення, ключі. У JavaScript рядок — **примітив**: незмінна послідовність 16-бітних кодових одиниць UTF-16. З цього визначення випливає все важливе: чому `"😀".length === 2`, чому рядок не можна змінити «на місці», чому розвернути рядок через `split("")` небезпечно і чому порівняння рядків «за алфавітом» потребує `Intl`. Ця нотатка розбирає рядок як структуру даних: представлення, операції, їхню складність і пастки Unicode.
 
-Пов'язані нотатки: [Array.md](../Array/Array.md), [TypedArray.md](../Array/TypedArray.md), [regexp.md](../../regexp.md), [type-coercion.md](../../type-coercion.md), [06.3-string-concatenation.md](../../../performance/06.3-string-concatenation.md), [Symbol.md](../Symbol/Symbol.md).
+Пов'язані нотатки: [Array.md](../Array/Array.md), [TypedArray.md](../Array/TypedArray.md), [05-javascript-api.md](../../../../regex/05-javascript-api.md), [type-coercion.md](../../type-coercion.md), [06.3-string-concatenation.md](../../../performance/06.3-string-concatenation.md), [Symbol.md](../Symbol/Symbol.md).
 
 ## 1. Примітив і обгортка
 
@@ -245,7 +245,7 @@ try {
 ▶ TypeError
 ```
 
-Усі методи пошуку чутливі до регістру. Для пошуку без урахування регістру нормалізують обидва рядки (`toLowerCase` або `toLocaleLowerCase`) чи використовують регулярний вираз з прапорцем `i`. Регулярні вирази детально — у [regexp.md](../../regexp.md).
+Усі методи пошуку чутливі до регістру. Для пошуку без урахування регістру нормалізують обидва рядки (`toLowerCase` або `toLocaleLowerCase`) чи використовують регулярний вираз з прапорцем `i`. Регулярні вирази детально — у [05-javascript-api.md](../../../../regex/05-javascript-api.md).
 
 ## 7. Видобування частини
 
@@ -436,6 +436,248 @@ try {
 | `===` | O(n) у гіршому випадку; O(1), якщо відрізняються довжини чи це той самий об'єкт |
 | `localeCompare` | O(n), але з великою константою |
 
+## 14. UTF-8 власноруч: від кодової точки до байтів
+
+У пам'яті JavaScript рядок — UTF-16, а у файлі, мережі й базі майже завжди **UTF-8**. Там символ займає від 1 до 4 байтів, і перші біти байта кажуть, скільки їх буде:
+
+| Кодова точка | Байти | Скільки корисних бітів |
+|---|---|---|
+| до `7F` | `0xxxxxxx` | 7 |
+| до `7FF` | `110xxxxx 10xxxxxx` | 11 |
+| до `FFFF` | `1110xxxx 10xxxxxx 10xxxxxx` | 16 |
+| до `10FFFF` | `11110xxx 10xxxxxx 10xxxxxx 10xxxxxx` | 21 |
+
+```js
+const encode = (text) => {
+  const bytes = [];
+  for (const char of text) {
+    const code = char.codePointAt(0);
+    if (code < 0x80) bytes.push(code);
+    else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 63));
+    else if (code < 0x10000) bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+    else bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 63), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+  }
+  return bytes;
+};
+const decode = (bytes) => {
+  let text = "";
+  for (let i = 0; i < bytes.length; ) {
+    const first = bytes[i++];
+    const extra = first < 0x80 ? 0 : first < 0xe0 ? 1 : first < 0xf0 ? 2 : 3;
+    let code = extra === 0 ? first : first & (0x3f >> extra);
+    for (let k = 0; k < extra; k++) code = (code << 6) | (bytes[i++] & 63);
+    text += String.fromCodePoint(code);
+  }
+  return text;
+};
+
+const sample = "Aя€😀";
+const bytes = encode(sample);
+console.log(bytes.map((b) => b.toString(16)).join(" "));
+console.log(bytes.join() === new TextEncoder().encode(sample).join(), decode(bytes) === sample);
+for (const char of sample) console.log(char, "utf-16:", char.length * 2, "utf-8:", encode(char).length);
+```
+
+```text
+▶ 41 d1 8f e2 82 ac f0 9f 98 80
+▶ true true
+▶ A utf-16: 2 utf-8: 1
+▶ я utf-16: 2 utf-8: 2
+▶ € utf-16: 2 utf-8: 3
+▶ 😀 utf-16: 4 utf-8: 4
+```
+
+Чому саме так, а не «завжди 4 байти»:
+
+- **ASCII лишився собою.** Старі програми читають англійський текст без змін.
+- **Самосинхронізація.** Байт, що починається з `10`, — завжди середина. Потрапили навмання всередину файла — відступіть щонайбільше на три байти, і ви на межі символу.
+- **Порядок байтів і порядок кодових точок збігаються**, тож файли можна сортувати побайтово.
+
+Цей декодер довірливий: він не помічає обірваних і зайвих байтів. Справжній `new TextDecoder("utf-8", { fatal: true })` кидає помилку, а без `fatal` ставить `\uFFFD`.
+
+**Довжина в байтах — окрема величина.** Обмеження поля в базі (`VARCHAR` у байтах), розмір cookie, `Content-Length` рахують саме їх: `new TextEncoder().encode(text).length`.
+
+### Текст, що приходить шматками
+
+```js
+const bytes = new TextEncoder().encode("Привіт");
+const chunks = [bytes.subarray(0, 3), bytes.subarray(3)];
+
+const naive = chunks.map((chunk) => new TextDecoder().decode(chunk)).join("");
+const decoder = new TextDecoder();
+const streamed = chunks.map((chunk) => decoder.decode(chunk, { stream: true })).join("") + decoder.decode();
+console.log(naive === "Привіт", naive.length, streamed);
+```
+
+```text
+▶ false 7 Привіт
+```
+
+Мережа ріже дані де завгодно, навіть посеред літери. Декодер з `stream: true` пам'ятає недочитаний хвіст.
+
+## 15. Хеш і порівняння: чому рядок — швидкий ключ
+
+Щоб покласти рядок у `Map`, рушій обчислює з нього число — **хеш**. Для цього треба прочитати всі символи, але лише раз: незмінний рядок може запам'ятати свій хеш назавжди.
+
+```js
+const hash = (text) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return h >>> 0;
+};
+console.log(hash("tea"), hash("eat"), hash("tea") === hash(["t", "e", "a"].join("")));
+
+const equalsCost = (a, b) => {
+  if (a.length !== b.length) return 0;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  return Math.min(i + 1, a.length);
+};
+const base = "x".repeat(1000);
+console.log(equalsCost(base, `${base}y`), equalsCost(base, `y${base.slice(1)}`), equalsCost(base, `${base.slice(1)}y`));
+```
+
+```text
+▶ 3020023337 1819157797 true
+▶ 0 1 1000
+```
+
+Порівняння `===` зупиняється на першій відмінності. Для звичайного коду це чудово, а для **секретів** — витік: час відповіді підказує, скільки перших символів угадано. Токени й підписи порівнюють функцією зі сталим часом, у Node — `crypto.timingSafeEqual`:
+
+```js
+import { createHash, timingSafeEqual } from "node:crypto";
+const digest = (text) => createHash("sha256").update(text).digest();
+const safeEqual = (a, b) => timingSafeEqual(digest(a), digest(b));
+console.log(safeEqual("token-1", "token-1"), safeEqual("token-1", "x"));
+```
+
+```text
+▶ true false
+```
+
+Спершу беруть дайджест: `timingSafeEqual` вимагає однакової довжини, а сама довжина — теж підказка.
+
+## 16. Символи, яких не видно
+
+Два рядки можуть виглядати однаково й бути різними. Нормалізація лікує лише частину випадків:
+
+```js
+const show = (text) => [...text].map((c) => c.codePointAt(0).toString(16).padStart(4, "0")).join(" ");
+const samples = {
+  latin: "paypal",
+  cyrillic: "рaypal",
+  zeroWidth: "pay\u200bpal",
+  nbsp: "pay\u00a0pal",
+  bom: "\ufeffpaypal",
+};
+for (const [name, text] of Object.entries(samples)) console.log(name.padEnd(9), text === "paypal", text.length, show(text).slice(0, 24));
+
+const scripts = (text) => ["Latin", "Cyrillic", "Greek"].filter((s) => new RegExp(`\\p{Script=${s}}`, "u").test(text));
+const hidden = (text) => /[\p{Cf}\p{Cc}]/u.test(text);
+console.log(scripts(samples.cyrillic), hidden(samples.zeroWidth), hidden("👨‍👩‍👧"));
+```
+
+```text
+▶ latin     true 6 0070 0061 0079 0070 0061
+▶ cyrillic  false 6 0440 0061 0079 0070 0061
+▶ zeroWidth false 7 0070 0061 0079 200b 0070
+▶ nbsp      false 7 0070 0061 0079 00a0 0070
+▶ bom       false 7 feff 0070 0061 0079 0070
+▶ [ 'Latin', 'Cyrillic' ] true true
+```
+
+| Знак | Звідки береться | Що ламає |
+|---|---|---|
+| Двійник (кирилична `р`) | розкладка, шахрай | пошук, вхід, підроблені адреси |
+| `U+200B`, `U+200D` | копіювання зі сторінок | рівність, довжина |
+| `U+00A0` | текстові редактори | `split(" ")` |
+| `U+FEFF` (BOM) | файли з Windows | `JSON.parse`, перший заголовок CSV |
+| `U+202E` (перевертання напряму) | навмисно | видима назва файла чи коду відрізняється від справжньої |
+
+Викидати всі «керівні» не можна: `U+200D` склеює сімейні емодзі й потрібен для деяких мов. Для **імен користувачів** правило суворе (одна абетка, без керівних), для **повідомлень** — м'яке.
+
+## 17. Розбір тексту: автомат замість `split`
+
+`line.split(",")` працює, доки в полі немає коми. Щойно з'являються лапки, потрібна **пам'ять про те, де ми зараз**: усередині лапок чи зовні. Така пам'ять і є скінченний автомат:
+
+```js
+const parseCsv = (text) => {
+  const rows = [[]];
+  let field = "";
+  let quoted = false;
+  const endField = () => {
+    rows.at(-1).push(field);
+    field = "";
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') field += c;
+      else if (text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") endField();
+    else if (c === "\n") {
+      endField();
+      rows.push([]);
+    } else if (c !== "\r") field += c;
+  }
+  if (quoted) throw new SyntaxError("Unclosed quote");
+  endField();
+  return rows;
+};
+console.log(parseCsv('id,title\n1,"Tea, ""green"""\n2,'));
+```
+
+```text
+▶ [ [ 'id', 'title' ], [ '1', 'Tea, "green"' ], [ '2', '' ] ]
+```
+
+Один прохід, O(n), без повернень назад. Обхід за кодовими одиницями тут безпечний, хоч емодзі й розрізаються: сурогати ніколи не збігаються з комою чи лапкою, тож обидві половини потраплять у те саме поле.
+
+**Коли що:** точний роздільник без винятків → `split`; форма «слово, число, слово» → регулярний вираз; вкладеність чи екранування → автомат або рекурсивний розбір.
+
+## 18. Пошук підрядка: наївно й розумно
+
+Наївний пошук прикладає зразок до кожної позиції. На звичайному тексті він швидкий, бо перший же символ не збігається. Погані дані — майже однакові символи:
+
+```js
+const naive = (text, pattern) => {
+  let steps = 0;
+  for (let i = 0; i + pattern.length <= text.length; i++) {
+    let j = 0;
+    while (j < pattern.length && (steps++, text[i + j] === pattern[j])) j++;
+    if (j === pattern.length) return { at: i, steps };
+  }
+  return { at: -1, steps };
+};
+const horspool = (text, pattern) => {
+  const m = pattern.length;
+  const shift = new Map();
+  for (let i = 0; i < m - 1; i++) shift.set(pattern[i], m - 1 - i);
+  let steps = 0;
+  for (let i = 0; i + m <= text.length; i += shift.get(text[i + m - 1]) ?? m) {
+    let j = m - 1;
+    while (j >= 0 && (steps++, text[i + j] === pattern[j])) j--;
+    if (j < 0) return { at: i, steps };
+  }
+  return { at: -1, steps };
+};
+const prose = "the quick brown fox jumps over the lazy dog";
+console.log("prose:", naive(prose, "lazy"), horspool(prose, "lazy"));
+const bad = `${"a".repeat(1000)}b`;
+console.log("bad:  ", naive(bad, `${"a".repeat(20)}b`));
+```
+
+```text
+▶ prose: { at: 35, steps: 39 } { at: 35, steps: 13 }
+▶ bad:   { at: 980, steps: 20601 }
+```
+
+Горспул дивиться на **останній** символ вікна. Якщо його в зразку немає, вікно перестрибує цілком. Тому довший зразок шукається **швидше**: символів тексту читають менше, ніж їх є. Гарантію O(n + m) на будь-яких даних дає [kmp.md](../../../../../algorithms/strings/kmp.md), пошук багатьох зразків разом — [rabin-karp.md](../../../../../algorithms/strings/rabin-karp.md) і [trie.md](../../../../../algorithms/strings/trie.md).
+
 ## Кілька способів зрозуміти
 
 **1. Як масив 16-бітних чисел, який не можна змінити.** `length`, індексація, `charCodeAt`, `slice`, `split("")` — усе працює з кодовими одиницями. Ця модель пояснює, чому емодзі мають довжину 2, чому `split("")` ламає їх і чому «змінити рядок» означає створити новий.
@@ -445,6 +687,53 @@ try {
 **3. Як значення.** Рядок — примітив: два однакові рядки рівні через `===`, рядок можна безпечно передати будь-куди, він ніколи не зміниться «за спиною». Ця модель пояснює, чому рядки ідеальні ключі для `Map`, `Set` і кешів і чому `new String()` — антипатерн.
 
 **4. Як дерево фрагментів усередині рушія.** Конкатенації утворюють rope, зрізи посилаються на оригінал, однакові літерали інтерновані. Ця модель пояснює, чому `+=` у циклі не катастрофа, але маленький `slice` від гігантського рядка може тримати весь рядок у пам'яті.
+
+### Ключовий приклад: скоротити текст до 4 знаків — трьома способами
+
+```js
+const text = "Hi 👨‍👩‍👧 café";
+const decomposed = text.normalize("NFD");
+
+const byUnits = (s, n) => (s.length <= n ? s : `${s.slice(0, n)}…`);
+const byPoints = (s, n) => {
+  const points = [...s];
+  return points.length <= n ? s : `${points.slice(0, n).join("")}…`;
+};
+const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+const byGraphemes = (s, n) => {
+  let end = 0;
+  let count = 0;
+  for (const { index, segment } of segmenter.segment(s)) {
+    if (count++ === n) return `${s.slice(0, end)}…`;
+    end = index + segment.length;
+  }
+  return s;
+};
+for (const cut of [byUnits, byPoints, byGraphemes]) {
+  const result = cut(text, 4);
+  console.log(cut.name.padEnd(11), result.isWellFormed(), [...result].length, result === "Hi 👨‍👩‍👧…");
+}
+console.log(byGraphemes(decomposed, 99) === decomposed, byGraphemes("cafe\u0301s", 4) === "cafe\u0301…");
+```
+
+```text
+▶ byUnits     false 5 false
+▶ byPoints    true 5 false
+▶ byGraphemes true 9 true
+▶ true true
+```
+
+- **За кодовими одиницями** ✓ для технічних рядків: шістнадцяткові коди, ASCII. Тут розрізало сурогатну пару, і рядок став некоректним.
+- **За кодовими точками** ✓ — рядок коректний, але від сім'ї лишився один тато.
+- **За графемами** ✓ — те, чого чекає людина. Повільніше, зате зупиняється, щойно набрало потрібне.
+
+**Урок:** перш ніж писати «довжина» чи «перші n», вирішіть, **чого** саме: байтів (база, мережа), одиниць (індекси в JavaScript) чи графем (очі).
+
+### Передбачте
+
+1. `"ї".length` і `"ї".normalize("NFD").length`. 2. `"a,b,".split(",")`. 3. Скільки байтів у UTF-8 займе `"Київ"`?
+
+*Міркування:* 1 — `1` і `2`: літера розкладається на `і` та дві крапки. 2 — `["a", "b", ""]`: після останньої коми є порожнє поле. 3 — вісім: чотири літери по два байти.
 
 ## Типові помилки
 
@@ -734,6 +1023,124 @@ b`.length);
 **49.** Напишіть `maskCard(number)`, що прибирає з номера картки пробіли й дефіси, перевіряє, що залишилося 12–19 цифр, і повертає рядок вигляду `**** **** **** 1234` (групи по 4, рахуючи з кінця, видно лише останні 4). Для некоректного введення — `RangeError`.
 
 **50.** Напишіть `longestCommonPrefix(words)` для масиву рядків, що працює за кодовими точками (не розриває сурогатні пари) і повертає `""` для порожнього масиву.
+
+### Рівень 6. Глибше
+
+**51.** Скільки байтів у UTF-8 займає рядок? Порахуйте без `TextEncoder`.
+
+```js
+const byteLength = (s) => {
+  let n = 0;
+  for (const c of s) {
+    const p = c.codePointAt(0);
+    n += p < 0x80 ? 1 : p < 0x800 ? 2 : p < 0x10000 ? 3 : 4;
+  }
+  return n;
+};
+console.log(["abc", "їжа", "€", "😀"].map((s) => [byteLength(s), new TextEncoder().encode(s).length]));
+```
+
+**52.** Обріжте рядок до `n` байтів UTF-8, не зламавши символу.
+
+```js
+const cutBytes = (s, n) => {
+  const { read } = new TextEncoder().encodeInto(s, new Uint8Array(n));
+  return s.slice(0, read);
+};
+console.log(cutBytes("їжа", 5), cutBytes("a😀b", 4), cutBytes("abc", 9));
+```
+
+**53.** Чому не можна склеїти шматки файла через `chunk.toString()`?
+
+**54.** Чи анаграми? Для будь-якого Unicode.
+
+```js
+const key = (s) =>
+  [...s.normalize("NFC").toLowerCase()]
+    .filter((c) => /\p{L}/u.test(c))
+    .sort()
+    .join("");
+console.log(key("Dormitory") === key("Dirty room"), key("Кіт") === key("тік"), key("a") === key("aa"));
+```
+
+**55.** Стисніть повтори: `aaabcc` → `a3b1c2`, і назад.
+
+```js
+const pack = (s) => s.replace(/(.)\1*/gsu, (run, c) => `${c}${[...run].length}`);
+const unpack = (s) => s.replace(/(\D)(\d+)/gu, (_, c, n) => c.repeat(n));
+console.log(pack("aaabcc"), unpack(pack("aaabcc")), pack("😀😀"));
+```
+
+**56.** Перетворіть `camelCase` на `kebab-case` і назад.
+
+```js
+const kebab = (s) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+const camel = (s) => s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+console.log(kebab("backgroundColorTop"), camel("background-color-top"));
+```
+
+**57.** Напишіть шаблонізатор `{{name}}`, безпечний до `$&` у даних.
+
+```js
+const render = (template, data) =>
+  template.replace(/\{\{(\w+)\}\}/g, (whole, key) => (Object.hasOwn(data, key) ? String(data[key]) : whole));
+console.log(render("Hi {{name}}, {{missing}}, {{toString}}", { name: "$& & Co" }));
+```
+
+**58.** Розберіть рядок запиту вручну й порівняйте з `URLSearchParams`.
+
+```js
+const parse = (q) =>
+  q.split("&").map((p) => p.split("=").map((x) => decodeURIComponent(x.replaceAll("+", " "))));
+const q = "a=1&b=x+y&c=%D1%8F";
+console.log(parse(q), JSON.stringify(parse(q)) === JSON.stringify([...new URLSearchParams(q)]));
+```
+
+**59.** Знайдіть найдовший паліндром у рядку розширенням від центра.
+
+```js
+const longest = (s) => {
+  let best = "";
+  for (let c = 0; c < 2 * s.length - 1; c++) {
+    let l = c >> 1,
+      r = l + (c & 1);
+    while (l >= 0 && r < s.length && s[l] === s[r]) {
+      l--;
+      r++;
+    }
+    if (r - l - 1 > best.length) best = s.slice(l + 1, r);
+  }
+  return best;
+};
+console.log(longest("babad"), longest("cbbd"), longest("a"));
+```
+
+**60.** `CSV` з Windows: перший заголовок не знаходиться. Чому й що робити?
+
+```js
+const text = "\ufeffid,name";
+console.log(
+  text.split(",")[0] === "id",
+  text.replace(/^\ufeff/, "").split(",")[0] === "id",
+  new TextDecoder().decode(new Uint8Array([0xef, 0xbb, 0xbf, 0x69])).length,
+);
+```
+
+**61.** Природне порівняння без `Intl`: `img2` перед `img10`.
+
+```js
+const chunks = (s) => s.match(/\d+|\D+/g) ?? [];
+const natural = (a, b) => {
+  const x = chunks(a),
+    y = chunks(b);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = /^\d/.test(x[i]) && /^\d/.test(y[i]) ? x[i] - y[i] : x[i] < y[i] ? -1 : x[i] > y[i] ? 1 : 0;
+    if (d) return d;
+  }
+  return x.length - y.length;
+};
+console.log(["img10", "img2", "img", "img2b"].sort(natural));
+```
 
 ### Відповіді
 
@@ -1215,3 +1622,35 @@ b`.length);
    ▶ inter ""
    ▶ 😀 true solo
    ```
+
+51. `▶ [ [ 3, 3 ], [ 6, 6 ], [ 3, 3 ], [ 4, 4 ] ]`
+
+52. `▶ їж a abc`
+
+   `encodeInto` пише лише цілі символи й каже, скільки кодових одиниць прочитав.
+
+53. Межа шматка може пройти посеред багатобайтового символу, і обидві половини стануть `\uFFFD`. Потрібен `TextDecoder` зі `stream: true` (у Node — `setEncoding` потоку) або спершу з'єднати байти.
+
+54. `▶ true true false`
+
+55. `▶ a3b1c2 aaabcc 😀2`
+
+   Без прапорця `u` емодзі розпалося б на половинки. Текст із цифрами так пакувати не можна: формат став би двозначним.
+
+56. `▶ background-color-top backgroundColorTop`
+
+57. `▶ Hi $& & Co, {{missing}}, {{toString}}`
+
+   Функція заміни не тлумачить `$`, а `hasOwn` не пускає до успадкованого.
+
+58. `▶ [ [ 'a', '1' ], [ 'b', 'x y' ], [ 'c', 'я' ] ] true`
+
+59. `▶ bab bb a`
+
+   Центрів `2n − 1`: на літері й між літерами. O(n²) часу, O(1) пам'яті; за O(n) уміє алгоритм Манакера.
+
+60. `▶ false true 1`
+
+   На початку стоїть BOM. `TextDecoder` прибирає його сам, а `readFile(path, "utf8")` у Node — ні.
+
+61. `▶ [ 'img', 'img2', 'img2b', 'img10' ]`

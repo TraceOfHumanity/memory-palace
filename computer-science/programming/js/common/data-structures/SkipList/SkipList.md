@@ -240,6 +240,193 @@ console.log(s.level, avgSteps < 2 * Math.log2(n), Object.entries(counts).slice(0
 | обхід у порядку | O(n) | O(n) |
 | пам'ять | O(n) — `n / (1 − p)` посилань | O(n · MAX_LEVEL) |
 
+## 6. Виміряймо: чи справді логарифм
+
+Обіцянка «O(log n) в середньому» перевіряється лічильником кроків. Порівняємо з теорією — близько `log₂ n / p` кроків униз і праворуч:
+
+```js
+const createList = (p, random) => {
+  const head = { key: -Infinity, next: [] };
+  const list = { height: 1, steps: 0, links: 0 };
+  list.insert = (key) => {
+    let height = 1;
+    while (random() < p && height < 32) height++;
+    const node = { key, next: new Array(height).fill(null) };
+    list.links += height;
+    let at = head;
+    for (let level = Math.max(list.height, height) - 1; level >= 0; level--) {
+      while (at.next[level] && at.next[level].key < key) at = at.next[level];
+      if (level < height) {
+        node.next[level] = at.next[level] ?? null;
+        at.next[level] = node;
+      }
+    }
+    list.height = Math.max(list.height, height);
+  };
+  list.has = (key) => {
+    let at = head;
+    for (let level = list.height - 1; level >= 0; level--) {
+      list.steps++;
+      while (at.next[level] && at.next[level].key < key) {
+        at = at.next[level];
+        list.steps++;
+      }
+    }
+    return at.next[0]?.key === key;
+  };
+  return list;
+};
+const createRandom = (seed) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+for (const n of [1000, 10_000, 100_000]) {
+  const row = [n];
+  for (const p of [1 / 2, 1 / 4]) {
+    const list = createList(p, createRandom(7));
+    for (let i = 0; i < n; i++) list.insert((i * 7919) % n);
+    let found = 0;
+    for (let i = 0; i < 1000; i++) found += list.has((i * 31) % n);
+    const theory = Math.log(n) / Math.log(1 / p) / p;
+    row.push(`p=${p}: ${(list.links / n).toFixed(1)} links, steps/theory ${(list.steps / 1000 / theory).toFixed(1)}, ${found === 1000}`);
+  }
+  console.log(row.join(" | "));
+}
+```
+
+```text
+▶ 1000 | p=0.5: 2.1 links, steps/theory 1.0, true | p=0.25: 1.4 links, steps/theory 0.9, true
+▶ 10000 | p=0.5: 2.0 links, steps/theory 1.0, true | p=0.25: 1.3 links, steps/theory 1.0, true
+▶ 100000 | p=0.5: 2.0 links, steps/theory 0.9, true | p=0.25: 1.3 links, steps/theory 0.9, true
+```
+
+Кількість кроків росте разом із логарифмом: відношення до теорії лишається близьким до одиниці, хоч `n` збільшилося в сто разів. А `p = 1/4` заощаджує третину посилань майже без втрати швидкості: `log₄ n · 4 = log₂ n · 2` — ті самі кроки. Тому Redis обрав саме чверть.
+
+## 7. Той самий жереб у дереві: декартове дерево
+
+Випадкова висота — не єдиний спосіб уникнути правил балансування. Дамо кожному ключеві **випадковий пріоритет** і вимагатимемо двох порядків відразу: за ключами — дерево пошуку, за пріоритетами — купа. Форма такого дерева **єдина** й така сама, як у звичайного дерева з випадковим порядком вставок:
+
+```js
+let seed = 17;
+const random = () => (seed = (seed * 48271) % 2147483647);
+const split = (node, key) => {
+  if (!node) return [null, null];
+  if (node.key < key) {
+    const [left, right] = split(node.right, key);
+    return [{ ...node, right: left }, right];
+  }
+  const [left, right] = split(node.left, key);
+  return [left, { ...node, left: right }];
+};
+const merge = (a, b) => {
+  if (!a || !b) return a ?? b;
+  return a.priority > b.priority ? { ...a, right: merge(a.right, b) } : { ...b, left: merge(a, b.left) };
+};
+const insert = (root, key) => {
+  const [left, right] = split(root, key);
+  return merge(merge(left, { key, priority: random(), left: null, right: null }), right);
+};
+const removeRange = (root, from, to) => {
+  const [left, rest] = split(root, from);
+  return merge(left, split(rest, to)[1]);
+};
+const height = (node) => (node ? 1 + Math.max(height(node.left), height(node.right)) : 0);
+const keys = (node) => (node ? [...keys(node.left), node.key, ...keys(node.right)] : []);
+
+let root = null;
+for (let i = 0; i < 4096; i++) root = insert(root, i);
+console.log("height below 40:", height(root) < 40);
+const smaller = removeRange(root, 5, 4090);
+console.log(keys(smaller).join(" "), keys(root).length);
+```
+
+```text
+▶ height below 40: true
+▶ 0 1 2 3 4 4090 4091 4092 4093 4094 4095 4096
+```
+
+Ключі йшли **за зростанням** — найгірший випадок для простого дерева, — а висота лишилася логарифмічною. Усе виведено з двох дій: `split` (розрізати за ключем) і `merge` (склеїти). Видалення цілого діапазону — два розрізи й одна склейка, O(log n), хоч скільки там ключів. А копіювання вузлів замість зміни зберегло й стару версію.
+
+## 8. Для чого це базам: журнал зі злиттям
+
+LevelDB, RocksDB, Cassandra швидко пишуть, бо **ніколи не міняють старого**. Запис іде в упорядковану структуру в пам'яті (там skip list), повна — скидається у незмінний відсортований файл, а файли час від часу зливають:
+
+```js
+const DELETED = Symbol("deleted");
+class LsmStore {
+  #memory = new Map();
+  #tables = [];
+  reads = 0;
+  constructor(limit) {
+    this.limit = limit;
+  }
+  set(key, value) {
+    this.#memory.set(key, value);
+    if (this.#memory.size === this.limit) {
+      this.#tables.unshift([...this.#memory].sort(([a], [b]) => (a < b ? -1 : 1)));
+      this.#memory = new Map();
+    }
+  }
+  delete(key) {
+    this.set(key, DELETED);
+  }
+  get(key) {
+    this.reads = 0;
+    const visible = (value) => (value === DELETED ? undefined : value);
+    if (this.#memory.has(key)) return visible(this.#memory.get(key));
+    for (const table of this.#tables) {
+      this.reads++;
+      let low = 0;
+      let high = table.length;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if (table[middle][0] < key) low = middle + 1;
+        else high = middle;
+      }
+      if (table[low]?.[0] === key) return visible(table[low][1]);
+    }
+    return undefined;
+  }
+  compact() {
+    const merged = [];
+    const cursors = this.#tables.map(() => 0);
+    while (true) {
+      let winner = -1;
+      this.#tables.forEach((table, i) => {
+        if (cursors[i] < table.length && (winner === -1 || table[cursors[i]][0] < this.#tables[winner][cursors[winner]][0])) winner = i;
+      });
+      if (winner === -1) break;
+      const [key, value] = this.#tables[winner][cursors[winner]];
+      this.#tables.forEach((table, i) => {
+        if (table[cursors[i]]?.[0] === key) cursors[i]++;
+      });
+      if (value !== DELETED) merged.push([key, value]);
+    }
+    this.#tables = [merged];
+  }
+  get shape() {
+    return `${this.#memory.size} in memory, tables ${this.#tables.map((t) => t.length).join("+")}`;
+  }
+}
+const store = new LsmStore(3);
+for (const [key, value] of [["b", 1], ["a", 1], ["c", 1], ["a", 2], ["d", 1], ["e", 1]]) store.set(key, value);
+store.delete("b");
+store.set("f", 1);
+console.log(store.shape, "|", store.get("a"), store.reads, "|", store.get("b"), store.reads, "|", store.get("zzz"), store.reads);
+store.set("g", 1);
+console.log(store.shape);
+store.compact();
+console.log(store.shape, "|", store.get("a"), store.get("b"), store.reads);
+```
+
+```text
+▶ 2 in memory, tables 3+3 | 2 1 | undefined 0 | undefined 2
+▶ 0 in memory, tables 3+3+3
+▶ 0 in memory, tables 6 | 2 undefined 1
+```
+
+- Видалення — теж **запис**: надгробок ховає старі значення глибше.
+- Новіша таблиця завжди попереду, тож перше знайдене — правильне.
+- Відсутній ключ змушує зазирнути в **кожну** таблицю. Тому біля кожної кладуть фільтр Блума ([BloomFilter.md](../BloomFilter/BloomFilter.md)).
+- Злиття прибирає старе. Це плата, відкладена на потім: дешевий запис, дорожче читання.
+
 ## Кілька способів зрозуміти
 
 **1. Як експрес-лінії метро.** Нижній рівень — потяг, що зупиняється на кожній станції; верхні — експреси з рідшими зупинками. Їдеш найшвидшим експресом, доки він не проскочить ціль, пересаджуєшся на повільніший. Кількість пересадок — кількість рівнів, кількість перегонів на кожному — у середньому стала.
@@ -249,6 +436,81 @@ console.log(s.level, avgSteps < 2 * Math.log2(n), Object.entries(counts).slice(0
 **3. Як бінарний пошук у зв'язному списку.** Зв'язний список не підтримує бінарний пошук, бо немає доступу за індексом. Skip list додає «посилання на середину», «на чверть» і так далі — але не точні, а випадкові, щоб їх не довелося перераховувати при кожній вставці.
 
 **4. Як компроміс «простота за гарантію».** Збалансовані дерева гарантують O(log n), але платять складним кодом. Skip list відмовляється від гарантії найгіршого випадку на користь очікуваної оцінки з експоненційно малою ймовірністю відхилень — і отримує код на кілька десятків рядків і природну конкурентність.
+
+### Ключовий приклад: таблиця рекордів — трьома способами
+
+Потрібно оновити бал гравця й показати трійку найкращих.
+
+```js
+const events = [["ann", 50], ["bob", 70], ["cat", 60], ["ann", 90], ["dan", 65], ["bob", 10]];
+
+const scores = new Map();
+for (const [name, score] of events) scores.set(name, score);
+const bySort = [...scores].sort((a, b) => b[1] - a[1]).slice(0, 3);
+console.log("sort on read: ", bySort.map(([name]) => name).join(" "));
+
+const board = [];
+for (const [name, score] of events) {
+  const old = board.findIndex((row) => row.name === name);
+  if (old !== -1) board.splice(old, 1);
+  let low = 0;
+  let high = board.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (board[middle].score > score) low = middle + 1;
+    else high = middle;
+  }
+  board.splice(low, 0, { name, score });
+}
+console.log("sorted array: ", board.slice(0, 3).map((row) => row.name).join(" "));
+
+const head = { next: Array(8).fill(null) };
+const nodes = new Map();
+let seed = 5;
+const before = (a, score, name) => a.score > score || (a.score === score && a.name < name);
+const path = (score, name) => {
+  const found = [];
+  let at = head;
+  for (let level = 7; level >= 0; level--) {
+    while (at.next[level] && before(at.next[level], score, name)) at = at.next[level];
+    found[level] = at;
+  }
+  return found;
+};
+for (const [name, score] of events) {
+  const old = nodes.get(name);
+  if (old) path(old.score, name).forEach((at, level) => at.next[level] === old && (at.next[level] = old.next[level]));
+  let height = 1;
+  while ((seed = (seed * 48271) % 2147483647) % 2 && height < 8) height++;
+  const node = { name, score, next: [] };
+  path(score, name).slice(0, height).forEach((at, level) => {
+    node.next[level] = at.next[level];
+    at.next[level] = node;
+  });
+  nodes.set(name, node);
+}
+const top = [];
+for (let node = head.next[0]; node && top.length < 3; node = node.next[0]) top.push(node.name);
+console.log("map+skip list:", top.join(" "));
+```
+
+```text
+▶ sort on read:  ann dan cat
+▶ sorted array:  ann dan cat
+▶ map+skip list: ann dan cat
+```
+
+- **Сортувати під час читання** ✓ — якщо читають рідко або гравців сотні.
+- **Впорядкований масив** ✓ — до десятків тисяч: зсув у пам'яті швидкий.
+- **`Map` + skip list** ✓ — O(log n) на все; так зроблено `ZSET` у Redis.
+
+**Урок:** одна структура рідко вміє й «знайти за іменем», і «перелічити за балом». Дві разом — звичне рішення, а ціна — оновлювати обидві **завжди разом**.
+
+### Передбачте
+
+1. Усі вузли випадково отримали висоту 1. Що це за структура? 2. Вставляємо той самий набір ключів у різному порядку. Чи зміниться **очікувана** форма? 3. Який найменший ключ і де він лежить?
+
+*Міркування:* 1 — звичайний список, пошук O(n). 2 — ні: форму визначає жереб, а не порядок. 3 — `head.next[0]`, за O(1).
 
 ## Типові помилки
 
@@ -699,6 +961,56 @@ console.log(Object.keys(s), s instanceof SkipList, typeof s[Symbol.iterator], Sk
 
 **50.** Напишіть `mergeSkipLists(a, b)` — злиття двох skip lists у новий (усі ключі обох, без дублікатів) за O(n + m) очікувано: пройдіть обидва нижні рівні як відсортовані послідовності й будуйте результат, **додаючи вузли в кінець** — для цього тримайте масив «останній вузол на кожному рівні» замість пошуку з голови. Перевірте, що результат відсортований, а кількість кроків пошуку при побудові дорівнює нулю.
 
+### Рівень 7. Глибше
+
+**51.** Імовірність, що вузол матиме висоту щонайменше `h` за `p = 1/2`? Скільки таких серед мільйона для `h = 21`?
+
+```js
+console.log(1_000_000 / 2 ** 20);
+```
+
+**52.** Чому жереб кидають під час вставки, а не під час пошуку?
+
+**53.** Чи може зловмисник зіпсувати skip list, вибираючи ключі?
+
+**54.** `split` декартового дерева на списку ключів: що ліворуч від 5?
+
+```js
+const split = (n, k) => {
+  if (!n) return [null, null];
+  if (n.k < k) {
+    const [a, b] = split(n.r, k);
+    return [{ ...n, r: a }, b];
+  }
+  const [a, b] = split(n.l, k);
+  return [a, { ...n, l: b }];
+};
+const keys = (n) => (n ? [...keys(n.l), n.k, ...keys(n.r)] : []);
+const t = { k: 4, l: { k: 2 }, r: { k: 8, l: { k: 6 }, r: { k: 9 } } };
+console.log(split(t, 5).map(keys));
+```
+
+**55.** Чому читання неіснуючого ключа в журналі зі злиттям — найдорожче?
+
+**56.** Чому надгробок можна викинути лише під час злиття з **найстарішою** таблицею?
+
+**57.** Рахунок усіх у діапазоні балів `[60, 90]` за впорядкованим масивом.
+
+```js
+const scores = [10, 50, 60, 65, 70, 90, 95];
+const lower = (x) => {
+  let a = 0,
+    b = scores.length;
+  while (a < b) {
+    const m = (a + b) >> 1;
+    if (scores[m] < x) a = m + 1;
+    else b = m;
+  }
+  return a;
+};
+console.log(lower(91) - lower(60));
+```
+
 ### Відповіді
 
 1. `▶ [ 1, 3, 5 ] 3 1 [ 'L4: 5', 'L3: 3 5', 'L2: 3 5', 'L1: 3 5', 'L0: 1 3 5' ]`
@@ -1102,3 +1414,19 @@ console.log(Object.keys(s), s instanceof SkipList, typeof s[Symbol.iterator], Sk
    ▶   10, 13, 20, 30
    ▶ ] 9 true true 0 [ 3333, '0.5', '0.5' ]
    ```
+
+51. `▶ 0.95367431640625`
+
+   `p^(h−1)`. Близько одного — отже, двадцять рівнів саме стільки, скільки треба мільйонові.
+
+52. Висота — частина структури: на ній тримаються посилання. Пошук нічого не змінює, тому його можна робити одночасно з багатьох потоків.
+
+53. Ні, якщо він не знає випадкових чисел: висоти не залежать від ключів. Але якщо він бачить час відповіді й може **видаляти**, то здатен лишити самі низькі вузли.
+
+54. `▶ [ [ 2, 4 ], [ 6, 8, 9 ] ]`
+
+55. Наявний ключ зазвичай знайдеться в одній із перших таблиць, а відсутній змушує перевірити всі. Фільтр Блума майже завжди відповідає «точно немає» без читання.
+
+56. Якщо старіша таблиця ще має значення, без надгробка воно «воскресне».
+
+57. `▶ 4`

@@ -2,7 +2,7 @@
 
 **Регулярний вираз** (regular expression, regex) — компактний запис **шаблону**, що описує множину рядків. Рушій регулярних виразів бере шаблон і текст та відповідає на питання: чи є в тексті підрядок, що підходить під шаблон, де він і з яких частин складається. На цьому побудовано пошук у редакторах і `grep`, перевірку форматів у формах, розбір журналів, заміну за шаблоном у рефакторингу, лексичний аналіз у компіляторах, маршрутизацію URL і фільтри в базах даних. Ця нотатка — фундамент курсу: літерали й метасимволи, екранування і головне — **як рушій шукає збіг**, бо саме модель роботи рушія пояснює всі «дивні» результати. Усі приклади — на JavaScript; відмінності інших мов — у [08-dialects-and-cli.md](08-dialects-and-cli.md).
 
-Пов'язані нотатки: [02.1-character-classes.md](02.1-character-classes.md), [02.3-quantifiers.md](02.3-quantifiers.md), [03.1-groups-and-alternation.md](03.1-groups-and-alternation.md), [05-javascript-api.md](05-javascript-api.md), [07-performance-and-redos.md](07-performance-and-redos.md), [String.md](../js/common/data-structures/String/String.md), [regexp.md](../js/common/regexp.md).
+Пов'язані нотатки: [02.1-character-classes.md](02.1-character-classes.md), [02.3-quantifiers.md](02.3-quantifiers.md), [03.1-groups-and-alternation.md](03.1-groups-and-alternation.md), [05-javascript-api.md](05-javascript-api.md), [07-performance-and-redos.md](07-performance-and-redos.md), [String.md](../js/common/data-structures/String/String.md).
 
 ## 1. Шаблон, збіг, текст
 

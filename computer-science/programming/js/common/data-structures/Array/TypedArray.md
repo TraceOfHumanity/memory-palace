@@ -447,6 +447,216 @@ console.log(Array.from(positions.filter((_, i) => i % 3 === 1)));
 | `ArrayBuffer.prototype.transfer`, передача в `postMessage` | O(1) зазвичай |
 | `resize` | O(1) у межах `maxByteLength` |
 
+## 12. Структури в байтах: розкладка й вирівнювання
+
+У C запис `struct { uint8 type; float32 x; float32 y; }` займає не 9, а 12 байтів: після `type` лишають три порожні, щоб `x` почався з адреси, кратної 4. Процесор читає вирівняне число за один раз. JavaScript вимагає того самого від `Float32Array`, а `DataView` — ні.
+
+```js
+const layout = (fields) => {
+  const sizes = { uint8: 1, uint16: 2, uint32: 4, float32: 4, float64: 8 };
+  let offset = 0;
+  let align = 1;
+  const offsets = {};
+  for (const [name, type] of Object.entries(fields)) {
+    const size = sizes[type];
+    offset = Math.ceil(offset / size) * size;
+    offsets[name] = offset;
+    offset += size;
+    align = Math.max(align, size);
+  }
+  return { offsets, size: Math.ceil(offset / align) * align };
+};
+console.log(layout({ type: "uint8", x: "float32", flag: "uint8", y: "float64" }));
+console.log(layout({ y: "float64", x: "float32", type: "uint8", flag: "uint8" }));
+```
+
+```text
+▶ { offsets: { type: 0, x: 4, flag: 8, y: 16 }, size: 24 }
+▶ { offsets: { y: 0, x: 8, type: 12, flag: 13 }, size: 16 }
+```
+
+Ті самі поля в іншому порядку — 24 байти проти 16. Правило: **від більших до менших**. Для мільйона записів це вісім мегабайтів.
+
+### Масив структур чи структура масивів
+
+```js
+const COUNT = 1000;
+const interleaved = new Float32Array(COUNT * 4);
+const separate = { x: new Float32Array(COUNT), y: new Float32Array(COUNT), z: new Float32Array(COUNT), mass: new Float32Array(COUNT) };
+for (let i = 0; i < COUNT; i++) {
+  interleaved.set([i, 0, 0, 2], i * 4);
+  separate.x[i] = i;
+  separate.mass[i] = 2;
+}
+let first = 0;
+for (let i = 3; i < interleaved.length; i += 4) first += interleaved[i];
+let second = 0;
+for (const mass of separate.mass) second += mass;
+console.log(first, second, interleaved.byteLength === 4 * separate.mass.byteLength);
+```
+
+```text
+▶ 2000 2000 true
+```
+
+| | Масив структур `x y z m x y z m` | Структура масивів `x x x… m m m…` |
+|---|---|---|
+| Читаємо всі поля одного елемента | сусідні байти ✓ | чотири різні місця |
+| Читаємо одне поле всіх елементів | три чверті зайвого | суцільний ряд ✓ |
+| Приклад | вершини для GPU | фізика, аналітика, стовпцеві бази |
+
+## 13. Число з рухомою комою зсередини
+
+Один буфер, двоє окулярів — і видно, з чого складається `0.1`:
+
+```js
+const view = new DataView(new ArrayBuffer(8));
+const parts = (x) => {
+  view.setFloat64(0, x);
+  const bits = view.getBigUint64(0);
+  return { sign: Number(bits >> 63n), exponent: Number((bits >> 52n) & 0x7ffn) - 1023, fraction: (bits & 0xfffffffffffffn).toString(16).padStart(13, "0") };
+};
+console.log(parts(1), parts(-2.5));
+console.log(parts(0.1));
+
+const nextUp = (x) => {
+  view.setFloat64(0, x);
+  view.setBigUint64(0, view.getBigUint64(0) + 1n);
+  return view.getFloat64(0);
+};
+console.log(nextUp(1) - 1 === Number.EPSILON, nextUp(2 ** 53) - 2 ** 53, nextUp(0) === Number.MIN_VALUE);
+console.log(Math.fround(0.1) === 0.1, Math.fround(0.5) === 0.5, new Float32Array([16777217])[0]);
+```
+
+```text
+▶ { sign: 0, exponent: 0, fraction: '0000000000000' } { sign: 1, exponent: 1, fraction: '4000000000000' }
+▶ { sign: 0, exponent: -4, fraction: '999999999999a' }
+▶ true 2 true
+▶ false true 16777216
+```
+
+- Дріб `999…9a` — періодичний `0.1`, обрізаний і округлений: ось звідки `0.1 + 0.2 !== 0.3`.
+- Сусідні `float64` мають **сусідні цілі** подання. Тому «наступне число» — це плюс один до бітів, і відстань між сусідами росте разом із числом.
+- `Float32Array` точно зберігає цілі лише до 2²⁴: `16777217` стало `16777216`. Ідентифікатори туди класти не можна.
+
+## 14. Числа змінної довжини
+
+Чотири байти на число `5` — марнотратство. **Varint** бере по 7 бітів у байт, а старший біт каже «далі буде». Так пишуть Protocol Buffers, WebAssembly, SQLite (у своєму варіанті):
+
+```js
+const writeVarint = (out, n) => {
+  while (n > 127) {
+    out.push((n % 128) | 128);
+    n = Math.floor(n / 128);
+  }
+  out.push(n);
+};
+const readVarint = (bytes, at) => {
+  let value = 0;
+  let scale = 1;
+  let byte;
+  do {
+    if (at >= bytes.length) throw new RangeError("Truncated varint");
+    byte = bytes[at++];
+    value += (byte & 127) * scale;
+    scale *= 128;
+  } while (byte & 128);
+  return [value, at];
+};
+const zigzag = (n) => (n < 0 ? -n * 2 - 1 : n * 2);
+const unzigzag = (n) => (n % 2 ? -(n + 1) / 2 : n / 2);
+
+const times = [1_700_000_000, 1_700_000_005, 1_700_000_003, 1_700_000_060];
+const out = [];
+times.reduce((previous, time) => (writeVarint(out, zigzag(time - previous)), time), 0);
+const bytes = Uint8Array.from(out);
+const decoded = [];
+for (let at = 0, last = 0; at < bytes.length; ) {
+  const [value, next] = readVarint(bytes, at);
+  decoded.push((last += unzigzag(value)));
+  at = next;
+}
+console.log(bytes.length, "bytes instead of", times.length * 4, decoded.join() === times.join());
+console.log([-1, 1, -2, 2].map(zigzag));
+```
+
+```text
+▶ 8 bytes instead of 16 true
+▶ [ 1, 2, 3, 4 ]
+```
+
+Два прийоми разом: **дельта** (зберігати різницю із сусідом, а не саме число) і **зигзаг** (від'ємні поруч із додатними, щоб `-1` не став величезним). Замість `<<` тут множення: зсуви в JavaScript обрізають до 32 бітів.
+
+## 15. Контрольна сума
+
+Як дізнатися, що файл не пошкодився? **CRC32** ділить дані як многочлен на стандартний і лишає остачу. Один змінений біт завжди дає іншу остачу:
+
+```js
+const table = Uint32Array.from({ length: 256 }, (_, n) => {
+  for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
+  return n >>> 0;
+});
+const crc32 = (bytes) => {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = table[(crc ^ byte) & 255] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+};
+const data = new TextEncoder().encode("123456789");
+console.log(crc32(data).toString(16));
+data[0] ^= 1;
+console.log(crc32(data).toString(16));
+```
+
+```text
+▶ cbf43926
+▶ dc8f2d65
+```
+
+`cbf43926` — еталонне значення для рядка `123456789`; ним перевіряють будь-яку реалізацію. Таблиця — прийом «порахувати один раз на всі 256 байтів». Від **зловмисника** CRC не захищає: підібрати дані під суму легко, для цього є SHA-256.
+
+## 16. Замок між потоками: `Atomics.wait` і `notify`
+
+`Atomics.add` рятує один лічильник. Коли разом мають змінитися кілька значень, потрібен **замок**. У спільній пам'яті він — одне число: `0` вільно, `1` зайнято, `2` зайнято й хтось чекає.
+
+```js
+import { Worker, isMainThread } from "node:worker_threads";
+
+const source = `
+  const { workerData, parentPort } = require("node:worker_threads");
+  const lock = new Int32Array(workerData, 0, 1);
+  const pair = new Float64Array(workerData, 8, 2);
+  const acquire = () => {
+    let seen = Atomics.compareExchange(lock, 0, 0, 1);
+    while (seen !== 0) {
+      if (seen === 2 || Atomics.compareExchange(lock, 0, 1, 2) !== 0) Atomics.wait(lock, 0, 2);
+      seen = Atomics.compareExchange(lock, 0, 0, 2);
+    }
+  };
+  const release = () => {
+    if (Atomics.exchange(lock, 0, 0) === 2) Atomics.notify(lock, 0, 1);
+  };
+  for (let i = 0; i < 20000; i++) {
+    acquire();
+    pair[0] += 1;
+    pair[1] = pair[0] * 2;
+    release();
+  }
+  parentPort.postMessage("done");
+`;
+const memory = new SharedArrayBuffer(24);
+const workers = Array.from({ length: 4 }, () => new Worker(source, { eval: true, workerData: memory }));
+await Promise.all(workers.map((worker) => new Promise((resolve, reject) => worker.once("message", resolve).once("error", reject))));
+console.log([...new Float64Array(memory, 8, 2)], new Int32Array(memory, 0, 1)[0], isMainThread);
+```
+
+```text
+▶ [ 80000, 160000 ] 0 true
+```
+
+Рівно 80 000 і рівно вдвічі більше поруч. `compareExchange` — «якщо там `0`, постав `1`, і скажи, що було»: перевірка й запис нерозривні. `wait` присипляє потік, не палячи процесор, — і прокидається, лише якщо значення досі те, яке він бачив.
+
+У браузері головний потік `Atomics.wait` викликати не може: сторінка завмерла б. Там є `Atomics.waitAsync`.
+
 ## Кілька способів зрозуміти
 
 **1. Як окуляри для байтів.** `ArrayBuffer` — це просто байти. Типізований масив — окуляри, крізь які ці байти видно як числа певного розміру. Можна надягти кілька пар окулярів на ті самі байти й побачити їх по-різному: як вісім `Uint8`, два `Uint32` чи один `Float64`.
@@ -456,6 +666,56 @@ console.log(Array.from(positions.filter((_, i) => i % 3 === 1)));
 **3. Як контракт з «зовнішнім світом».** GPU, WebAssembly, файлові формати й мережеві протоколи говорять байтами, а не об'єктами JavaScript. Типізовані масиви — спосіб підготувати дані в тому вигляді, в якому їх чекає інша сторона, без перетворень.
 
 **4. Як оптимізація пам'яті.** Мільйон дробових чисел у `Float64Array` займає рівно 8 МБ поза купою, у `Float32Array` — 4 МБ. Звичайний масив тих самих чисел займає близько 8 МБ лише доти, доки V8 тримає його як `PACKED_DOUBLE`: один рядок чи об'єкт — і кожне число стане окремим об'єктом у купі. Масив об'єктів `{ v }` на мільйон елементів займає близько 56 МБ. Коли даних багато й вони однорідні, типізований масив — найкомпактніше й найпередбачуваніше представлення.
+
+### Ключовий приклад: тисяча вимірювань датчика — трьома способами
+
+Час (секунди, зростає), температура з точністю 0,1 °C, код стану 0–3.
+
+```js
+const samples = Array.from({ length: 1000 }, (_, i) => ({ time: 1_700_000_000 + i * 10, temperature: Math.round(200 + 50 * Math.sin(i / 50)) / 10, state: i % 4 }));
+
+const json = new TextEncoder().encode(JSON.stringify(samples));
+
+const RECORD = 7;
+const packed = new DataView(new ArrayBuffer(samples.length * RECORD));
+samples.forEach(({ time, temperature, state }, i) => {
+  packed.setUint32(i * RECORD, time);
+  packed.setInt16(i * RECORD + 4, Math.round(temperature * 10));
+  packed.setUint8(i * RECORD + 6, state);
+});
+const readPacked = (i) => ({ time: packed.getUint32(i * RECORD), temperature: packed.getInt16(i * RECORD + 4) / 10, state: packed.getUint8(i * RECORD + 6) });
+
+const columns = { start: samples[0].time, step: 10, temperature: new Int8Array(samples.length), state: new Uint8Array(samples.length / 4), base: Math.round(samples[0].temperature * 10) };
+samples.reduce((previous, { temperature, state }, i) => {
+  const now = Math.round(temperature * 10);
+  columns.temperature[i] = now - previous;
+  columns.state[i >> 2] |= state << ((i & 3) * 2);
+  return now;
+}, columns.base);
+const readColumns = () => {
+  let t = columns.base;
+  return samples.map((_, i) => ({ time: columns.start + i * columns.step, temperature: (t += columns.temperature[i]) / 10, state: (columns.state[i >> 2] >> ((i & 3) * 2)) & 3 }));
+};
+console.log("json:", json.length, "records:", packed.byteLength, "columns:", columns.temperature.byteLength + columns.state.byteLength);
+console.log(JSON.stringify(samples.map((_, i) => readPacked(i))) === JSON.stringify(samples), JSON.stringify(readColumns()) === JSON.stringify(samples));
+```
+
+```text
+▶ json: 48689 records: 7000 columns: 1250
+▶ true true
+```
+
+- **JSON** ✓ — читає людина й будь-яка мова, легко додати поле. Найбільший.
+- **Записи сталої довжини** ✓ — будь-який за O(1): зсув `i * 7`. Формат треба описати.
+- **Стовпці з дельтами** ✓ — найменший, бо схоже лежить поруч. Зате дістати тисячний запис можна, лише пройшовши попередні, а стрибок понад 12,7 °C не вмістився б в `Int8`.
+
+**Урок:** стискає не хитрий код, а **знання про дані**: крок сталий, сусіди близькі, станів чотири. І кожне таке знання — припущення, яке колись можуть порушити.
+
+### Передбачте
+
+1. `new Uint8Array([256, -1, 1.9])`. 2. `new Uint16Array(new Uint8Array([1, 2]))` — скільки елементів? 3. `new Uint16Array(new Uint8Array([1, 2]).buffer)`?
+
+*Міркування:* 1 — `[0, 255, 1]`. 2 — два: скопійовано **значення**. 3 — один: перечитано **байти**, `513` на little-endian.
 
 ## Типові помилки
 
@@ -810,6 +1070,106 @@ console.log(u8.length, t.byteLength, t.length, new Uint16Array(u8).length);
 **49.** Напишіть `readUtf8Stream(chunks)`, що декодує масив шматків `Uint8Array`, які можуть розрізати символ UTF-8 навпіл, через один `TextDecoder` з `{ stream: true }`. Порівняйте з наївним декодуванням кожного шматка окремо для рядка `"Привіт, світ"`, розрізаного по 3 байти.
 
 **50.** Реалізуйте `movingAverage(values, window)` для `Float64Array`, що повертає новий `Float64Array` довжини `values.length - window + 1` за O(n) (ковзна сума замість підсумовування кожного вікна).
+
+### Рівень 5. Глибше
+
+**51.** Скільки байтів займе `{ a: uint8, b: uint32, c: uint8 }` з вирівнюванням і скільки в кращому порядку?
+
+```js
+const size = (list) => {
+  let o = 0;
+  for (const s of list) o = Math.ceil(o / s) * s + s;
+  const m = Math.max(...list);
+  return Math.ceil(o / m) * m;
+};
+console.log(size([1, 4, 1]), size([4, 1, 1]));
+```
+
+**52.** Чи little-endian цей процесор?
+
+```js
+console.log(new Uint8Array(Uint16Array.of(1).buffer)[0] === 1);
+```
+
+**53.** Прочитайте розміри PNG із перших 24 байтів.
+
+```js
+const png = Uint8Array.from([
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 2, 128, 0, 0, 1, 224,
+]);
+const info = (bytes) => {
+  const v = new DataView(bytes.buffer, bytes.byteOffset);
+  if (v.getUint32(0) !== 0x89504e47) throw new Error("Not a PNG");
+  return [v.getUint32(16), v.getUint32(20)];
+};
+console.log(info(png));
+```
+
+**54.** Чому `new DataView(bytes.buffer)` у Node часто читає не те?
+
+```js
+const pool = new Uint8Array([9, 9, 1, 2]);
+const part = pool.subarray(2);
+console.log(
+  new DataView(part.buffer).getUint8(0),
+  new DataView(part.buffer, part.byteOffset, part.byteLength).getUint8(0),
+);
+```
+
+**55.** Чи відрізняє `Float64Array` `-0` від `0` і що з `NaN`?
+
+```js
+const f = Float64Array.of(-0, NaN);
+console.log(Object.is(f[0], -0), f.includes(NaN), f.indexOf(NaN), new Int32Array(f).join());
+```
+
+**56.** Перемішайте канали: RGBA → BGRA на місці через `Uint32Array`.
+
+```js
+const px = Uint8Array.of(1, 2, 3, 255, 4, 5, 6, 255);
+const w = new Uint32Array(px.buffer);
+for (let i = 0; i < w.length; i++) {
+  const v = w[i];
+  w[i] = (v & 0xff00ff00) | ((v & 0xff) << 16) | ((v >>> 16) & 0xff);
+}
+console.log(px.join());
+```
+
+**57.** Скільки байтів займе varint для 127, 128, 16383, 16384?
+
+```js
+const len = (n) => {
+  let c = 1;
+  while (n > 127) {
+    n = Math.floor(n / 128);
+    c++;
+  }
+  return c;
+};
+console.log([127, 128, 16383, 16384].map(len));
+```
+
+**58.** Base64 власноруч для `Uint8Array`.
+
+```js
+const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const base64 = (b) => {
+  let s = "";
+  for (let i = 0; i < b.length; i += 3) {
+    const n = (b[i] << 16) | ((b[i + 1] ?? 0) << 8) | (b[i + 2] ?? 0);
+    s +=
+      A[n >> 18] +
+      A[(n >> 12) & 63] +
+      (i + 1 < b.length ? A[(n >> 6) & 63] : "=") +
+      (i + 2 < b.length ? A[n & 63] : "=");
+  }
+  return s;
+};
+const bytes = new TextEncoder().encode("Tea!");
+console.log(base64(bytes), base64(bytes) === Buffer.from(bytes).toString("base64"));
+```
+
+**59.** Навіщо в замку третій стан «хтось чекає»?
 
 ### Відповіді
 
@@ -1397,3 +1757,31 @@ console.log(u8.length, t.byteLength, t.length, new Uint16Array(u8).length);
    ▶ Float64Array(1) [ 15 ]
    ▶ RangeError
    ```
+
+51. `▶ 12 8`
+
+52. `▶ true`
+
+   Молодший байт першим — little-endian. Так на x86 і на всіх звичних ARM.
+
+53. `▶ [ 640, 480 ]`
+
+   У PNG порядок big-endian, як за замовчуванням у `DataView`. `byteOffset` потрібен: масив може бути вікном у більший буфер.
+
+54. `▶ 9 1`
+
+   `Buffer` у Node нерідко є вікном у спільний буфер. Завжди передавайте `byteOffset` і `byteLength`.
+
+55. `▶ true true -1 0,0`
+
+56. `▶ 3,2,1,255,6,5,4,255`
+
+   Чотири байти за одну дію. Код спирається на little-endian.
+
+57. `▶ [ 1, 2, 2, 3 ]`
+
+58. `▶ VGVhIQ== true`
+
+   Три байти (24 біти) стають чотирма літерами по 6 бітів, тому текст довший на третину.
+
+59. Щоб `release` не будив нікого даремно. `notify` — дорогий виклик операційної системи; якщо ніхто не чекає, досить записати нуль.

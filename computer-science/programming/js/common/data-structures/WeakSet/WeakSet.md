@@ -217,6 +217,130 @@ console.log(readonly(ro) === ro, proxies.has(ro), Reflect.set(ro, "x", 2), ro.x)
 - велика кількість записів трохи збільшує роботу GC;
 - записи зникають не одразу, а при наступному збиранні відповідного покоління.
 
+## 6. Печатка: передати таємницю через чужі руки
+
+`WeakSet` чи `WeakMap` дають змогу зробити «запечатаний конверт»: будь-хто може його носити, але відкрити — лише власник.
+
+```js
+const createSealer = () => {
+  const contents = new WeakMap();
+  return {
+    seal(value) {
+      const box = Object.freeze({});
+      contents.set(box, value);
+      return box;
+    },
+    unseal(box) {
+      if (!contents.has(box)) throw new TypeError("Not my seal");
+      return contents.get(box);
+    },
+  };
+};
+const bank = createSealer();
+const thief = createSealer();
+const envelope = bank.seal({ pin: "test-pin" });
+console.log(JSON.stringify(envelope), Reflect.ownKeys(envelope).length, bank.unseal(envelope).pin);
+for (const fake of [{}, { ...envelope }, thief.seal(1)]) {
+  try {
+    bank.unseal(fake);
+  } catch (error) {
+    console.log(error.message);
+  }
+}
+```
+
+```text
+▶ {} 0 test-pin
+▶ Not my seal
+▶ Not my seal
+▶ Not my seal
+```
+
+Підробити конверт неможливо: копія — інший об'єкт. Це основа **безпеки на можливостях**: право — не запис «Ann може», а сам предмет, який або є в руках, або ні.
+
+## 7. Одноразові предмети
+
+Деякі речі можна використати лише раз: квиток, маркер форми, буфер, переданий іншому потокові. `WeakSet` пам'ятає використані й нічого не тримає:
+
+```js
+const issued = new WeakSet();
+const used = new WeakSet();
+const issue = (seat) => {
+  const ticket = Object.freeze({ seat });
+  issued.add(ticket);
+  return ticket;
+};
+const enter = (ticket) => {
+  if (!issued.has(ticket)) return "forged";
+  if (used.has(ticket)) return "already used";
+  used.add(ticket);
+  return `seat ${ticket.seat}`;
+};
+const ticket = issue(12);
+console.log(enter(ticket), "|", enter(ticket), "|", enter({ seat: 12 }), "|", enter(structuredClone(ticket)));
+```
+
+```text
+▶ seat 12 | already used | forged | forged
+```
+
+Позначку не записано на самому квитку, тому він може бути замороженим. Працює, доки обидва боки в **одному процесі**: через мережу тотожність об'єкта не передати, там потрібен підписаний рядок.
+
+## 8. Захист від повторного входу
+
+Метод викликає колбек, а той — знову метод того самого об'єкта. Стан наполовину змінений, і все ламається:
+
+```js
+const busy = new WeakSet();
+const exclusive = (method) =>
+  function (...args) {
+    if (busy.has(this)) throw new Error("Re-entrant call");
+    busy.add(this);
+    try {
+      return method.apply(this, args);
+    } finally {
+      busy.delete(this);
+    }
+  };
+class Wallet {
+  constructor(amount) {
+    this.amount = amount;
+  }
+  withdraw(sum, notify) {
+    if (this.amount < sum) return "not enough";
+    notify(this);
+    this.amount -= sum;
+    return this.amount;
+  }
+}
+const greedy = new Wallet(10);
+let depth = 0;
+greedy.withdraw(10, (wallet) => {
+  if (depth++ < 1) wallet.withdraw(10, () => {});
+});
+console.log("unprotected:", greedy.amount);
+
+class SafeWallet extends Wallet {
+  withdraw = exclusive(super.withdraw);
+}
+const first = new SafeWallet(10);
+const second = new SafeWallet(5);
+try {
+  first.withdraw(10, (wallet) => wallet.withdraw(10, () => {}));
+} catch (error) {
+  console.log(error.message, first.amount);
+}
+console.log(first.withdraw(10, () => second.withdraw(5, () => {})), second.amount);
+```
+
+```text
+▶ unprotected: -10
+▶ Re-entrant call 10
+▶ 0 0
+```
+
+Без захисту зняли двадцять із десяти. Позначка стосується **одного** гаманця: із колбека можна знімати з іншого. (Кращий перший захист — спершу змінити стан, а потім сповіщати.)
+
 ## Кілька способів зрозуміти
 
 **1. Як штамп на руці.** На вході в клуб ставлять штамп: охоронцю досить подивитися на руку, щоб знати, чи людина вже проходила. Список відвідувачів ніхто не веде, і штамп зникає разом з людиною.
@@ -226,6 +350,51 @@ console.log(readonly(ro) === ro, proxies.has(ro), Reflect.set(ro, "x", 2), ro.x)
 **3. Як `WeakMap<object, true>`.** Будь-який код з `WeakSet` переписується на `WeakMap`, де значення завжди `true`. Ця модель підказує, коли переходити на `WeakMap`: щойно до позначки треба додати хоч якісь дані.
 
 **4. Як прихований булевий прапорець.** `ws.add(obj)` — це `obj[secretFlag] = true`, яке не видно в `Object.keys`, не змінює форму об'єкта, працює для заморожених об'єктів і читається лише тим, хто має доступ до множини.
+
+### Ключовий приклад: чи цей об'єкт створили ми — трьома способами
+
+```js
+class Order {
+  #brand = true;
+  static #created = new WeakSet();
+  constructor(id) {
+    this.id = id;
+    Order.#created.add(this);
+  }
+  static isBranded = (value) => Object(value) === value && #brand in value;
+  static isCreated = (value) => Order.#created.has(value);
+}
+const candidates = {
+  real: new Order(1),
+  plain: { id: 1 },
+  forged: Object.create(Order.prototype, { id: { value: 1 } }),
+  proxied: new Proxy(new Order(1), {}),
+  primitive: 1,
+};
+for (const [name, value] of Object.entries(candidates)) {
+  console.log(name.padEnd(9), "instanceof", value instanceof Order, "| #brand", Order.isBranded(value), "| WeakSet", Order.isCreated(value));
+}
+```
+
+```text
+▶ real      instanceof true | #brand true | WeakSet true
+▶ plain     instanceof false | #brand false | WeakSet false
+▶ forged    instanceof true | #brand false | WeakSet false
+▶ proxied   instanceof true | #brand false | WeakSet false
+▶ primitive instanceof false | #brand false | WeakSet false
+```
+
+- **`instanceof`** ✓ для звичайного коду: питає про прототип, а не про походження. Підробку й проксі пропустив.
+- **`#brand in value`** ✓ — якщо перевірка живе всередині класу.
+- **`WeakSet`** ✓ — для фабрик без класу або коли бренд перевіряє інший модуль.
+
+**Урок:** «схожий на» й «створений нами» — різні питання. Для даних досить першого, для прав доступу — лише друге.
+
+### Передбачте
+
+1. `new WeakSet([1])`. 2. `const ws = new WeakSet(); ws.add({}); ws.has({})`. 3. `ws.has(1)` — помилка?
+
+*Міркування:* 1 — `TypeError`. 2 — `false`: два різні об'єкти. 3 — ні, просто `false`: лише `add` вимагає об'єкта.
 
 ## Типові помилки
 
@@ -691,6 +860,92 @@ console.log(objs.map((o) => (ws.has(o) ? 1 : 0)).join(""), objs.filter((o) => ws
 **49.** Напишіть `oncePerObject(fn)` — декоратор, що викликає `fn(obj)` лише раз для кожного об'єкта-аргументу, а для повторних викликів повертає `undefined`. На відміну від мемоізації, результат не зберігається.
 
 **50.** Перепишіть брендування класу `Temperature` двома способами — через `WeakSet` і через приватне поле з `#brand in obj` — і покажіть, що обидва однаково відхиляють підроблений об'єкт і приймають справжній.
+
+### Рівень 6. Глибше
+
+**51.** Чи впізнає `WeakSet` об'єкт після `JSON.parse(JSON.stringify(x))`?
+
+```js
+const ws = new WeakSet();
+const x = { a: 1 };
+ws.add(x);
+console.log(ws.has(x), ws.has(JSON.parse(JSON.stringify(x))));
+```
+
+**52.** Напишіть «попередити один раз» для кожного компонента.
+
+```js
+const warned = new WeakSet();
+const log = [];
+const warn = (component, text) => {
+  if (!warned.has(component)) {
+    warned.add(component);
+    log.push(text);
+  }
+};
+const Button = () => {},
+  Link = () => {};
+warn(Button, "Button: old prop");
+warn(Button, "Button: old prop");
+warn(Link, "Link: old prop");
+console.log(log);
+```
+
+**53.** Чому `exclusive` мусить мати `finally`?
+
+**54.** Чи допоможе `exclusive` від двох **асинхронних** викликів, що перетинаються?
+
+```js
+const busy = new WeakSet();
+const exclusive = (m) =>
+  async function (...a) {
+    if (busy.has(this)) return "busy";
+    busy.add(this);
+    try {
+      return await m.apply(this, a);
+    } finally {
+      busy.delete(this);
+    }
+  };
+const o = {
+  save: exclusive(async () => {
+    await null;
+    return "saved";
+  }),
+};
+console.log(await Promise.all([o.save(), o.save()]), await o.save());
+```
+
+**55.** Відкличте квиток, не змінюючи самого об'єкта.
+
+```js
+const valid = new WeakSet();
+const make = () => {
+  const t = Object.freeze({});
+  valid.add(t);
+  return t;
+};
+const t = make();
+console.log(valid.has(t), valid.delete(t), valid.has(t));
+```
+
+**56.** Перевірте, що дерево не містить того самого вузла двічі.
+
+```js
+const isTree = (root) => {
+  const seen = new WeakSet();
+  const go = (n) => {
+    if (seen.has(n)) return false;
+    seen.add(n);
+    return (n.children ?? []).every(go);
+  };
+  return go(root);
+};
+const shared = {};
+console.log(isTree({ children: [{}, {}] }), isTree({ children: [shared, { children: [shared] }] }));
+```
+
+**57.** Чому печатка краща за поле `isTrusted: true`?
 
 ### Відповіді
 
@@ -1290,3 +1545,23 @@ console.log(objs.map((o) => (ws.has(o) ? 1 : 0)).join(""), objs.filter((o) => ws
    ```text
    ▶ [ [ true, false, false, false ], [ true, false, false, false ] ]
    ```
+
+51. `▶ true false`
+
+   Ні: тотожність не серіалізується.
+
+52. `▶ [ 'Button: old prop', 'Link: old prop' ]`
+
+   Функція — теж об'єкт, тож може бути елементом.
+
+53. Без нього помилка в методі лишила б об'єкт «зайнятим» назавжди, і всі наступні виклики падали б.
+
+54. `▶ [ 'saved', 'busy' ] saved`
+
+   Так, якщо `finally` чекає завершення. Синхронна версія зняла б позначку одразу, ще до кінця роботи.
+
+55. `▶ true true false`
+
+56. `▶ true false`
+
+57. Поле може поставити хто завгодно, і воно копіюється. Належність до закритої множини може надати лише її власник.

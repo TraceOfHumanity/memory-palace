@@ -1232,7 +1232,7 @@ const api = base => async (path, { json, ...init } = {}) => {
 }
 ```
 
-У React `fetch` не викликають у тілі компонента: використовують `useEffect` з `AbortController` у cleanup (див. [useEffect.md](../react-js/useEffect.md)) або бібліотеки (TanStack Query, SWR). Захист від **гонки відповідей**: скасовуйте попередній запит або ігноруйте застарілий. Загальні відомості про проміси й `AbortController` — [asynchronous.md](../common/asynchronous/asynchronous.md).
+У React `fetch` не викликають у тілі компонента: використовують `useEffect` з `AbortController` у cleanup (див. [05-useEffect.md](../react-js/hooks/05-useEffect.md)) або бібліотеки (TanStack Query, SWR). Захист від **гонки відповідей**: скасовуйте попередній запит або ігноруйте застарілий. Загальні відомості про проміси й `AbortController` — [asynchronous.md](../common/asynchronous/asynchronous.md).
 
 ## 11. Політика одного походження і CORS
 

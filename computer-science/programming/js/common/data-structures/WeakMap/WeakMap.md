@@ -315,6 +315,131 @@ V8 реалізує `WeakMap` як хеш-таблицю ефемеронів (E
 
 Ключі-рядки в `WeakMap` неможливі за визначенням: рядок `"user:1"` не має ідентичності й ніколи не «зникає». Кеш за рядковими id з автоматичним звільненням будують інакше: `Map` id → `WeakRef` на об'єкт.
 
+## 8. Як збирач обходить ефемерони
+
+Звичайне позначання йде від коренів за стрілками: досяг — позначив. З `WeakMap` складніше: значення можна позначити **лише тоді**, коли вже позначено і мапу, і ключ. А ключ може виявитися живим через значення іншого запису. Тому обхід повторюють, доки щось змінюється:
+
+```js
+const collect = ({ roots, links, weakEntries }) => {
+  const alive = new Set();
+  const mark = (name) => {
+    if (alive.has(name)) return;
+    alive.add(name);
+    for (const next of links[name] ?? []) mark(next);
+  };
+  roots.forEach(mark);
+  let rounds = 0;
+  let before;
+  do {
+    before = alive.size;
+    rounds++;
+    for (const [key, value] of weakEntries) if (alive.has(key)) mark(value);
+  } while (alive.size !== before);
+  return { alive: [...alive].join(" "), rounds };
+};
+const weakEntries = [["c", "valueC"], ["b", "c"], ["a", "b"], ["lonely", "lonelyValue"]];
+const links = { valueC: [], lonelyValue: ["lonely"] };
+console.log(collect({ roots: ["a"], links, weakEntries }));
+console.log(collect({ roots: [], links, weakEntries }));
+```
+
+```text
+▶ { alive: 'a b c valueC', rounds: 4 }
+▶ { alive: '', rounds: 1 }
+```
+
+- `a` живий, отже живе `b`, отже `c`, отже `valueC`: ланцюжок розкрився за кілька кіл.
+- `lonelyValue` посилається на свій ключ `lonely` — і це **не** рятує жодного: ключ ніхто інший не тримає.
+
+Найгірший випадок простого методу — квадратичний, тому рушії ведуть додатковий покажчик «ключ → записи, що на нього чекають». Для вас наслідок один: довгі ланцюжки «значення одного запису — ключ іншого» коштують збирачеві часу.
+
+## 9. Мемоізація будь-якої кількості аргументів
+
+Аргументи бувають об'єктами й примітивами впереміш. Дерево з двома гілками в кожному вузлі — слабкою для об'єктів і звичайною для примітивів — покриває все:
+
+```js
+const memoize = (fn) => {
+  const createNode = () => ({ weak: new WeakMap(), strong: new Map(), ready: false, value: undefined });
+  const root = createNode();
+  return (...args) => {
+    let node = root;
+    for (const arg of args) {
+      const branch = Object(arg) === arg ? node.weak : node.strong;
+      if (!branch.has(arg)) branch.set(arg, createNode());
+      node = branch.get(arg);
+    }
+    if (!node.ready) {
+      node.value = fn(...args);
+      node.ready = true;
+    }
+    return node.value;
+  };
+};
+let calls = 0;
+const select = memoize((state, id) => (calls++, state.items.filter((item) => item.owner === id)));
+const state = { items: [{ owner: 1 }, { owner: 2 }, { owner: 1 }] };
+console.log(select(state, 1) === select(state, 1), calls);
+console.log(select(state, 2).length, select({ ...state }, 1).length, calls);
+```
+
+```text
+▶ true 1
+▶ 1 2 3
+```
+
+Так працює `cache` у React. Порядок аргументів важить для пам'яті: якщо **першим** іде об'єкт, усе піддерево зникне разом із ним. Якщо першим іде рядок — вузол у звичайній `Map` лишиться назавжди.
+
+Кеш правильний, лише якщо об'єкти-аргументи **не змінюють**: мапа впізнає посилання, а не вміст.
+
+## 10. Три витоки, від яких `WeakMap` не рятує
+
+```js
+const settle = async () => {
+  for (let i = 0; i < 3; i++) {
+    await new Promise((resolve) => setTimeout(resolve));
+    gc();
+  }
+};
+const survives = async (register) => {
+  const keep = [];
+  const ref = (() => {
+    const key = { big: new Array(1000).fill(0) };
+    register(key, keep);
+    return new WeakRef(key);
+  })();
+  await settle();
+  return ref.deref() !== undefined;
+};
+const meta = new WeakMap();
+console.log("plain:          ", await survives((key) => meta.set(key, "data")));
+console.log("value -> key:   ", await survives((key) => meta.set(key, { back: key })));
+console.log("shared value:   ", await survives((key, keep) => {
+  const value = { back: key };
+  meta.set(key, value);
+  keep.push(value);
+}));
+console.log("listener:       ", await survives((key, keep) => {
+  meta.set(key, "data");
+  keep.push(() => key.big.length);
+}));
+const second = {};
+console.log("other weak map: ", await survives((key) => meta.set(second, key)));
+```
+
+```text
+▶ plain:           false
+▶ value -> key:    false
+▶ shared value:    true
+▶ listener:        true
+▶ other weak map:  true
+```
+
+1. **Значення тримає ключ, а значення тримає ще хтось** — третій рядок.
+2. **Замикання** бачить ключ — четвертий. Найчастіший випадок: обробник, від якого не відписалися.
+3. **Ключ є значенням для іншого, живого ключа** — п'ятий.
+
+Слабкою є одна стрілка: «мапа → ключ». Усі інші — звичайні.
+
 ## Кілька способів зрозуміти
 
 **1. Як стікер на чужій речі.** `WeakMap` клеїть стікер з нотатками на об'єкт, не змінюючи сам об'єкт. Коли річ викидають, стікер іде на смітник разом з нею. Знайти стікер можна, лише тримаючи саму річ у руках.
@@ -324,6 +449,56 @@ V8 реалізує `WeakMap` як хеш-таблицю ефемеронів (E
 **3. Як граф досяжності з особливими ребрами.** Для збирача сміття запис `WeakMap` — ребро «ключ → значення», яке діє лише тоді, коли ключ досяжний з іншого місця. Ця модель пояснює ефемерони, цикли між ключем і значенням і те, чому немає ітерації.
 
 **4. Як `Map`, в якої відібрали все, що залежить від часу GC.** Залишилися лише операції за відомим ключем; усе, що дозволило б побачити зникнення записів (`size`, `keys`, `clear`, ітерація), прибрано. Звідси правило вибору: якщо вам потрібна хоча б одна з цих операцій, вам потрібна не `WeakMap`.
+
+### Ключовий приклад: запам'ятати розібраний текст документа — трьома способами
+
+```js
+const parse = (documentNode) => documentNode.text.split(" ").length;
+const page = Object.freeze({ id: "p1", text: "one two three" });
+
+class WithField {
+  #words;
+  constructor(text) {
+    this.text = text;
+  }
+  get words() {
+    return (this.#words ??= this.text.split(" ").length);
+  }
+}
+console.log("field:", new WithField(page.text).words);
+
+const byId = new Map();
+const wordsById = (node) => {
+  if (!byId.has(node.id)) byId.set(node.id, parse(node));
+  return byId.get(node.id);
+};
+console.log("map:  ", wordsById(page), wordsById({ id: "p1", text: "changed" }), byId.size);
+
+const byNode = new WeakMap();
+const wordsOf = (node) => {
+  if (!byNode.has(node)) byNode.set(node, parse(node));
+  return byNode.get(node);
+};
+console.log("weak: ", wordsOf(page), wordsOf({ id: "p1", text: "changed" }));
+```
+
+```text
+▶ field: 3
+▶ map:   3 3 1
+▶ weak:  3 1
+```
+
+- **Поле у класі** ✓ — якщо клас ваш. Найшвидше й найзрозуміліше.
+- **`Map` за ідентифікатором** ✓ — переживає перестворення об'єкта, але треба самому стежити за розміром і **застаріванням**: тут вона повернула старе число.
+- **`WeakMap` за об'єктом** ✓ — для чужих і заморожених об'єктів; новий об'єкт — новий запис, старий зникає сам.
+
+**Урок:** кеш за посиланням і незмінні дані підходять одне одному, як ключ до замка: змінилося — отже, новий об'єкт, отже, кеш сам промахнеться.
+
+### Передбачте
+
+1. `new WeakMap().set("a", 1)`. 2. `wm.get("a")` — помилка чи `undefined`? 3. `const wm = new WeakMap([[{}, 1]])`. Як дістати одиницю?
+
+*Міркування:* 1 — `TypeError`: рядок не можна тримати слабко. 2 — `undefined`: читання примітива не помилка, його там просто не може бути. 3 — ніяк: посилання на ключ утрачено.
 
 ## Типові помилки
 
@@ -800,6 +975,90 @@ console.log(cache.get(pair));
 **49.** Напишіть `validateOnce(schema)`, що повертає функцію валідації об'єкта з кешем результатів у `WeakMap`, але інвалідує кеш, якщо об'єкт змінився: зберігайте разом з результатом «відбиток» `JSON.stringify(obj)`.
 
 **50.** Напишіть `weakMemo2(fn)` для функцій двох об'єктних аргументів через вкладені `WeakMap` (перший аргумент → `WeakMap` другого аргументу → результат). Перевірте з `gc()`, що втрата першого аргументу звільняє всю гілку кешу разом зі значенням.
+
+### Рівень 6. Глибше
+
+**51.** Чому порядок аргументів у `memoize(fn)(object, id)` важливіший, ніж здається?
+
+**52.** Додайте до `memoize` можливість забути один об'єкт.
+
+```js
+const cached = (fn) => {
+  const memo = new WeakMap();
+  const run = (o) => {
+    if (!memo.has(o)) memo.set(o, fn(o));
+    return memo.get(o);
+  };
+  run.forget = (o) => memo.delete(o);
+  return run;
+};
+let n = 0;
+const f = cached(() => ++n);
+const o = {};
+console.log(f(o), f(o), f.forget(o), f(o));
+```
+
+**53.** Зробіть «дружній» доступ: два класи бачать приватні дані один одного, решта — ні.
+
+```js
+const balances = new WeakMap();
+class Account {
+  constructor(x) {
+    balances.set(this, x);
+  }
+}
+class Bank {
+  transfer(a, b, x) {
+    balances.set(a, balances.get(a) - x);
+    balances.set(b, balances.get(b) + x);
+    return [balances.get(a), balances.get(b)];
+  }
+}
+const a = new Account(10),
+  b = new Account(0);
+console.log(new Bank().transfer(a, b, 4), Reflect.ownKeys(a));
+```
+
+**54.** Скільки кіл зробить простий збирач для ланцюжка з `n` записів у найгіршому порядку?
+
+```js
+const rounds = (n) => {
+  const alive = new Set([0]);
+  let r = 0,
+    before;
+  do {
+    before = alive.size;
+    r++;
+    for (let i = n - 1; i >= 0; i--) if (alive.has(i)) alive.add(i + 1);
+  } while (alive.size !== before);
+  return r;
+};
+console.log(rounds(1), rounds(10), rounds(100));
+```
+
+**55.** Замикання `() => user.id` лежить у масиві обробників. Чи звільниться запис `WeakMap` з ключем `user`?
+
+**56.** Лічильник викликів методу для кожного екземпляра окремо.
+
+```js
+const calls = new WeakMap();
+const counted = (method) =>
+  function (...args) {
+    calls.set(this, (calls.get(this) ?? 0) + 1);
+    return method.apply(this, args);
+  };
+class A {
+  ping = counted(() => "pong");
+}
+const x = new A(),
+  y = new A();
+x.ping();
+x.ping();
+y.ping();
+console.log(calls.get(x), calls.get(y));
+```
+
+**57.** Чому `WeakMap` не годиться для кеша відповідей сервера за адресою?
 
 ### Відповіді
 
@@ -1386,3 +1645,21 @@ console.log(cache.get(pair));
    ▶ true 1
    ▶ undefined
    ```
+
+51. Піддерево зникає разом із першим об'єктом. За порядку `(id, object)` перший вузол лежить у звичайній `Map` і живе вічно, хоч усередині й порожній.
+
+52. `▶ 1 1 true 2`
+
+53. `▶ [ 6, 4 ] []`
+
+   Обидва класи живуть в одному модулі, а мапу не експортовано.
+
+54. `▶ 2 11 101`
+
+   `n + 1` коло по `n` записів — квадрат. Останнє коло лише переконується, що змін нема.
+
+55. Ні: масив → замикання → `user`. Або прибирайте обробник, або замкніть лише потрібне: `const { id } = user; () => id`.
+
+56. `▶ 2 1`
+
+57. Адреса — рядок, а рядки слабко тримати не можна. Потрібна `Map` з обмеженням розміру чи строку або `Map` з `WeakRef` на значення.

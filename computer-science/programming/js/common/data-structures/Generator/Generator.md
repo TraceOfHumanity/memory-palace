@@ -406,6 +406,203 @@ try {
 ▶ RangeError
 ```
 
+## 10. Генератор власноруч: автомат, у який його компілюють
+
+Старі браузери генераторів не знали, і Babel перетворював їх на звичайні функції. Зробімо це руками — і «магія зупинки» зникне:
+
+```js
+function* original(limit) {
+  let sum = 0;
+  for (let i = 1; i <= limit; i++) {
+    sum += (yield i) ?? 0;
+  }
+  return sum;
+}
+
+const compiled = (limit) => {
+  let label = "start";
+  let sum = 0;
+  let i = 0;
+  return {
+    next(sent) {
+      while (true) {
+        switch (label) {
+          case "start":
+            i = 1;
+            label = "check";
+            break;
+          case "check":
+            if (i > limit) {
+              label = "end";
+              return { value: sum, done: true };
+            }
+            label = "resumed";
+            return { value: i, done: false };
+          case "resumed":
+            sum += sent ?? 0;
+            i++;
+            label = "check";
+            break;
+          default:
+            return { value: undefined, done: true };
+        }
+      }
+    },
+  };
+};
+const drive = (generator) => [undefined, 10, 20, 30, 40].map((sent) => JSON.stringify(generator.next(sent))).join(" ");
+console.log(drive(original(3)) === drive(compiled(3)));
+console.log(drive(compiled(3)));
+```
+
+```text
+▶ true
+▶ {"value":1,"done":false} {"value":2,"done":false} {"value":3,"done":false} {"value":60,"done":true} {"done":true}
+```
+
+Три перетворення: локальні змінні переїхали в замикання (вони мусять пережити зупинку); кожен `yield` став `return` плюс міткою «звідки продовжити»; цикл розпався на стрибки між мітками. `async/await` компілюють так само, лише `next` кличе проміс.
+
+## 11. Обробники ефектів: опис замість дії
+
+Генератор може не **робити** щось, а **попросити**. Що саме зробити — вирішує той, хто його виконує:
+
+```js
+const ask = (name) => ({ type: "ask", name });
+const tell = (text) => ({ type: "tell", text });
+const get = (url) => ({ type: "get", url });
+
+function* greetUser() {
+  const id = yield ask("userId");
+  const user = yield get(`/users/${id}`);
+  if (!user) {
+    yield tell("Nobody here");
+    return false;
+  }
+  yield tell(`Hello, ${user.name}`);
+  return true;
+}
+
+const runSync = (generator, handlers) => {
+  let step = generator.next();
+  while (!step.done) {
+    try {
+      step = generator.next(handlers[step.value.type](step.value));
+    } catch (error) {
+      step = generator.throw(error);
+    }
+  }
+  return step.value;
+};
+const runAsync = async (generator, handlers) => {
+  let step = generator.next();
+  while (!step.done) step = generator.next(await handlers[step.value.type](step.value));
+  return step.value;
+};
+
+const printed = [];
+const testHandlers = { ask: () => 7, get: ({ url }) => (url === "/users/7" ? { name: "Ann" } : null), tell: ({ text }) => void printed.push(text) };
+console.log(runSync(greetUser(), testHandlers), printed);
+
+const realHandlers = { ask: async () => 8, get: async () => null, tell: async ({ text }) => void printed.push(text) };
+console.log(await runAsync(greetUser(), realHandlers), printed);
+```
+
+```text
+▶ true [ 'Hello, Ann' ]
+▶ false [ 'Hello, Ann', 'Nobody here' ]
+```
+
+Та сама логіка пройшла і **синхронно в тесті**, і **асинхронно**. Жодних моків: ефекти — звичайні дані. Так влаштовані `redux-saga` й `Effect`; у `async`-функції такого не зробити, бо `await` завжди чекає проміс і завжди відкладає.
+
+## 12. Конвеєр, що проштовхує
+
+Звичайно генератор **витягують**. Та завдяки `next(value)` його можна й **годувати**, і тоді ланцюжок працює у зворотний бік:
+
+```js
+const consumer = (generatorFunction) => (...args) => {
+  const generator = generatorFunction(...args);
+  generator.next();
+  return generator;
+};
+const filterTo = consumer(function* (test, target) {
+  try {
+    while (true) {
+      const value = yield;
+      if (test(value)) target.next(value);
+    }
+  } finally {
+    target.return();
+  }
+});
+const batchTo = consumer(function* (size, target) {
+  let batch = [];
+  try {
+    while (true) {
+      batch.push(yield);
+      if (batch.length === size) {
+        target.next(batch);
+        batch = [];
+      }
+    }
+  } finally {
+    if (batch.length) target.next(batch);
+    target.return();
+  }
+});
+const collectTo = consumer(function* (out) {
+  try {
+    while (true) out.push(yield);
+  } finally {
+    out.push("end");
+  }
+});
+const received = [];
+const pipeline = filterTo((x) => x % 2 === 1, batchTo(2, collectTo(received)));
+for (let i = 1; i <= 9; i++) pipeline.next(i);
+pipeline.return();
+console.log(JSON.stringify(received));
+```
+
+```text
+▶ [[1,3],[5,7],[9],"end"]
+```
+
+`return()` прокотився ланцюжком, і `batchTo` встиг віддати неповну пачку. Обгортка `consumer` робить перший `next()` за вас: інакше перше значення пропало б.
+
+## 13. Пошук із поверненням
+
+Генератор чудово описує **перебір**: `yield` на знайденому, а рекурсія `yield*` пробує далі.
+
+```js
+const queens = function* (n, row = 0, columns = 0, left = 0, right = 0, placed = []) {
+  if (row === n) {
+    yield [...placed];
+    return;
+  }
+  for (let free = ~(columns | left | right) & ((1 << n) - 1); free !== 0; free &= free - 1) {
+    const bit = free & -free;
+    placed.push(31 - Math.clz32(bit));
+    yield* queens(n, row + 1, columns | bit, (left | bit) << 1, (right | bit) >> 1, placed);
+    placed.pop();
+  }
+};
+const [first] = queens(8);
+console.log(first, queens(8).reduce((n) => n + 1, 0));
+console.log(first.map((c) => ".".repeat(c) + "Q" + ".".repeat(7 - c)).slice(0, 3).join("\n"));
+```
+
+```text
+▶ [
+▶   0, 4, 7, 5,
+▶   2, 6, 1, 3
+▶ ] 92
+▶ Q.......
+▶ ....Q...
+▶ .......Q
+```
+
+Та сама функція дає і **перший** розв'язок (решту не обчислено), і **кількість** усіх, і **перебір** по одному. Зі звичайною рекурсією це були б три різні функції або параметр-колбек. Зайняті стовпці й діагоналі лежать у бітах: діагональ на наступному рядку просто зсувається.
+
 ## Кілька способів зрозуміти
 
 **1. Як функція з закладкою.** Звичайна функція виконується від початку до кінця за один виклик. Генератор — як книга із закладкою: `next()` читає до наступного `yield`, кладе закладку, і наступного разу продовжує з того самого місця з тими самими локальними змінними.
@@ -415,6 +612,51 @@ try {
 **3. Як співпрограма.** Генератор і викликач — дві «нитки» виконання, що добровільно передають керування одна одній через `yield` і `next`, обмінюючись значеннями в обидва боки. Немає паралельності — лише чергування, тому немає й гонок даних.
 
 **4. Як скінченний автомат без змінної стану.** Місце, де зупинився генератор, і є поточним станом; код між `yield` — переходи. Звідси природність генераторів для парсерів, протоколів, діалогів і анімацій, які інакше вимагали б громіздкого `switch (state)`.
+
+### Ключовий приклад: усі ключі вкладеного об'єкта — трьома способами
+
+```js
+const config = { db: { host: "x", port: 1 }, log: { level: "info", file: { path: "a" } }, debug: true };
+
+const collect = (node, prefix = "") => Object.entries(node).flatMap(([k, v]) => (Object(v) === v ? collect(v, `${prefix}${k}.`) : [prefix + k]));
+console.log("array:", collect(config));
+
+const visit = (node, callback, prefix = "") => {
+  for (const [k, v] of Object.entries(node)) {
+    if (Object(v) === v) visit(v, callback, `${prefix}${k}.`);
+    else callback(prefix + k);
+  }
+};
+let count = 0;
+visit(config, () => count++);
+console.log("callback:", count);
+
+const paths = function* (node, prefix = "") {
+  for (const [k, v] of Object.entries(node)) {
+    if (Object(v) === v) yield* paths(v, `${prefix}${k}.`);
+    else yield prefix + k;
+  }
+};
+console.log("generator:", paths(config).find((path) => path.startsWith("log")), [...paths(config)].length);
+```
+
+```text
+▶ array: [ 'db.host', 'db.port', 'log.level', 'log.file.path', 'debug' ]
+▶ callback: 5
+▶ generator: log.level 5
+```
+
+- **Масив** ✓ — найпростіше, якщо потрібні всі.
+- **Колбек** ✓ — без проміжних масивів, найшвидше; але зупинитися посередині можна лише винятком або домовленістю про `return false`.
+- **Генератор** ✓ — споживач сам вирішує, скільки взяти, і користується `find`, `take`, `for...of`.
+
+**Урок:** генератор відділяє **«як обійти»** від **«що зробити й коли спинитися»**. Якщо спинятися не треба й дані малі, виграшу немає.
+
+### Передбачте
+
+1. `function* g() { return 1; }` — `[...g()]`. 2. `function* g() { const x = yield 1; yield x; }`, `[...g()]`. 3. `[1, 2].forEach((x) => { yield x; })` у генераторі.
+
+*Міркування:* 1 — `[]`: значення `return` розгортання відкидає. 2 — `[1, undefined]`: розгортання кличе `next()` без аргументу. 3 — `SyntaxError`: `yield` усередині звичайної функції заборонений.
 
 ## Типові помилки
 
@@ -972,6 +1214,124 @@ console.log(await it.next(), await it.return("stop"), await it.next());
 **49.** Напишіть асинхронний генератор `withTimeout(source, ms)`, що пропускає елементи асинхронного джерела, але завершується (і закриває джерело через `return()`), якщо наступний елемент не надійшов за `ms` мілісекунд.
 
 **50.** Порівняйте швидкість обходу 2 000 000 чисел трьома способами: звичайний `for`, ручний ітератор-об'єкт і генератор. Виведіть, чи суми однакові, і чи звичайний цикл швидший за генератор.
+
+### Рівень 7. Глибше
+
+**51.** Перепишіть генератор `a, b, a, b…` без `yield`.
+
+```js
+const toggle = () => {
+  let on = false;
+  return {
+    next: () => ({ value: (on = !on) ? "a" : "b", done: false }),
+    [Symbol.iterator]() {
+      return this;
+    },
+  };
+};
+console.log(Iterator.from(toggle()).take(4).toArray());
+```
+
+**52.** Що виведе `finally` з `yield` під час `break`?
+
+```js
+const g = function* () {
+  try {
+    yield 1;
+    yield 2;
+  } finally {
+    yield "extra";
+  }
+};
+const it = g();
+for (const x of it) {
+  console.log(x);
+  break;
+}
+console.log(it.next(), it.next());
+```
+
+**53.** Перевірте кроки ефектів без виконавця.
+
+```js
+const flow = function* () {
+  const id = yield { ask: "id" };
+  yield { tell: `got ${id}` };
+};
+const it = flow();
+console.log(it.next().value, it.next(5).value, it.next().done);
+```
+
+**54.** Розв'яжіть «монети»: усі способи набрати суму.
+
+```js
+const ways = function* (sum, coins, chosen = []) {
+  if (sum === 0) return void (yield [...chosen]);
+  for (const [i, c] of coins.entries()) if (c <= sum) yield* ways(sum - c, coins.slice(i), [...chosen, c]);
+};
+console.log(JSON.stringify([...ways(5, [5, 2, 1])]));
+```
+
+**55.** Нескінченна послідовність Коллатца до одиниці — довжина для 27.
+
+```js
+const collatz = function* (n) {
+  while (n !== 1) {
+    yield n;
+    n = n % 2 ? 3 * n + 1 : n / 2;
+  }
+  yield 1;
+};
+console.log(
+  collatz(27).reduce((c) => c + 1, 0),
+  collatz(6).toArray().join(" "),
+);
+```
+
+**56.** Напишіть `interleave`: по одному з кожного джерела, доки є хоч одне.
+
+```js
+const interleave = function* (...its) {
+  let live = its.map((i) => i[Symbol.iterator]());
+  while (live.length) {
+    const next = [];
+    for (const i of live) {
+      const r = i.next();
+      if (!r.done) {
+        yield r.value;
+        next.push(i);
+      }
+    }
+    live = next;
+  }
+};
+console.log([...interleave("abc", [1], "xy")].join(""));
+```
+
+**57.** Чому рекурсивний `yield*` на глибині `h` коштує O(h) на елемент і як зробити O(1)?
+
+```js
+const inorder = function* (root) {
+  const stack = [];
+  for (let n = root; n || stack.length; n = n.right) {
+    for (; n; n = n.left) stack.push(n);
+    n = stack.pop();
+    yield n.v;
+  }
+};
+console.log([...inorder({ v: 2, left: { v: 1 }, right: { v: 3 } })]);
+```
+
+**58.** Генератор-ідентифікатор, що вміє скидатися повідомленням.
+
+```js
+const ids = function* () {
+  let n = 1;
+  while (true) n = (yield n) === "reset" ? 1 : n + 1;
+};
+const it = ids();
+console.log(it.next().value, it.next().value, it.next("reset").value, it.next().value);
+```
 
 ### Відповіді
 
@@ -1601,3 +1961,30 @@ console.log(await it.next(), await it.return("stop"), await it.next());
    ```text
    ▶ true true
    ```
+
+51. `▶ [ 'a', 'b', 'a', 'b' ]`
+
+52. Результат:
+
+   ```text
+   ▶ 1
+   ▶ { value: undefined, done: true } { value: undefined, done: true }
+   ```
+
+   `break` викликав `return`, але генератор зупинився на `yield` у `finally` і лишився живим. Тому `yield` у `finally` — пастка.
+
+53. `▶ { ask: 'id' } { tell: 'got 5' } true`
+
+54. `▶ [[5],[2,2,1],[2,1,1,1],[1,1,1,1,1]]`
+
+   `coins.slice(i)` забороняє повертатися до попередніх монет, тож `2+1` і `1+2` не повторюються.
+
+55. `▶ 112 6 3 10 5 16 8 4 2 1`
+
+56. `▶ a1xbyc`
+
+57. `▶ [ 1, 2, 3 ]`
+
+   Кожне значення піднімається крізь усі вкладені генератори. Явний стек тримає один генератор.
+
+58. `▶ 1 2 1 2`

@@ -386,6 +386,207 @@ console.log(ul.nodes());
 - **XOR-список** — замість `prev` і `next` зберігається `prev XOR next`, економлячи пам'ять; потребує арифметики над адресами, тому в JavaScript неможливий.
 - **Інтрузивні списки** — посилання `next`/`prev` зберігаються в самих об'єктах предметної області (як у ядрі Linux), без окремих вузлів-обгорток.
 
+## 7. Танцюючі посилання: видалити й повернути
+
+У двозв'язному списку вирізаний вузол **пам'ятає сусідів**. Тому повернути його — ті самі два рядки навпаки:
+
+```js
+const nodes = ["a", "b", "c", "d"].map((name) => ({ name }));
+nodes.forEach((node, i) => {
+  node.left = nodes.at(i - 1);
+  node.right = nodes[(i + 1) % nodes.length];
+});
+const hide = (node) => {
+  node.left.right = node.right;
+  node.right.left = node.left;
+};
+const restore = (node) => {
+  node.left.right = node;
+  node.right.left = node;
+};
+const show = (from) => {
+  const names = [];
+  let node = from;
+  do {
+    names.push(node.name);
+    node = node.right;
+  } while (node !== from);
+  return names.join("");
+};
+hide(nodes[1]);
+hide(nodes[2]);
+console.log(show(nodes[0]));
+restore(nodes[2]);
+restore(nodes[1]);
+console.log(show(nodes[0]));
+```
+
+```text
+▶ ad
+▶ abcd
+```
+
+Повертати треба **у зворотному порядку** — як знімали, наче зі стека. Дональд Кнут побудував на цьому найшвидший перебір для «точного покриття»: вибрати рядки так, щоб кожен стовпець був накритий рівно раз. Судоку, пентаміно, розклад — усе це воно:
+
+```js
+const exactCover = function* (columnNames, rows) {
+  const root = { size: Infinity };
+  root.left = root.right = root;
+  const columns = new Map();
+  for (const name of columnNames) {
+    const column = { name, size: 0, left: root.left, right: root };
+    column.up = column.down = column;
+    root.left.right = column;
+    root.left = column;
+    columns.set(name, column);
+  }
+  for (const [label, names] of Object.entries(rows)) {
+    let first = null;
+    for (const name of names) {
+      const column = columns.get(name);
+      const node = { label, column, up: column.up, down: column };
+      column.up.down = node;
+      column.up = node;
+      column.size++;
+      if (first) {
+        node.left = first.left;
+        node.right = first;
+        first.left.right = node;
+        first.left = node;
+      } else first = node.left = node.right = node;
+    }
+  }
+  const cover = (column) => {
+    column.right.left = column.left;
+    column.left.right = column.right;
+    for (let row = column.down; row !== column; row = row.down) {
+      for (let node = row.right; node !== row; node = node.right) {
+        node.down.up = node.up;
+        node.up.down = node.down;
+        node.column.size--;
+      }
+    }
+  };
+  const uncover = (column) => {
+    for (let row = column.up; row !== column; row = row.up) {
+      for (let node = row.left; node !== row; node = node.left) {
+        node.column.size++;
+        node.down.up = node;
+        node.up.down = node;
+      }
+    }
+    column.right.left = column;
+    column.left.right = column;
+  };
+  const search = function* (chosen) {
+    if (root.right === root) {
+      yield [...chosen];
+      return;
+    }
+    let column = root.right;
+    for (let c = root.right; c !== root; c = c.right) if (c.size < column.size) column = c;
+    cover(column);
+    for (let row = column.down; row !== column; row = row.down) {
+      chosen.push(row.label);
+      for (let node = row.right; node !== row; node = node.right) cover(node.column);
+      yield* search(chosen);
+      for (let node = row.left; node !== row; node = node.left) uncover(node.column);
+      chosen.pop();
+    }
+    uncover(column);
+  };
+  yield* search([]);
+};
+const rows = { A: ["1", "4", "7"], B: ["1", "4"], C: ["4", "5", "7"], D: ["3", "5", "6"], E: ["2", "3", "6", "7"], F: ["2", "7"] };
+console.log([...exactCover([..."1234567"], rows)]);
+
+const cells = [..."abcdef"];
+const dominoes = { ab: ["a", "b"], bc: ["b", "c"], de: ["d", "e"], ef: ["e", "f"], ad: ["a", "d"], be: ["b", "e"], cf: ["c", "f"] };
+console.log([...exactCover(cells, dominoes)].map((tiles) => tiles.join(" ")));
+```
+
+```text
+▶ [ [ 'B', 'D', 'F' ] ]
+▶ [ 'ab cf de', 'ad bc ef', 'ad be cf' ]
+```
+
+Другий приклад — усі способи вкрити прямокутник 2×3 кісточками доміно; їх три. Жодного копіювання стану: перебір ховає рядки й повертає їх, змінюючи лише посилання. Вибір **найменшого стовпця** — «спершу туди, де найменше варіантів» — скорочує дерево в рази.
+
+## 8. Застібка: список із курсором
+
+Незмінний список уміє швидко міняти лише голову. А курсор у тексті ходить посередині. **Застібка** (zipper) — два списки, що дивляться від курсора в різні боки:
+
+```js
+const cons = (value, next) => ({ value, next });
+const toArray = (node) => {
+  const out = [];
+  for (; node; node = node.next) out.push(node.value);
+  return out;
+};
+const zipper = (before = null, after = null) => ({
+  insert: (value) => zipper(cons(value, before), after),
+  backspace: () => zipper(before?.next ?? null, after),
+  left: () => (before ? zipper(before.next, cons(before.value, after)) : zipper(before, after)),
+  right: () => (after ? zipper(cons(after.value, before), after.next) : zipper(before, after)),
+  toString: () => `${toArray(before).reverse().join("")}|${toArray(after).join("")}`,
+});
+const typed = [..."helo"].reduce((z, c) => z.insert(c), zipper());
+const history = [typed, typed.left(), typed.left().insert("l"), typed.left().insert("l").right().insert("!")];
+console.log(history.map(String).join("  "));
+console.log(String(history[0]), String(history[3].backspace()));
+```
+
+```text
+▶ helo|  hel|o  hell|o  hello!|
+▶ helo| hello|
+```
+
+Кожна дія — O(1), стара версія ціла, тож скасування дістається задарма. Та сама ідея є для дерев: «де я» плюс «шлях назад».
+
+## 9. Ледачий список
+
+Хвіст можна не зберігати, а **обчислити, коли попросять**, — і запам'ятати:
+
+```js
+let computed = 0;
+const lazy = (value, makeTail) => {
+  let tail;
+  return {
+    value,
+    get next() {
+      if (makeTail) {
+        computed++;
+        tail = makeTail();
+        makeTail = null;
+      }
+      return tail;
+    },
+  };
+};
+const from = (n) => lazy(n, () => from(n + 1));
+const filter = (list, test) => {
+  while (!test(list.value)) list = list.next;
+  return lazy(list.value, () => filter(list.next, test));
+};
+const sieve = (list) => lazy(list.value, () => sieve(filter(list.next, (n) => n % list.value !== 0)));
+const take = (list, n) => (n === 0 ? [] : [list.value, ...take(list.next, n - 1)]);
+
+const primes = sieve(from(2));
+console.log(take(primes, 8));
+const before = computed;
+console.log(take(primes, 8).length, computed - before);
+```
+
+```text
+▶ [
+▶    2,  3,  5,  7,
+▶   11, 13, 17, 19
+▶ ]
+▶ 8 0
+```
+
+На відміну від ітератора, ледачий список можна читати **кілька разів**: другий прохід нічого не обчислив. Ціна та сама, що в будь-якого кеша: доки тримаєте початок, живе все обчислене.
+
 ## Кілька способів зрозуміти
 
 **1. Як компроміси між пам'яттю й гнучкістю.** Кожне додаткове посилання (`prev`, кілька рівнів skip list) коштує пам'яті, але відкриває нові операції за O(1) чи O(log n). Вибір різновиду — це вибір, за що платити.
@@ -395,6 +596,62 @@ console.log(ul.nodes());
 **3. Як топологія.** Однозв'язний список — відрізок, двозв'язний — відрізок з рухом в обидва боки, кільцевий — коло, незмінні списки зі спільними хвостами — дерево, де всі гілки сходяться до кореня. Алгоритм обходу визначається топологією: коло вимагає зупинки на старті, дерево зі спільними хвостами — обережності з мутаціями.
 
 **4. Як гібрид масиву й списку.** Розгорнутий список і B-дерево показують, що «масив проти списку» — не бінарний вибір: можна зберігати маленькі масиви у вузлах і отримати і локальність кешу, і дешеві вставки.
+
+### Ключовий приклад: курсор у рядку тексту — трьома способами
+
+```js
+const actions = ["h", "i", "<", "o", ">", "!"];
+
+const viaString = actions.reduce(({ text, at }, action) => {
+  if (action === "<") return { text, at: Math.max(0, at - 1) };
+  if (action === ">") return { text, at: Math.min(text.length, at + 1) };
+  return { text: text.slice(0, at) + action + text.slice(at), at: at + 1 };
+}, { text: "", at: 0 });
+console.log("string: ", viaString.text);
+
+const end = {};
+end.previous = end.next = end;
+let cursor = end;
+for (const action of actions) {
+  if (action === "<") cursor = cursor.previous === end ? cursor : cursor.previous;
+  else if (action === ">") cursor = cursor === end ? end : cursor.next;
+  else {
+    const node = { value: action, previous: cursor.previous, next: cursor };
+    cursor.previous.next = node;
+    cursor.previous = node;
+  }
+}
+let text = "";
+for (let node = end.next; node !== end; node = node.next) text += node.value;
+console.log("nodes:  ", text);
+
+const before = [];
+const after = [];
+for (const action of actions) {
+  if (action === "<") before.length && after.push(before.pop());
+  else if (action === ">") after.length && before.push(after.pop());
+  else before.push(action);
+}
+console.log("stacks: ", [...before, ...after.reverse()].join(""));
+```
+
+```text
+▶ string:  hoi!
+▶ nodes:   hoi!
+▶ stacks:  hoi!
+```
+
+- **Рядок** ✓ для поля на кількасот символів: кожна вставка копіює, але це непомітно.
+- **Двозв'язний список** ✓ — O(1) на будь-яку дію поруч із курсором, але об'єкт на кожен символ.
+- **Два стеки** ✓ — та сама застібка на масивах: O(1) і компактно.
+
+Справжні редактори беруть третю ідею в щільнішому вигляді — буфер із проміжком, — або дерево шматків: [Rope.md](../Rope/Rope.md). **Урок:** структуру обирають не за даними, а за тим, **де саме** їх змінюють.
+
+### Передбачте
+
+1. Двозв'язний список зі сторожами порожній. Куди показує `head.next`? 2. Після `unlink(node)` чи можна читати `node.next`? 3. У незмінному списку `b = cons(0, a)`. Скільки вузлів створено?
+
+*Міркування:* 1 — на `tail`: порожніх посилань немає. 2 — так, вузол і далі пам'ятає сусіда; саме на цьому стоять танцюючі посилання (якщо `unlink` не обнуляє). 3 — один.
 
 ## Типові помилки
 
@@ -1031,6 +1288,76 @@ console.log(shape);
 **49.** Напишіть `reorderList(head)` для двозв'язного списку зі сторожами: переставте вузли в порядку першого, останнього, другого, передостаннього тощо, рухаючись двома вказівниками назустріч (без масивів), і перевірте узгодженість `prev`.
 
 **50.** Порівняйте швидкість видалення 20 000 випадкових елементів за посиланням: двозв'язний список (вузол відомий) проти масиву (`indexOf` + `splice`). Виведіть, чи залишки однакові, і чи список швидший.
+
+### Рівень 7. Глибше
+
+**51.** Чому повертати вузли треба у зворотному порядку?
+
+**52.** Вкрийте 2×4 доміно: скільки способів?
+
+```js
+const count = (n) => {
+  let [a, b] = [1, 1];
+  for (let i = 0; i < n; i++) [a, b] = [b, a + b];
+  return a;
+};
+console.log([1, 2, 3, 4, 5].map(count));
+```
+
+**53.** Застібка для слайдів: поточний слайд, вперед, назад.
+
+```js
+const show = (past, now, future) => ({
+  now,
+  next: () => (future.length ? show([...past, now], future[0], future.slice(1)) : show(past, now, future)),
+  back: () =>
+    past.length ? show(past.slice(0, -1), past.at(-1), [now, ...future]) : show(past, now, future),
+});
+const s = show([], "a", ["b", "c"]);
+console.log(s.next().next().next().now, s.next().back().back().now);
+```
+
+**54.** Ледачий список степенів двійки: перші п'ять і перший понад тисячу.
+
+```js
+const lazy = (value, make) => ({
+  value,
+  get next() {
+    const next = make();
+    Object.defineProperty(this, "next", { value: next });
+    return next;
+  },
+});
+const powers = (n) => lazy(n, () => powers(n * 2));
+const p = powers(1);
+let n = p;
+const five = [];
+for (let i = 0; i < 5; i++, n = n.next) five.push(n.value);
+let big = p;
+while (big.value <= 1000) big = big.next;
+console.log(five, big.value, p.next === p.next);
+```
+
+**55.** XOR-список на номерах: пройти в обидва боки з одним полем зв'язку.
+
+```js
+const values = ["a", "b", "c", "d"];
+const link = values.map((_, i) => i ^ (i + 2));
+const walk = (from) => {
+  const out = [];
+  let prev = 0,
+    at = from;
+  while (at) {
+    out.push(values[at - 1]);
+    [prev, at] = [at, link[at - 1] ^ prev];
+  }
+  return out.join("");
+};
+link[values.length - 1] = values.length - 1;
+console.log(walk(1), walk(4));
+```
+
+**56.** Чому незмінний список ідеальний для стека скасувань, але поганий для журналу подій?
 
 ### Відповіді
 
@@ -1897,3 +2224,19 @@ console.log(shape);
    ```text
    ▶ true 10000 true
    ```
+
+51. Вузол пам'ятає сусідів на мить свого вилучення. Повернувши перший раніше за другий, ми причепимо його до вузла, якого ще немає в списку, і зв'язки розійдуться.
+
+52. `▶ [ 1, 2, 3, 5, 8 ]`
+
+   Числа Фібоначчі: або одна вертикальна кісточка й решта `n − 1`, або дві горизонтальні й решта `n − 2`.
+
+53. `▶ c a`
+
+54. `▶ [ 1, 2, 4, 8, 16 ] 1024 true`
+
+55. `▶ abcd dcba`
+
+   Місця нумеруємо з 1, а 0 означає «нікуди». `(ліво ^ право) ^ ліво = право`, тож одного числа досить для обох напрямків. Видалити вузол, не знаючи сусіда, вже не можна.
+
+56. Скасування потребує лише голови: `push` і `pop` ділять хвіст. Журнал дописують у кінець, а це копіює весь список.

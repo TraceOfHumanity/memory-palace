@@ -320,6 +320,154 @@ console.log(spread, logged);
 
 Символ у V8 — об'єкт купи з унікальною ідентичністю, хешем і описом. Незареєстровані символи збираються GC, як звичайні об'єкти, коли на них ніхто не посилається; тому їх можна використовувати як ключі `WeakMap` і цілі `WeakRef`. Зареєстровані через `Symbol.for` живуть у глобальній таблиці до кінця роботи середовища. Доступ до властивості за символьним ключем працює через ті самі приховані класи й inline-кеші, що й для рядкових ключів, тому символьні ключі не повільніші за рядкові.
 
+## 8. Перетворення на примітив — весь алгоритм
+
+`Symbol.toPrimitive` — лише перший крок. Ось алгоритм цілком, і з ним зникає вся «магія» `[] + {}`:
+
+```js
+const toPrimitive = (value, hint = "default") => {
+  if (Object(value) !== value) return value;
+  const exotic = value[Symbol.toPrimitive];
+  if (exotic !== undefined && exotic !== null) {
+    const result = exotic.call(value, hint);
+    if (Object(result) === result) throw new TypeError("Cannot convert object to primitive value");
+    return result;
+  }
+  for (const name of hint === "string" ? ["toString", "valueOf"] : ["valueOf", "toString"]) {
+    if (typeof value[name] !== "function") continue;
+    const result = value[name]();
+    if (Object(result) !== result) return result;
+  }
+  throw new TypeError("Cannot convert object to primitive value");
+};
+
+const add = (a, b) => {
+  const x = toPrimitive(a);
+  const y = toPrimitive(b);
+  return typeof x === "string" || typeof y === "string" ? String(x) + String(y) : Number(x) + Number(y);
+};
+const samples = [[[], {}], [[], []], [[1], 2], [{ valueOf: () => 4 }, 1], [new Date(0), 1], [null, 1]];
+console.log(samples.every(([a, b]) => Object.is(add(a, b), a + b)));
+console.log([] + {}, `${{ valueOf: () => 4 }}`, { valueOf: () => 4 } * 2);
+```
+
+```text
+▶ true
+▶ [object Object] [object Object] 8
+```
+
+- `[] + {}`: `valueOf` масиву повертає сам масив (не примітив), тож беруть `toString` — порожній рядок. Об'єкт дає `[object Object]`.
+- `+` просить підказку `"default"`, шаблонний рядок — `"string"`, `*` і `<` — `"number"`.
+- `Date` — єдиний звичний тип, у якого `"default"` означає **рядок**: тому `date + 1` склеює, а `date - 1` рахує.
+
+## 9. Власний протокол: від ідеї до бібліотеки
+
+Символ — спосіб домовитися з типами, яких ви ще не бачили. Побудуємо протокол «порівнюване»:
+
+```js
+const compareTo = Symbol.for("demo.compareTo");
+
+const builtins = new Map([
+  ["number", (a, b) => (Number.isNaN(a) ? 1 : 0) - (Number.isNaN(b) ? 1 : 0) || Math.sign(a - b) || 0],
+  ["string", (a, b) => (a < b ? -1 : a > b ? 1 : 0)],
+  ["boolean", (a, b) => a - b],
+]);
+const compare = (a, b) => {
+  if (typeof a?.[compareTo] === "function") return a[compareTo](b);
+  if (Array.isArray(a) && Array.isArray(b)) {
+    for (let i = 0; i < Math.min(a.length, b.length); i++) {
+      const result = compare(a[i], b[i]);
+      if (result !== 0) return result;
+    }
+    return Math.sign(a.length - b.length);
+  }
+  const rule = typeof a === typeof b && builtins.get(typeof a);
+  if (!rule) throw new TypeError("Values are not comparable");
+  return rule(a, b);
+};
+
+class Card {
+  static #ranks = "23456789TJQKA";
+  constructor(text) {
+    this.text = text;
+  }
+  [compareTo](other) {
+    return Math.sign(Card.#ranks.indexOf(this.text[0]) - Card.#ranks.indexOf(other.text[0]));
+  }
+}
+console.log(["K", "2", "T", "A"].map((t) => new Card(t)).sort(compare).map((c) => c.text).join(" "));
+console.log([[2, "b"], [1, "z"], [2, "a"], [2]].sort(compare));
+try {
+  compare(1, "1");
+} catch (error) {
+  console.log(error.message);
+}
+```
+
+```text
+▶ 2 T K A
+▶ [ [ 1, 'z' ], [ 2 ], [ 2, 'a' ], [ 2, 'b' ] ]
+▶ Values are not comparable
+```
+
+Що робить протокол добрим:
+
+1. **Один символ — одна обіцянка**, описана словами: що приймає, що повертає, які закони (тут — узгодженість порівняння).
+2. **Типові правила для чужих типів** лежать окремо, прототипи `Number` чи `Array` ніхто не чіпає.
+3. **`Symbol.for`**, якщо протокол мають розділяти різні копії бібліотеки; звичайний `Symbol()` + експорт, якщо копія завжди одна.
+4. **Гучна відмова**, коли значення протоколу не має.
+
+## 10. `using`: символ, що закриває ресурси
+
+```js
+const log = [];
+const open = (name) => ({
+  name,
+  [Symbol.dispose]() {
+    log.push(`close ${name}`);
+  },
+});
+const work = () => {
+  using file = open("file");
+  using socket = open("socket");
+  log.push(`use ${file.name}, ${socket.name}`);
+  throw new Error("boom");
+};
+try {
+  work();
+} catch (error) {
+  log.push(error.message);
+}
+console.log(log);
+
+const failing = () => {
+  using bad = { [Symbol.dispose]() { throw new Error("close failed"); } };
+  throw new Error("work failed");
+};
+try {
+  failing();
+} catch (error) {
+  console.log(error.name, "|", error.error.message, "|", error.suppressed.message);
+}
+
+const stack = new DisposableStack();
+stack.use(open("a"));
+stack.defer(() => log.push("deferred"));
+stack.dispose();
+console.log(log.slice(-2), stack.disposed);
+```
+
+```text
+▶ [ 'use file, socket', 'close socket', 'close file', 'boom' ]
+▶ SuppressedError | close failed | work failed
+▶ [ 'deferred', 'close a' ] true
+```
+
+- Закриває **у зворотному порядку**: сокет міг спиратися на файл.
+- Закриває й під час помилки — як `finally`, але забути неможливо.
+- Якщо впали і робота, і закриття, жодну помилку не втрачено: `SuppressedError` тримає обидві.
+- `DisposableStack` збирає ресурси, коли їхню кількість не знають наперед.
+
 ## Кілька способів зрозуміти
 
 **1. Як рядок, у якого немає двійника.** Символ поводиться як ключ властивості, але жоден інший ключ ніколи з ним не збігається — навіть символ з тим самим описом. Звідси вся його користь: розширення без колізій.
@@ -329,6 +477,42 @@ console.log(spread, logged);
 **3. Як роз'єми для підключення до мови.** Well-known symbols — це імена методів, які рушій викликає сам: реалізуйте `[Symbol.iterator]`, і об'єкт працюватиме з `for...of`; реалізуйте `[Symbol.toPrimitive]` — з арифметикою; `[Symbol.dispose]` — з `using`. Нові можливості мови додаються новими символами, тому старий код з рядковими методами (`iterator`, `dispose`) не ламається.
 
 **4. Як ідентифікатор протоколу.** `Symbol.for("nodejs.util.inspect.custom")` — це домовленість між незалежними частинами програми: «якщо в тебе є метод з цим ключем, я викличу його». Глобальний реєстр — спільний словник таких домовленостей.
+
+### Ключовий приклад: службова позначка на чужому об'єкті — трьома способами
+
+```js
+const user = { name: "Ann" };
+
+const withString = { ...user, _cachedAt: 5 };
+console.log("string:", Object.keys(withString), JSON.stringify(withString));
+
+const cachedAt = Symbol("cachedAt");
+const withSymbol = { ...user, [cachedAt]: 5 };
+console.log("symbol:", Object.keys(withSymbol), JSON.stringify(withSymbol), { ...withSymbol }[cachedAt], structuredClone(withSymbol)[cachedAt]);
+
+const marks = new WeakMap();
+const frozen = Object.freeze({ ...user });
+marks.set(frozen, 5);
+console.log("weakmap:", Reflect.ownKeys(frozen), marks.get(frozen), marks.get({ ...frozen }));
+```
+
+```text
+▶ string: [ 'name', '_cachedAt' ] {"name":"Ann","_cachedAt":5}
+▶ symbol: [ 'name' ] {"name":"Ann"} 5 undefined
+▶ weakmap: [ 'name' ] 5 undefined
+```
+
+- **Рядковий ключ** ✓ для своїх об'єктів. На чужому — потрапить у JSON, у цикли й може зіткнутися з даними.
+- **Символ** ✓ — не видно в переліках, **копіюється** розгортанням, губиться в `structuredClone`.
+- **`WeakMap`** ✓ — об'єкт не змінено зовсім, працює із замороженими, але копія позначки не має.
+
+**Урок:** питання «чи має позначка їхати разом із копією?» обирає за вас. Так — символ, ні — `WeakMap`.
+
+### Передбачте
+
+1. `Symbol("a").toString() === Symbol("a").toString()`. 2. `[Symbol.iterator] in []` — що не так із записом? 3. `JSON.stringify({ [Symbol("x")]: 1, y: Symbol("z") })`.
+
+*Міркування:* 1 — `true`: рядки однакові, а символи різні. 2 — зліва масив із символом, він перетвориться на рядок і кине `TypeError`; треба `Symbol.iterator in []`. 3 — `{}`: і ключ-символ, і значення-символ пропущено.
 
 ## Типові помилки
 
@@ -779,6 +963,101 @@ console.log(Object.keys(toKey(obj)));
 **49.** Напишіть клас `Lazy` з методом `[Symbol.iterator]`, що генерує нескінченну послідовність Фібоначчі, і функції-утиліти `take(n, iterable)` та `filter(pred, iterable)`, що працюють з будь-яким ітерованим об'єктом через протокол. Виведіть перші 8 парних чисел Фібоначчі.
 
 **50.** Напишіть `deepCopyWithSymbols(obj)`, що копіює вкладені звичайні об'єкти разом із символьними ключами та їхніми дескрипторами (`Reflect.ownKeys` + `getOwnPropertyDescriptor`), і порівняйте з `structuredClone` та spread.
+
+### Рівень 6. Глибше
+
+**51.** Що дадуть `+`, `*` і шаблон для об'єкта з `valueOf` та `toString`?
+
+```js
+const o = { valueOf: () => 10, toString: () => "ten" };
+console.log(o + 1, o * 2, `${o}`, o + "", o > 9);
+```
+
+**52.** Чому `date + 1` і `date - 1` різного типу?
+
+```js
+const d = new Date(0);
+console.log(typeof (d + 1), typeof (d - 1));
+```
+
+**53.** Зробіть об'єкт, який неможливо випадково перетворити.
+
+```js
+const secret = {
+  [Symbol.toPrimitive](hint) {
+    throw new TypeError(`No ${hint} for you`);
+  },
+};
+for (const f of [() => `${secret}`, () => secret + 1, () => +secret])
+  try {
+    f();
+  } catch (e) {
+    console.log(e.message);
+  }
+```
+
+**54.** Скільки символів створить `for (let i = 0; i < 3; i++) Symbol.for("a")`?
+
+```js
+const set = new Set();
+for (let i = 0; i < 3; i++) {
+  set.add(Symbol.for("a"));
+  set.add(Symbol("a"));
+}
+console.log(set.size);
+```
+
+**55.** Порядок закриття трьох ресурсів, якщо другий не відкрився.
+
+```js
+const log = [];
+const open = (n) => {
+  if (n === 2) throw new Error("no 2");
+  log.push(`+${n}`);
+  return { [Symbol.dispose]: () => log.push(`-${n}`) };
+};
+try {
+  using a = open(1);
+  using b = open(2);
+  using c = open(3);
+} catch {
+  log.push("caught");
+}
+console.log(log.join(" "));
+```
+
+**56.** Протокол «опиши себе» з типовою відповіддю для чужих типів.
+
+```js
+const describe = Symbol("describe");
+const say = (x) => x?.[describe]?.() ?? (Array.isArray(x) ? `list of ${x.length}` : typeof x);
+console.log(say({ [describe]: () => "a cat" }), say([1, 2]), say(null), say(5));
+```
+
+**57.** Чи копіюється ключ-символ через `Object.assign`, `JSON` і `structuredClone`?
+
+```js
+const k = Symbol("k");
+const o = { [k]: 1 };
+console.log(k in Object.assign({}, o), k in JSON.parse(JSON.stringify(o)), k in structuredClone(o));
+```
+
+**58.** `await using` для асинхронного закриття.
+
+```js
+const log = [];
+{
+  await using db = {
+    async [Symbol.asyncDispose]() {
+      await null;
+      log.push("closed");
+    },
+  };
+  log.push("query");
+}
+log.push("after");
+console.log(log);
+```
 
 ### Відповіді
 
@@ -1268,3 +1547,35 @@ console.log(Object.keys(toKey(obj)));
    ▶ outer inner 42 true
    ▶ outer true undefined undefined undefined
    ```
+
+51. `▶ 11 20 ten 10 true`
+
+   `o + ""` теж бере `valueOf`: підказка `"default"`. Рядок «ten» дає лише шаблон або `String(o)`.
+
+52. `▶ string number`
+
+53. Результат:
+
+   ```text
+   ▶ No string for you
+   ▶ No default for you
+   ▶ No number for you
+   ```
+
+   Добрий захист для токена: у рядок журналу він не потрапить.
+
+54. `▶ 4`
+
+   Один із реєстру й три звичайні.
+
+55. `▶ +1 -1 caught`
+
+   Закрито лише відкрите.
+
+56. `▶ a cat list of 2 object number`
+
+57. `▶ true false false`
+
+58. `▶ [ 'query', 'closed', 'after' ]`
+
+   Блок не завершиться, доки не закриється ресурс.

@@ -285,6 +285,257 @@ console.log(emails.size, emails.has("ANN@MAIL.COM"), emails.union(new Set(["x"])
 
 Методи алгебри множин повертають звичайний `Set`, а не підклас: вони не використовують `Symbol.species`.
 
+## 9. Множина як біти
+
+Якщо елементи — невеликі цілі числа, хеш-таблиця не потрібна. Досить одного біта на можливий елемент: `1` — є, `0` — немає. Тоді перетин мільйона елементів — це кілька десятків тисяч операцій `&`.
+
+```js
+class BitSet {
+  constructor(limit) {
+    this.limit = limit;
+    this.words = new Uint32Array(Math.ceil(limit / 32));
+  }
+  static from(limit, values) {
+    const set = new BitSet(limit);
+    for (const value of values) set.add(value);
+    return set;
+  }
+  add(i) {
+    if (!Number.isInteger(i) || i < 0 || i >= this.limit) throw new RangeError(`${i} is outside 0..${this.limit - 1}`);
+    this.words[i >>> 5] |= 1 << (i & 31);
+    return this;
+  }
+  delete(i) {
+    this.words[i >>> 5] &= ~(1 << (i & 31));
+    return this;
+  }
+  has(i) {
+    return (this.words[i >>> 5] & (1 << (i & 31))) !== 0;
+  }
+  #combine(other, operation) {
+    const out = new BitSet(this.limit);
+    for (let w = 0; w < this.words.length; w++) out.words[w] = operation(this.words[w], other.words[w]);
+    return out;
+  }
+  union = (other) => this.#combine(other, (a, b) => a | b);
+  intersection = (other) => this.#combine(other, (a, b) => a & b);
+  difference = (other) => this.#combine(other, (a, b) => a & ~b);
+  get size() {
+    let count = 0;
+    for (let word of this.words) for (; word !== 0; word = (word & (word - 1)) >>> 0) count++;
+    return count;
+  }
+  *[Symbol.iterator]() {
+    for (let w = 0; w < this.words.length; w++) {
+      for (let word = this.words[w]; word !== 0; word = (word & (word - 1)) >>> 0) {
+        yield w * 32 + (31 - Math.clz32(word & -word));
+      }
+    }
+  }
+}
+const even = BitSet.from(100, [0, 2, 4, 64, 98]);
+const small = BitSet.from(100, [0, 1, 2, 3, 64]);
+console.log([...even.intersection(small)], [...even.difference(small)], even.union(small).size);
+console.log(new BitSet(1_000_000).words.byteLength);
+```
+
+```text
+▶ [ 0, 2, 64 ] [ 4, 98 ] 7
+▶ 125000
+```
+
+Три фокуси з бітами варті того, щоб їх зрозуміти:
+
+- `i >>> 5` — номер слова (ділення на 32), `i & 31` — місце в ньому (остача).
+- `word & (word - 1)` **гасить найнижчу одиницю**: віднімання перевертає її й усі нулі праворуч. Тому цикл робить рівно стільки кроків, скільки одиниць.
+- `word & -word` **лишає лише найнижчу одиницю**, а `clz32` каже, на якому вона місці.
+
+| | `Set` | Бітова множина |
+|---|---|---|
+| Елементи | будь-які | цілі від 0 до відомої межі |
+| Пам'ять на мільйон можливих | десятки мегабайтів, коли повна | 125 КБ завжди |
+| Перетин | по одному | по 32 за раз |
+| Порядок обходу | вставки | за зростанням |
+| Погано, коли | — | межа величезна, а елементів жменя |
+
+Так базам даних вдається миттєво відповідати на запит «червоні **і** в наявності **і** дешеві»: по бітовій множині на кожну ознаку.
+
+## 10. Підмножини як числа
+
+Для множини до 30 елементів **саме число** є підмножиною. Перебрати всі підмножини — порахувати від `0` до `2ⁿ − 1`:
+
+```js
+const items = [{ name: "tent", kg: 5, value: 9 }, { name: "stove", kg: 3, value: 5 }, { name: "book", kg: 2, value: 3 }, { name: "lamp", kg: 1, value: 2 }];
+let best = { mask: 0, value: 0 };
+for (let mask = 0; mask < 1 << items.length; mask++) {
+  let kg = 0;
+  let value = 0;
+  for (let i = 0; i < items.length; i++) {
+    if (mask & (1 << i)) {
+      kg += items[i].kg;
+      value += items[i].value;
+    }
+  }
+  if (kg <= 6 && value > best.value) best = { mask, value };
+}
+console.log(best.mask.toString(2).padStart(4, "0"), best.value, items.filter((_, i) => best.mask & (1 << i)).map((x) => x.name));
+
+const submasks = (mask) => {
+  const out = [];
+  for (let sub = mask; ; sub = (sub - 1) & mask) {
+    out.push(sub.toString(2).padStart(3, "0"));
+    if (sub === 0) return out;
+  }
+};
+console.log(submasks(0b101));
+
+const READ = 1, WRITE = 2, ADMIN = 4;
+const granted = READ | WRITE;
+console.log((granted & WRITE) !== 0, (granted & (READ | ADMIN)) === (READ | ADMIN), (granted & ~WRITE) === READ);
+```
+
+```text
+▶ 1001 11 [ 'tent', 'lamp' ]
+▶ [ '101', '100', '001', '000' ]
+▶ true false true
+```
+
+Права доступу у файлових системах — та сама ідея. Межа 31 біт накладена операторами; для більшої кількості є `BigInt`, повільніший, але без межі.
+
+## 11. Закони множин і як ними користуватися
+
+Закони — не лише для підручника: ними **спрощують умови** й **перевіряють код**.
+
+| Закон | Запис |
+|---|---|
+| Де Моргана | `не (A або B)` = `не A` і `не B` |
+| Розподільний | `A ∩ (B ∪ C) = (A ∩ B) ∪ (A ∩ C)` |
+| Поглинання | `A ∪ (A ∩ B) = A` |
+| Включення-виключення | `\|A ∪ B\| = \|A\| + \|B\| − \|A ∩ B\|` |
+
+```js
+const equal = (a, b) => a.size === b.size && a.isSubsetOf(b);
+let seed = 3;
+const randomSet = () => {
+  const out = new Set();
+  for (let i = 0; i < 8; i++) {
+    seed = (seed * 48271) % 2147483647;
+    out.add(seed % 12);
+  }
+  return out;
+};
+const universe = new Set(Array(12).keys());
+const not = (a) => universe.difference(a);
+const laws = {
+  deMorgan: (a, b) => equal(not(a.union(b)), not(a).intersection(not(b))),
+  distributive: (a, b, c) => equal(a.intersection(b.union(c)), a.intersection(b).union(a.intersection(c))),
+  absorption: (a, b) => equal(a.union(a.intersection(b)), a),
+  counting: (a, b) => a.union(b).size === a.size + b.size - a.intersection(b).size,
+  wrong: (a, b) => equal(a.difference(b), b.difference(a)),
+};
+for (const [name, law] of Object.entries(laws)) {
+  console.log(name.padEnd(12), Array.from({ length: 200 }, () => law(randomSet(), randomSet(), randomSet())).every(Boolean));
+}
+```
+
+```text
+▶ deMorgan     true
+▶ distributive true
+▶ absorption   true
+▶ counting     true
+▶ wrong        false
+```
+
+Двісті випадкових трійок для кожного закону — це **перевірка властивостей**: замість окремих прикладів формулюють те, що істинне завжди. Останній «закон» навмисно хибний, щоб показати, що перевірка справді ловить.
+
+## 12. Мультимножина, випадковий вибір, множина за вмістом
+
+```js
+class Bag {
+  #counts = new Map();
+  size = 0;
+  add(x, n = 1) {
+    this.#counts.set(x, this.count(x) + n);
+    this.size += n;
+    return this;
+  }
+  delete(x) {
+    const n = this.count(x);
+    if (n === 0) return false;
+    if (n === 1) this.#counts.delete(x);
+    else this.#counts.set(x, n - 1);
+    this.size--;
+    return true;
+  }
+  count(x) {
+    return this.#counts.get(x) ?? 0;
+  }
+  includesBag(other) {
+    return [...other.#counts].every(([x, n]) => this.count(x) >= n);
+  }
+}
+const letters = (text) => [...text].reduce((bag, c) => bag.add(c), new Bag());
+console.log(letters("magazine").includesBag(letters("amaze")), letters("magazine").includesBag(letters("zoom")));
+
+class RandomSet {
+  #items = [];
+  #positions = new Map();
+  add(x) {
+    if (this.#positions.has(x)) return false;
+    this.#positions.set(x, this.#items.length);
+    this.#items.push(x);
+    return true;
+  }
+  delete(x) {
+    const at = this.#positions.get(x);
+    if (at === undefined) return false;
+    const last = this.#items.pop();
+    this.#positions.delete(x);
+    if (at < this.#items.length) {
+      this.#items[at] = last;
+      this.#positions.set(last, at);
+    }
+    return true;
+  }
+  sample(random = Math.random) {
+    return this.#items[Math.floor(random() * this.#items.length)];
+  }
+}
+const players = new RandomSet();
+for (const name of ["Ann", "Bob", "Cat", "Dan"]) players.add(name);
+players.delete("Bob");
+console.log([0, 0.4, 0.9].map((r) => players.sample(() => r)));
+
+class SetBy {
+  #items = new Map();
+  constructor(keyOf, items = []) {
+    this.keyOf = keyOf;
+    for (const item of items) this.add(item);
+  }
+  add(item) {
+    const key = this.keyOf(item);
+    if (!this.#items.has(key)) this.#items.set(key, item);
+    return this;
+  }
+  has = (item) => this.#items.has(this.keyOf(item));
+  get size() {
+    return this.#items.size;
+  }
+}
+const points = new SetBy(({ x, y }) => `${x},${y}`, [{ x: 1, y: 2 }, { x: 1, y: 2 }]);
+console.log(points.size, points.has({ x: 1, y: 2 }));
+```
+
+```text
+▶ true false
+▶ [ 'Ann', 'Dan', 'Cat' ]
+▶ 1 true
+```
+
+- **Мультимножина** пам'ятає кількість: слово зі заданих літер, залишки на складі.
+- **Випадковий елемент за O(1)** вміє масив, пошук за O(1) — `Map`. Разом — обидва, а видалення обміном з останнім не залишає дірок. Це загальний прийом: **дві структури над тими самими даними**, кожна сильна у своєму.
+- **Множина за вмістом** порівнює ключі, а не посилання.
+
 ## Кілька способів зрозуміти
 
 **1. Як мішок без повторів.** Що б ви туди не клали, кожне значення лежить лише раз, а питання «чи є воно в мішку» має миттєву відповідь. Ця модель пояснює дедуплікацію, `has` і те, чому кількість — `size`, а не довжина.
@@ -294,6 +545,50 @@ console.log(emails.size, emails.has("ANN@MAIL.COM"), emails.union(new Set(["x"])
 **3. Як математична множина.** Об'єднання, перетин, різниця, підмножина — ті самі операції, що й у шкільній математиці чи SQL (`UNION`, `INTERSECT`, `EXCEPT`). Коли задача формулюється словами «спільні», «лише в першому», «хоча б в одному», це алгебра множин.
 
 **4. Як індекс для масиву.** Масив зберігає порядок і дублікати, `Set` відповідає на «чи є». Часто вони живуть разом: масив — для показу, множина — для перевірок за O(1), так само як індекс у базі даних поруч із таблицею.
+
+### Ключовий приклад: хто з гостей прийшов — трьома способами
+
+```js
+const invited = ["ann@x.io", "bob@x.io", "cat@x.io", "ann@x.io"];
+const came = ["CAT@x.io", "dan@x.io", "ann@x.io"];
+const clean = (list) => list.map((email) => email.toLowerCase());
+
+console.log("arrays:", clean(invited).filter((email, i, all) => all.indexOf(email) === i && clean(came).includes(email)));
+
+const a = clean(invited).toSorted();
+const b = clean(came).toSorted();
+const both = [];
+for (let i = 0, j = 0; i < a.length && j < b.length; ) {
+  if (a[i] === b[j]) {
+    if (both.at(-1) !== a[i]) both.push(a[i]);
+    i++;
+  } else if (a[i] < b[j]) i++;
+  else j++;
+}
+console.log("merge:", both);
+
+const guests = new Set(clean(invited));
+const present = new Set(clean(came));
+console.log("sets:", guests.intersection(present), guests.difference(present), present.difference(guests));
+```
+
+```text
+▶ arrays: [ 'ann@x.io', 'cat@x.io' ]
+▶ merge: [ 'ann@x.io', 'cat@x.io' ]
+▶ sets: Set(2) { 'ann@x.io', 'cat@x.io' } Set(1) { 'bob@x.io' } Set(1) { 'dan@x.io' }
+```
+
+- **Масиви** ✓ для десятка імен. O(n·m), а повтори доводиться прибирати вручну.
+- **Злиття впорядкованих** ✓ — коли списки вже впорядковані або не вміщаються в пам'ять: обидва читають потоком.
+- **Множини** ✓ — O(n + m), і код звучить як саме питання: «спільні», «не прийшли», «без запрошення».
+
+**Урок:** перш ніж порівнювати, **зведіть до одного вигляду** (регістр, пробіли, форма Unicode). Жодна множина не здогадається, що `CAT` і `cat` — та сама людина.
+
+### Передбачте
+
+1. `new Set([[1], [1]]).size`. 2. `new Set("hello").size`. 3. Скільки підмножин у множини з 20 елементів?
+
+*Міркування:* 1 — `2`: масиви — різні об'єкти. 2 — `4`: `l` лише раз. 3 — `2²⁰ = 1 048 576`: кожен елемент або є, або ні.
 
 ## Типові помилки
 
@@ -633,6 +928,102 @@ console.log(asArray.indexOf(2), [...ids].includes(1), ids.values().next().value,
 **49.** Порівняйте час перевірки 5000 значень на належність до списку з 20 000 рядків через `Array.prototype.includes` і через `Set.prototype.has` (з урахуванням часу побудови множини). Виведіть, чи результати однакові, і чи `Set` разом з побудовою швидша.
 
 **50.** Напишіть `jaccard(a, b)` — коефіцієнт Жаккара (|A ∩ B| / |A ∪ B|) для множин слів двох текстів і `similarTexts(texts, threshold)`, що повертає пари індексів текстів зі схожістю не нижче порогу.
+
+### Рівень 6. Глибше
+
+**51.** Скільки одиниць у двійковому записі числа?
+
+```js
+const ones = (n) => {
+  let c = 0;
+  for (; n !== 0; n = (n & (n - 1)) >>> 0) c++;
+  return c;
+};
+console.log(ones(0), ones(7), ones(255), ones(2 ** 31));
+```
+
+**52.** Чи є число степенем двійки — одним виразом?
+
+```js
+const isPower = (n) => n > 0 && (n & (n - 1)) === 0;
+console.log([1, 6, 8, 0, 1024].map(isPower));
+```
+
+**53.** Чому бітова множина погана для ідентифікаторів користувачів на кшталт 8 512 340 117?
+
+**54.** Усі пари дисциплін, які може вести хоч один учитель, — множинами-масками.
+
+```js
+const subjects = ["math", "physics", "art"];
+const teachers = [0b011, 0b100, 0b110];
+const pairs = [];
+for (let i = 0; i < 3; i++)
+  for (let j = i + 1; j < 3; j++) {
+    const pair = (1 << i) | (1 << j);
+    if (teachers.some((t) => (t & pair) === pair)) pairs.push(`${subjects[i]}+${subjects[j]}`);
+  }
+console.log(pairs);
+```
+
+**55.** Найменша команда, що покриває всі навички (перебір масок).
+
+```js
+const need = new Set(["js", "css", "sql"]);
+const people = [["js"], ["js", "css"], ["sql"], ["css"]].map((s) => new Set(s));
+let best = null;
+for (let m = 0; m < 1 << people.length; m++) {
+  const team = people.filter((_, i) => m & (1 << i));
+  const has = team.reduce((a, s) => a.union(s), new Set());
+  if (need.isSubsetOf(has) && (!best || team.length < best.n)) best = { n: team.length, m: m.toString(2) };
+}
+console.log(best);
+```
+
+**56.** Симетрична різниця масиву чисел одним проходом: хто трапляється непарну кількість разів?
+
+```js
+const odd = (list) => {
+  const s = new Set();
+  for (const x of list) if (!s.delete(x)) s.add(x);
+  return s;
+};
+console.log(odd([1, 2, 2, 3, 1, 1]));
+```
+
+**57.** Чи завжди `a.union(b)` і `b.union(a)` дають той самий порядок?
+
+```js
+const a = new Set([1, 2]),
+  b = new Set([3, 2]);
+console.log([...a.union(b)], [...b.union(a)]);
+```
+
+**58.** Спростіть умову: `!(user.banned || !user.verified)`.
+
+```js
+const cases = [
+  [false, false],
+  [false, true],
+  [true, false],
+  [true, true],
+];
+console.log(cases.every(([banned, verified]) => !(banned || !verified) === (!banned && verified)));
+```
+
+**59.** Останні `n` унікальних переглядів, нові спереду.
+
+```js
+const recent = (list, n) => {
+  const s = new Set();
+  for (const x of list) {
+    s.delete(x);
+    s.add(x);
+    if (s.size > n) s.delete(s.values().next().value);
+  }
+  return [...s].reverse();
+};
+console.log(recent(["a", "b", "a", "c", "d"], 3));
+```
 
 ### Відповіді
 
@@ -1174,3 +1565,31 @@ console.log(asArray.indexOf(2), [...ids].includes(1), ids.values().next().value,
    ```text
    ▶ 0.6 [ [ 0, 1, 0.6 ], [ 0, 3, 0.75 ] ]
    ```
+
+51. `▶ 0 3 8 1`
+
+52. `▶ [ true, false, true, false, true ]`
+
+   У степеня двійки одна одиниця; погасили її — лишився нуль.
+
+53. Пам'ять залежить від найбільшого можливого значення, а не від кількості: потрібен був би гігабайт бітів заради кількох елементів. Спершу дають маленькі послідовні номери через `Map`, або беруть звичайний `Set`.
+
+54. `▶ [ 'math+physics', 'physics+art' ]`
+
+55. `▶ { n: 2, m: '110' }`
+
+   Перебір `2ⁿ` годиться до двадцяти людей. Задача про покриття множин NP-складна; для більших беруть жадібне наближення.
+
+56. `▶ Set(2) { 3, 1 }`
+
+   `delete` повертає, чи елемент був, тож одна дія робить і перевірку, і видалення.
+
+57. `▶ [ 1, 2, 3 ] [ 3, 2, 1 ]`
+
+   Як множини вони рівні, але порядок вставки різний. Не покладайтеся на порядок, якщо він не є частиною договору.
+
+58. `▶ true`
+
+   За де Морганом: `!user.banned && user.verified`.
+
+59. `▶ [ 'd', 'c', 'a' ]`

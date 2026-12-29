@@ -305,6 +305,191 @@ console.log(chain);
 ▶ [ 'obj', 'mid', 'proto', 'Object.prototype' ]
 ```
 
+## 7. Список у масивах: арена
+
+Список не зобов'язаний складатися з об'єктів. Посилання — це «де лежить наступний», а «де» може бути **номером**:
+
+```js
+class ArenaList {
+  #values;
+  #next;
+  #free = 0;
+  head = -1;
+  size = 0;
+  constructor(capacity) {
+    this.#values = new Float64Array(capacity);
+    this.#next = Int32Array.from({ length: capacity }, (_, i) => (i + 1 < capacity ? i + 1 : -1));
+  }
+  unshift(value) {
+    if (this.#free === -1) throw new RangeError("Arena is full");
+    const slot = this.#free;
+    this.#free = this.#next[slot];
+    this.#values[slot] = value;
+    this.#next[slot] = this.head;
+    this.head = slot;
+    this.size++;
+    return slot;
+  }
+  removeIf(test) {
+    let previous = -1;
+    for (let slot = this.head; slot !== -1; ) {
+      const following = this.#next[slot];
+      if (test(this.#values[slot])) {
+        if (previous === -1) this.head = following;
+        else this.#next[previous] = following;
+        this.#next[slot] = this.#free;
+        this.#free = slot;
+        this.size--;
+      } else previous = slot;
+      slot = following;
+    }
+  }
+  *[Symbol.iterator]() {
+    for (let slot = this.head; slot !== -1; slot = this.#next[slot]) yield this.#values[slot];
+  }
+  get links() {
+    return [...this.#next].join(" ");
+  }
+}
+const list = new ArenaList(6);
+for (const x of [1, 2, 3, 4, 5]) list.unshift(x);
+console.log([...list], "|", list.links);
+list.removeIf((x) => x % 2 === 0);
+console.log([...list], "|", list.links);
+console.log(list.unshift(9), list.unshift(8), [...list]);
+```
+
+```text
+▶ [ 5, 4, 3, 2, 1 ] | -1 0 1 2 3 -1
+▶ [ 5, 3, 1 ] | -1 3 0 5 2 -1
+▶ 1 3 [ 8, 9, 5, 3, 1 ]
+```
+
+У тих самих масивах живуть **два** списки: ваш і список вільних місць. Звільнене місце стає першим вільним, тож нові елементи лягають у дірки. Саме так працює виділення пам'яті в операційній системі — `free` просто чіпляє шматок до списку вільних.
+
+Вигода: жодного об'єкта, 12 байтів на елемент, збирачеві нема чого обходити, а цілий список передається іншому потоку одним буфером. Ціна: місткість наперед, лише числа (чи номери), і «висячі номери» замість висячих вказівників.
+
+## 8. Місце, де записано посилання
+
+Вставка й видалення мають незручний випадок — голову. Сторож його прибирає. Є ще глибша ідея: тримати не попередній вузол, а **саме посилання**, яке треба змінити.
+
+```js
+const fromArray = (list) => list.reduceRight((next, value) => ({ value, next }), null);
+const toArray = (node) => (node ? [node.value, ...toArray(node.next)] : []);
+
+const removeWithLinks = (list, test) => {
+  let link = { holder: list, key: "head" };
+  while (link.holder[link.key]) {
+    const node = link.holder[link.key];
+    if (test(node.value)) link.holder[link.key] = node.next;
+    else link = { holder: node, key: "next" };
+  }
+  return list;
+};
+const list = { head: fromArray([7, 1, 7, 7, 2, 7]) };
+console.log(toArray(removeWithLinks(list, (x) => x === 7).head));
+console.log(removeWithLinks({ head: fromArray([7, 7]) }, (x) => x === 7).head);
+```
+
+```text
+▶ [ 1, 2 ]
+▶ null
+```
+
+`list.head` і `node.next` — однакові за роллю: **комірка, де лежить посилання**. Щойно ви думаєте про комірки, особливого випадку не існує. У C це пишуть одним вказівником на вказівник.
+
+Прочитайте ще раз саме видалення: `комірка = node.next`. Вузол ніхто не «знищує» — на нього просто перестають показувати.
+
+## 9. Перевірка випадковими діями
+
+Список легко написати майже правильно: зіпсувати `tail`, забути `size`. Окремі приклади такого не ловлять. Надійніше — порівняти з **простою моделлю** (масивом) на тисячах випадкових дій і після кожної перевіряти інваріанти:
+
+```js
+class LinkedList {
+  head = null;
+  tail = null;
+  size = 0;
+  constructor(bug = false) {
+    this.bug = bug;
+  }
+  push(value) {
+    const node = { value, next: null };
+    if (this.tail) this.tail.next = node;
+    else this.head = node;
+    this.tail = node;
+    this.size++;
+  }
+  shift() {
+    if (!this.head) return undefined;
+    const { value } = this.head;
+    this.head = this.head.next;
+    if (!this.head && !this.bug) this.tail = null;
+    this.size--;
+    return value;
+  }
+  reverse() {
+    let previous = null;
+    this.tail = this.head;
+    for (let node = this.head; node; ) [node.next, previous, node] = [previous, node, node.next];
+    this.head = previous;
+  }
+  problems() {
+    let count = 0;
+    let last = null;
+    for (let node = this.head; node && count <= this.size; node = node.next) {
+      count++;
+      last = node;
+    }
+    if (count !== this.size) return `size ${this.size}, but ${count} nodes`;
+    if (last !== this.tail) return "tail is not the last node";
+    return "";
+  }
+}
+const replay = (create, actions) => {
+  const list = create();
+  const model = [];
+  for (const [i, action] of actions.entries()) {
+    if (action === "push") {
+      list.push(i);
+      model.push(i);
+    } else if (action === "shift") {
+      if (list.shift() !== model.shift()) return { problem: "wrong value", length: i + 1 };
+    } else {
+      list.reverse();
+      model.reverse();
+    }
+    const problem = list.problems();
+    if (problem) return { problem, length: i + 1 };
+  }
+  return null;
+};
+const check = (create, steps = 3000) => {
+  let seed = 11;
+  const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  let actions = Array.from({ length: steps }, () => ["push", "push", "shift", "shift", "reverse"][random(5)]);
+  let failure = replay(create, actions);
+  if (!failure) return "ok";
+  actions = actions.slice(0, failure.length);
+  const found = actions.length;
+  for (let i = 0; i < actions.length; ) {
+    const shorter = actions.toSpliced(i, 1);
+    if (replay(create, shorter)) actions = shorter;
+    else i++;
+  }
+  failure = replay(create, actions);
+  return `${failure.problem}: found with ${found} actions, shrunk to "${actions.join(" ")}"`;
+};
+console.log(check(() => new LinkedList()));
+console.log(check(() => new LinkedList(true)));
+```
+
+```text
+▶ ok
+▶ tail is not the last node: found with 53 actions, shrunk to "push shift"
+```
+
+Перевірка сама знайшла історію, що ламає код, а потім **вкоротила** її: викидала дії по одній, доки вада ще відтворюється. Лишилося дві — і причина очевидна. Цей спосіб годиться для **будь-якої** структури з цього розділу: проста повільна модель + випадкові дії + інваріанти.
+
 ## Кілька способів зрозуміти
 
 **1. Як полювання за скарбом.** Кожна записка каже, де шукати наступну. Щоб дістатися до п'ятої, треба прочитати чотири попередні; зате вставити нову записку посередині легко — достатньо переписати одну стару.
@@ -314,6 +499,48 @@ console.log(chain);
 **3. Як рекурсивний тип.** Список — це або порожнеча (`null`), або пара «значення + список». Звідси рекурсивні алгоритми: «обробити голову, а решту — тим самим способом», як у функціональних мовах (`cons`, `car`, `cdr`).
 
 **4. Як граф з вихідним степенем 1.** Кожен вузол має не більше одного вихідного ребра. Тому до списків застосовні ідеї з графів: цикли (алгоритм Флойда), спільні хвости (дві голови можуть «злитися» в один хвіст), обхід як рух по ребрах.
+
+### Ключовий приклад: вставити задачу за пріоритетом — трьома способами
+
+```js
+const tasks = [{ name: "fire", p: 1 }, { name: "bug", p: 3 }, { name: "docs", p: 5 }];
+const urgent = { name: "leak", p: 2 };
+const names = (list) => list.map((task) => task.name).join(" ");
+
+const sorted = [...tasks, urgent].sort((a, b) => a.p - b.p);
+console.log("sort:  ", names(sorted));
+
+const array = [...tasks];
+const at = array.findIndex((task) => task.p > urgent.p);
+array.splice(at === -1 ? array.length : at, 0, urgent);
+console.log("splice:", names(array));
+
+const list = { next: tasks.reduceRight((next, value) => ({ value, next }), null) };
+let before = list;
+while (before.next && before.next.value.p <= urgent.p) before = before.next;
+before.next = { value: urgent, next: before.next };
+const result = [];
+for (let node = list.next; node; node = node.next) result.push(node.value);
+console.log("list:  ", names(result));
+```
+
+```text
+▶ sort:   fire leak bug docs
+▶ splice: fire leak bug docs
+▶ list:   fire leak bug docs
+```
+
+- **Сортування** ✓ — один рядок; для десятків задач найкраще.
+- **`splice`** ✓ — двійковий пошук дасть O(log n) на місце, але зсув O(n). На практиці зсув дуже швидкий.
+- **Список** ✓ — вставка O(1), та **знайти місце** все одно O(n). Виграє, лише якщо вузол уже в руках.
+
+Коли вставок і вилучень тисячі — жоден із трьох: беріть [Heap.md](../Heap/Heap.md). **Урок:** «вставка в список O(1)» — правда з дрібним шрифтом: рахуйте разом із пошуком місця.
+
+### Передбачте
+
+1. `a.next = b; b.next = a`. Скільки вузлів надрукує звичайний цикл `while (node)`? 2. Список із 5 вузлів, видалили третій, змінивши лише `second.next`. Чи посилається третій на четвертий? 3. `const copy = list.head`. Чи це копія списку?
+
+*Міркування:* 1 — нескінченно: `null` не настане. 2 — так, просто на третій ніхто не посилається. 3 — ні, це ще одне посилання на той самий перший вузол.
 
 ## Типові помилки
 
@@ -842,6 +1069,83 @@ console.log(toArray(rotateRight(fromArray([1, 2, 3, 4, 5]), 2)), toArray(rotateR
 **49.** Реалізуйте `ListMap` — асоціативний масив на однозв'язному списку пар `{ key, value, next }` з методами `set`, `get`, `has`, `delete`, `size` і ітератором пар (порядок вставки). Додайте пересування знайденого ключа в голову при `get` (евристика move-to-front) і покажіть, як змінюється порядок.
 
 **50.** Порівняйте пам'ять масиву й зв'язного списку з 500 000 чисел (запуск з `--expose-gc`). Виведіть округлені мегабайти і чи список займає щонайменше втричі більше.
+
+### Рівень 6. Глибше
+
+**51.** Видаліть вузол, маючи **лише** його самого (не хвіст).
+
+```js
+const remove = (node) => {
+  node.value = node.next.value;
+  node.next = node.next.next;
+};
+const c = { value: 3, next: null },
+  b = { value: 2, next: c },
+  a = { value: 1, next: b };
+remove(b);
+console.log(a.next.value, a.next.next);
+```
+
+**52.** Чому арена забороняє вільне місце віддати двічі?
+
+**53.** Надрукуйте список із кінця, не розвертаючи й без рекурсії.
+
+```js
+const l = [1, 2, 3].reduceRight((next, value) => ({ value, next }), null);
+const stack = [];
+for (let n = l; n; n = n.next) stack.push(n.value);
+console.log(stack.reverse());
+```
+
+**54.** Поміняйте місцями сусідні пари вузлів.
+
+```js
+const swap = (head) => {
+  const d = { next: head };
+  for (let p = d; p.next?.next; p = p.next.next) {
+    const a = p.next,
+      b = a.next;
+    [p.next, a.next, b.next] = [b, b.next, a];
+  }
+  return d.next;
+};
+const out = [];
+for (let n = swap([1, 2, 3, 4, 5].reduceRight((next, value) => ({ value, next }), null)); n; n = n.next)
+  out.push(n.value);
+console.log(out);
+```
+
+**55.** Розкладіть список на парні й непарні **місця** за один прохід.
+
+```js
+const split = (head) => {
+  const a = { next: null },
+    b = { next: null };
+  let x = a,
+    y = b,
+    odd = true;
+  for (let n = head; n; n = n.next) {
+    if (odd) x = x.next = n;
+    else y = y.next = n;
+    odd = !odd;
+  }
+  y.next = null;
+  x.next = b.next;
+  return a.next;
+};
+const out = [];
+for (let n = split([1, 2, 3, 4, 5].reduceRight((next, value) => ({ value, next }), null)); n; n = n.next)
+  out.push(n.value);
+console.log(out);
+```
+
+**56.** Яка найкоротша історія дій ловить забуте обнулення `tail`?
+
+**57.** Скільки пам'яті займе арена на мільйон чисел?
+
+```js
+console.log((1_000_000 * (Float64Array.BYTES_PER_ELEMENT + Int32Array.BYTES_PER_ELEMENT)) / 1e6, "MB");
+```
 
 ### Відповіді
 
@@ -1397,3 +1701,21 @@ console.log(toArray(rotateRight(fromArray([1, 2, 3, 4, 5]), 2)), toArray(rotateR
    ```text
    ▶ 4 19 true 500000 0
    ```
+
+51. `▶ 3 null`
+
+   Копіюємо наступний у поточний. Тотожність вузлів при цьому ламається: хто тримав `c`, тримає вже викинутий вузол.
+
+52. Воно потрапило б у список вільних двічі, і два різні елементи отримали б одне місце. У C це класична вада «подвійне звільнення».
+
+53. `▶ [ 3, 2, 1 ]`
+
+54. `▶ [ 2, 1, 4, 3, 5 ]`
+
+55. `▶ [ 1, 3, 5, 2, 4 ]`
+
+   `y.next = null` обов'язковий: інакше останній парний показував би на старого сусіда, і вийшов би цикл.
+
+56. `push`, `shift`: список порожній, а `tail` показує на викинутий вузол. Наступний `push` причепив би елемент до нього, і елемент зник би.
+
+57. `▶ 12 MB`

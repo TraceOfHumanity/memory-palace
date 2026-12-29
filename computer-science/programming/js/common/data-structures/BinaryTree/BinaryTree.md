@@ -387,6 +387,174 @@ console.log(evaluate(ast), toInfix(ast), toPostfix(ast));
 ▶ 14 (2 + (3 * 4)) 2 3 4 * +
 ```
 
+## 8. Обхід без стека й рекурсії: метод Морріса
+
+Кожному обходу треба пам'ятати дорогу назад — O(висоти). А що, як записати її **в саме дерево**? У листків є порожні праві посилання; тимчасово спрямуймо їх на наступника:
+
+```js
+const node = (key, left = null, right = null) => ({ key, left, right });
+const morris = function* (root) {
+  let at = root;
+  while (at) {
+    if (!at.left) {
+      yield at.key;
+      at = at.right;
+      continue;
+    }
+    let previous = at.left;
+    while (previous.right && previous.right !== at) previous = previous.right;
+    if (!previous.right) {
+      previous.right = at;
+      at = at.left;
+    } else {
+      previous.right = null;
+      yield at.key;
+      at = at.right;
+    }
+  }
+};
+const tree = node(4, node(2, node(1), node(3)), node(6, node(5), node(7)));
+const before = JSON.stringify(tree);
+console.log([...morris(tree)].join(" "), JSON.stringify(tree) === before);
+```
+
+```text
+▶ 1 2 3 4 5 6 7 true
+```
+
+Прийшли до вузла вперше — протягнули нитку від його попередника й пішли ліворуч. Прийшли вдруге **по нитці** — прибрали її, видали вузол, пішли праворуч. Кожне ребро проходять щонайбільше тричі, тож час O(n), а пам'ять O(1).
+
+Є й пастка: якщо обхід **обірвати** посередині, нитки лишаться, і в дереві буде цикл. Для ітератора, з якого можуть вийти через `break`, цей метод не годиться.
+
+## 9. Відновити дерево з обходів
+
+Чи визначає обхід дерево? Один — ні: `1 2` може бути і лівим, і правим сином. А прямий **разом** із симетричним — так: перший у прямому — корінь, а його місце в симетричному ділить решту на ліве й праве.
+
+```js
+const node = (key, left = null, right = null) => ({ key, left, right });
+const rebuild = (preorder, inorder) => {
+  const place = new Map(inorder.map((key, i) => [key, i]));
+  let next = 0;
+  const build = (from, to) => {
+    if (from > to) return null;
+    const key = preorder[next++];
+    const middle = place.get(key);
+    return node(key, build(from, middle - 1), build(middle + 1, to));
+  };
+  return build(0, inorder.length - 1);
+};
+const pre = (n) => (n ? [n.key, ...pre(n.left), ...pre(n.right)] : []);
+const mid = (n) => (n ? [...mid(n.left), n.key, ...mid(n.right)] : []);
+const post = (n) => (n ? [...post(n.left), ...post(n.right), n.key] : []);
+const tree = rebuild([..."FBADCEGIH"], [..."ABCDEFGHI"]);
+console.log(post(tree).join(""), pre(tree).join("") === "FBADCEGIH", mid(tree).join("") === "ABCDEFGHI");
+
+const fromPreorder = (keys) => {
+  let next = 0;
+  const build = (limit) => {
+    if (next === keys.length || keys[next] > limit) return null;
+    const key = keys[next++];
+    return node(key, build(key), build(limit));
+  };
+  return build(Infinity);
+};
+console.log(mid(fromPreorder([8, 3, 1, 6, 10, 14])));
+
+const count = (n) => (n < 2 ? 1 : Array.from({ length: n }, (_, i) => count(i) * count(n - 1 - i)).reduce((a, b) => a + b, 0));
+console.log(Array.from({ length: 8 }, (_, n) => count(n)).join(" "));
+```
+
+```text
+▶ ACEDBHIGF true true
+▶ [ 1, 3, 6, 8, 10, 14 ]
+▶ 1 1 2 5 14 42 132 429
+```
+
+Для **дерева пошуку** досить самого прямого обходу: симетричний і так відомий — це відсортовані ключі. Останній рядок — скільки різних форм має дерево з `n` вузлів: **числа Каталана**.
+
+## 10. Яким виростає випадкове дерево
+
+Найгірший випадок — палиця, найкращий — `log₂ n`. А звичайний? Порахуємо:
+
+```js
+let seed = 13;
+const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+const shape = (keys) => {
+  const root = { key: keys[0], left: null, right: null };
+  let height = 1;
+  let total = 1;
+  for (const key of keys.slice(1)) {
+    let at = root;
+    let depth = 1;
+    while (true) {
+      depth++;
+      const side = key < at.key ? "left" : "right";
+      if (!at[side]) {
+        at[side] = { key, left: null, right: null };
+        break;
+      }
+      at = at[side];
+    }
+    height = Math.max(height, depth);
+    total += depth;
+  }
+  return { height, average: total / keys.length };
+};
+const shuffled = (n) => {
+  const list = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = random(i + 1);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+};
+for (const n of [1000, 10_000, 100_000]) {
+  const { height, average } = shape(shuffled(n));
+  console.log(n, "ideal", Math.ceil(Math.log2(n + 1)), "| average depth / log2 n:", (average / Math.log2(n)).toFixed(1), "| height / log2 n:", (height / Math.log2(n)).toFixed(1));
+}
+```
+
+```text
+▶ 1000 ideal 10 | average depth / log2 n: 1.2 | height / log2 n: 2.1
+▶ 10000 ideal 14 | average depth / log2 n: 1.3 | height / log2 n: 2.3
+▶ 100000 ideal 17 | average depth / log2 n: 1.3 | height / log2 n: 2.4
+```
+
+Теорія обіцяє середню глибину `1,39·log₂ n`, і вимірювання підходять до неї знизу: випадкове дерево лише на третину гірше за ідеальне. Це той самий множник, що й у швидкого сортування, і не випадково: корінь — це опорний елемент, а піддерева — дві частини.
+
+Чому ж тоді балансують? Бо справжні дані **не випадкові**: дати, номери, імена за абеткою приходять упорядкованими.
+
+## 11. Дерево як відрізок масиву
+
+Пронумеруймо вузли в порядку входу. Тоді **кожне піддерево — суцільний відрізок** номерів, і питання про піддерево стають питаннями про масив:
+
+```js
+const staff = { name: "ceo", pay: 9, team: [{ name: "cto", pay: 7, team: [{ name: "dev", pay: 5, team: [] }, { name: "qa", pay: 4, team: [] }] }, { name: "cfo", pay: 6, team: [{ name: "acc", pay: 3, team: [] }] }] };
+const enter = new Map();
+const leave = new Map();
+const pays = [];
+const number = (person) => {
+  enter.set(person.name, pays.length);
+  pays.push(person.pay);
+  person.team.forEach(number);
+  leave.set(person.name, pays.length);
+};
+number(staff);
+const prefix = [0];
+for (const pay of pays) prefix.push(prefix.at(-1) + pay);
+const teamPay = (name) => prefix[leave.get(name)] - prefix[enter.get(name)];
+const isBoss = (boss, person) => enter.get(boss) <= enter.get(person) && leave.get(person) <= leave.get(boss);
+console.log(teamPay("ceo"), teamPay("cto"), teamPay("cfo"));
+console.log(isBoss("cto", "qa"), isBoss("cto", "acc"), isBoss("ceo", "acc"));
+```
+
+```text
+▶ 34 16 9
+▶ true false true
+```
+
+«Чи є A начальником B?» — два порівняння замість підйому деревом. Якщо суми змінюються, замість префіксів беруть [fenwick-tree.md](../../../../../algorithms/trees/fenwick-tree.md). У базах даних цей прийом зветься **вкладеними множинами**.
+
 ## Кілька способів зрозуміти
 
 **1. Як рекурсивне визначення.** Дерево — це або порожнеча, або вузол з двома деревами. Тому функція над деревом — це відповідь для порожнечі плюс правило, як скласти відповідь вузла з відповідей піддерев. Розмір, висота, сума, перевірка BST, дзеркальне відображення — один шаблон.
@@ -396,6 +564,60 @@ console.log(evaluate(ast), toInfix(ast), toPostfix(ast));
 **3. Як ієрархія рішень.** Кожен вузол BST відповідає на питання «менше чи більше?», і шлях від кореня — послідовність відповідей. Висота — кількість питань у найгіршому випадку. Збалансованість означає, що кожне питання відсікає приблизно половину кандидатів.
 
 **4. Як граф без циклів.** Дерево з n вузлів — зв'язний граф з n − 1 ребром без циклів; між будь-якими двома вузлами рівно один шлях. Тому обходи дерева — окремі випадки DFS і BFS, але без масиву відвіданих: повторно в той самий вузол не потрапити ([Graph.md](../Graph/Graph.md)).
+
+### Ключовий приклад: чи справді це дерево пошуку — трьома способами
+
+```js
+const node = (key, left = null, right = null) => ({ key, left, right });
+const good = node(5, node(3, node(1), node(4)), node(8));
+const tricky = node(5, node(3, node(1), node(6)), node(8));
+
+const childrenOnly = (n) => !n || ((!n.left || n.left.key < n.key) && (!n.right || n.right.key > n.key) && childrenOnly(n.left) && childrenOnly(n.right));
+console.log("children only:", childrenOnly(good), childrenOnly(tricky));
+
+const bounded = (n, low = -Infinity, high = Infinity) => !n || (low < n.key && n.key < high && bounded(n.left, low, n.key) && bounded(n.right, n.key, high));
+console.log("bounds:       ", bounded(good), bounded(tricky));
+
+const ordered = (root) => {
+  let last = -Infinity;
+  const visit = (n) => {
+    if (!n) return true;
+    if (!visit(n.left) || n.key <= last) return false;
+    last = n.key;
+    return visit(n.right);
+  };
+  return visit(root);
+};
+console.log("inorder:      ", ordered(good), ordered(tricky));
+
+const summary = (n) => {
+  if (!n) return { ok: true, min: Infinity, max: -Infinity };
+  const a = summary(n.left);
+  const b = summary(n.right);
+  return { ok: a.ok && b.ok && a.max < n.key && n.key < b.min, min: Math.min(a.min, n.key), max: Math.max(b.max, n.key) };
+};
+console.log("summary:      ", summary(good).ok, summary(tricky).ok);
+```
+
+```text
+▶ children only: true true
+▶ bounds:        true false
+▶ inorder:       true false
+▶ summary:       true false
+```
+
+- **Лише діти** — помилка, яку роблять майже всі: `6` більша за `3`, але лежить ліворуч від `5`.
+- **Межі згори** ✓ — кожен вузол отримує дозволений проміжок.
+- **Обхід за порядком** ✓ — має зростати.
+- **Підсумок знизу** ✓ — піддерево повідомляє свій мінімум і максимум; так само обчислюють будь-яку властивість піддерев.
+
+**Урок:** умова дерева пошуку — про **всіх нащадків**, а не про дітей. Перевіряючи правило, перечитайте, для кого воно сформульоване.
+
+### Передбачте
+
+1. Скільки вузлів щонайбільше у дереві висоти 3 (4 рівні)? 2. Чи зміниться симетричний обхід після видалення кореня, крім самого кореня? 3. Прямий обхід дерева пошуку — `5 3 4 8`. Де `4`?
+
+*Міркування:* 1 — 15. 2 — ні: порядок решти ключів той самий. 3 — правий син `3`.
 
 ## Типові помилки
 
@@ -1035,6 +1257,105 @@ console.log(goodNodes(fromLevels([3, 1, 4, 3, null, 1, 5])), goodNodes(fromLevel
 
 **50.** Напишіть `render(root)` — текстове зображення дерева «збоку» (корінь зліва, праве піддерево вгорі, з відступами й гілками `┌──`, `└──`, вертикальними лініями `│` між братами) і застосуйте його до BST, збудованого вставками.
 
+### Рівень 6. Глибше
+
+**51.** Дзеркально відобразіть дерево. Як зміниться симетричний обхід дерева пошуку?
+
+```js
+const mirror = (n) => n && { k: n.k, l: mirror(n.r), r: mirror(n.l) };
+const mid = (n) => (n ? [...mid(n.l), n.k, ...mid(n.r)] : []);
+console.log(mid(mirror({ k: 2, l: { k: 1 }, r: { k: 3 } })));
+```
+
+**52.** Діаметр: найдовший шлях між двома вузлами в ребрах.
+
+```js
+const diameter = (root) => {
+  let best = 0;
+  const h = (n) => {
+    if (!n) return 0;
+    const a = h(n.l),
+      b = h(n.r);
+    best = Math.max(best, a + b);
+    return 1 + Math.max(a, b);
+  };
+  h(root);
+  return best;
+};
+console.log(diameter({ l: { l: {}, r: { r: {} } }, r: {} }));
+```
+
+**53.** Перетворіть дерево пошуку на двозв'язний список на місці.
+
+```js
+const toList = (root) => {
+  let head = null,
+    last = null;
+  const go = (n) => {
+    if (!n) return;
+    go(n.l);
+    const right = n.r;
+    n.l = last;
+    if (last) last.r = n;
+    else head = n;
+    last = n;
+    go(right);
+  };
+  go(root);
+  return head;
+};
+const out = [];
+for (let n = toList({ k: 2, l: { k: 1 }, r: { k: 3 } }); n; n = n.r) out.push(n.k);
+console.log(out);
+```
+
+**54.** Найближчий ключ до заданого числа.
+
+```js
+const closest = (n, x) => {
+  let best = n.k;
+  while (n) {
+    if (Math.abs(n.k - x) < Math.abs(best - x)) best = n.k;
+    n = x < n.k ? n.l : n.r;
+  }
+  return best;
+};
+const t = { k: 8, l: { k: 3, r: { k: 6 } }, r: { k: 12 } };
+console.log(closest(t, 7.4), closest(t, 5), closest(t, 100));
+```
+
+**55.** Чи однакові два дерева за вмістом, хоч форма різна?
+
+```js
+const mid = function* (n) {
+  if (n) {
+    yield* mid(n.l);
+    yield n.k;
+    yield* mid(n.r);
+  }
+};
+const same = (a, b) => {
+  const x = mid(a),
+    y = mid(b);
+  for (;;) {
+    const p = x.next(),
+      q = y.next();
+    if (p.done || q.done) return p.done && q.done;
+    if (p.value !== q.value) return false;
+  }
+};
+console.log(same({ k: 1, r: { k: 2 } }, { k: 2, l: { k: 1 } }), same({ k: 1 }, { k: 2 }));
+```
+
+**56.** Чому обрив обходу Морріса небезпечний?
+
+**57.** Скільки форм має дерево пошуку з ключами 1..4?
+
+```js
+const c = (n) => (n < 2 ? 1 : [...Array(n).keys()].reduce((s, i) => s + c(i) * c(n - 1 - i), 0));
+console.log(c(4));
+```
+
 ### Відповіді
 
 1. `▶ 4 null [ 2, 4, 1, 3 ]`
@@ -1618,3 +1939,21 @@ console.log(goodNodes(fromLevels([3, 1, 4, 3, null, 1, 5])), goodNodes(fromLevel
    ▶ └── 3
    ▶     └── 1
    ```
+
+51. `▶ [ 3, 2, 1 ]`
+
+52. `▶ 4`
+
+   Шлях має найвищу точку; у ній він складається з двох найглибших гілок. Одна функція повертає висоту, а відповідь збирає збоку.
+
+53. `▶ [ 1, 2, 3 ]`
+
+54. `▶ 8 6 12`
+
+55. `▶ true false`
+
+56. Нитки — справжні посилання дерева. Не прибрані, вони утворюють цикли, і наступний обхід може не завершитися. Довести обхід до кінця обов'язково.
+
+57. `▶ 14`
+
+   Обираємо корінь: ліворуч `i` ключів, праворуч `n − 1 − i`, форми множаться.

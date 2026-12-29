@@ -544,6 +544,227 @@ console.log(%HasFastProperties(s));
 | `JSON.stringify`, `structuredClone` | O(розміру всього графа) |
 | кількість ключів | O(n) через `Object.keys(o).length` |
 
+## 14. Читання й запис по кроках специфікації
+
+За простим `obj.key` стоять два невеликі алгоритми. Напишемо їх самі:
+
+```js
+const get = (object, key, receiver = object) => {
+  for (let o = object; o !== null; o = Object.getPrototypeOf(o)) {
+    const own = Object.getOwnPropertyDescriptor(o, key);
+    if (own) return "value" in own ? own.value : own.get?.call(receiver);
+  }
+  return undefined;
+};
+
+const set = (object, key, value, receiver = object) => {
+  for (let o = object; o !== null; o = Object.getPrototypeOf(o)) {
+    const own = Object.getOwnPropertyDescriptor(o, key);
+    if (!own) continue;
+    if (!("value" in own)) {
+      if (!own.set) return "rejected: no setter";
+      own.set.call(receiver, value);
+      return "setter called";
+    }
+    if (!own.writable) return "rejected: not writable";
+    break;
+  }
+  if (Object.hasOwn(receiver, key)) {
+    Object.defineProperty(receiver, key, { value });
+    return "updated";
+  }
+  if (!Object.isExtensible(receiver)) return "rejected: not extensible";
+  Object.defineProperty(receiver, key, { value, writable: true, enumerable: true, configurable: true });
+  return "created";
+};
+
+const base = Object.defineProperty({ color: "red", get double() { return this.n * 2; }, set size(v) { this._size = v; } }, "id", { value: 1 });
+const child = Object.create(base, { n: { value: 21, writable: true } });
+console.log(get(child, "color"), get(child, "double"), get(child, "nothing"));
+console.log(set(child, "color", "blue"), "|", base.color, child.color);
+console.log(set(child, "size", 5), "|", Object.hasOwn(child, "_size"));
+console.log(set(child, "id", 2), "|", set(child, "double", 1), "|", set(child, "n", 3));
+console.log(set(Object.freeze({}), "a", 1));
+```
+
+```text
+▶ red 42 undefined
+▶ created | red blue
+▶ setter called | true
+▶ rejected: not writable | rejected: no setter | updated
+▶ rejected: not extensible
+```
+
+Що тепер видно:
+
+- **`receiver`** — той, хто ліворуч від крапки. Гетер знайдено в прототипі, а `this` — нащадок. Саме цей параметр має `Reflect.get(target, key, receiver)` ([Proxy.md](../Proxy/Proxy.md)).
+- Запис **теж** іде ланцюжком — але лише щоб перевірити, чи нема там сеттера або заборони.
+- Властивість лише для читання в прототипі забороняє створити свою в нащадку. Це дивує, та `Object.defineProperty` обходить заборону.
+- Кожне «rejected» у строгому режимі стає `TypeError`, у нестрогому — тишею.
+
+## 15. Глибока рівність
+
+`a === b` порівнює, чи це той самий об'єкт. «Однаковий вміст» доводиться визначити самому, і питань тут більше, ніж здається:
+
+```js
+const deepEqual = (a, b, seen = new Map()) => {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+  if (seen.get(a) === b) return true;
+  seen.set(a, b);
+  if (a instanceof Date) return Object.is(a.getTime(), b.getTime());
+  if (a instanceof RegExp) return String(a) === String(b);
+  if (a instanceof Map) {
+    return a.size === b.size && [...a].every(([k, v]) => b.has(k) && deepEqual(v, b.get(k), seen));
+  }
+  if (a instanceof Set) return a.size === b.size && [...a].every((v) => b.has(v));
+  const keys = Reflect.ownKeys(a);
+  return keys.length === Reflect.ownKeys(b).length && keys.every((k) => Object.hasOwn(b, k) && deepEqual(a[k], b[k], seen));
+};
+
+console.log(deepEqual({ a: 1, b: [1, { c: NaN }] }, { b: [1, { c: NaN }], a: 1 }));
+console.log(deepEqual({ a: undefined }, {}), deepEqual([1, , 3], [1, undefined, 3]), deepEqual([], {}));
+console.log(deepEqual(new Date(5), new Date(5)), deepEqual(new Map([["a", [1]]]), new Map([["a", [1]]])));
+const x = { name: "x" };
+x.self = x;
+const y = { name: "x" };
+y.self = y;
+console.log(deepEqual(x, y));
+```
+
+```text
+▶ true
+▶ false false false
+▶ true true
+▶ true
+```
+
+Рішення, які тут довелося прийняти: порядок ключів неважливий; `{ a: undefined }` і `{}` — різні; прототипи мають збігатися; `Set` порівнює елементи за посиланням (порівняти множини об'єктів за вмістом — уже задача на паросполучення). Без `seen` цикл пішов би в нескінченність: якщо пару вже порівнюємо, вважаємо її рівною, доки не доведено інше.
+
+Клас із приватними `#полями` такою функцією не порівняти зовсім: їх не видно. Йому потрібен власний `equals`.
+
+## 16. Глибока копія й граф посилань
+
+Дані рідко є деревом. Два поля можуть вказувати на **той самий** об'єкт, і чесна копія має це зберегти:
+
+```js
+const clone = (value, copies = new Map()) => {
+  if (typeof value !== "object" || value === null) return value;
+  if (copies.has(value)) return copies.get(value);
+  if (value instanceof Date) return new Date(value);
+  const copy = Array.isArray(value) ? new Array(value.length) : Object.create(Object.getPrototypeOf(value));
+  copies.set(value, copy);
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if ("value" in descriptor) descriptor.value = clone(descriptor.value, copies);
+    Object.defineProperty(copy, key, descriptor);
+  }
+  return copy;
+};
+
+const address = { city: "Kyiv" };
+const user = { home: address, work: address, get label() { return `from ${this.home.city}`; } };
+user.me = user;
+const copy = clone(user);
+copy.home.city = "Lviv";
+console.log(copy.work.city, copy.me === copy, copy.label, address.city);
+
+const viaJson = JSON.parse(JSON.stringify({ home: address, work: address }));
+viaJson.home.city = "Odesa";
+console.log(viaJson.work.city);
+```
+
+```text
+▶ Lviv true from Lviv Kyiv
+▶ Kyiv
+```
+
+Копію записуємо в `copies` **до** обходу полів. Інакше `user.me` почав би копіювати `user` заново. JSON спільність утратив: одна адреса стала двома, і зміна домашньої не торкнулася робочої.
+
+## 17. Оновити, не змінивши: спільні частини
+
+Незмінне оновлення копіює не все дерево, а лише **шлях** від кореня до зміни. Решта — ті самі об'єкти:
+
+```js
+const setIn = (object, [key, ...rest], update) => {
+  const value = rest.length ? setIn(object?.[key] ?? {}, rest, update) : update(object?.[key]);
+  if (Object.is(value, object?.[key])) return object;
+  if (Array.isArray(object)) return object.with(key, value);
+  return { ...object, [key]: value };
+};
+
+const state = { user: { name: "Ann", tags: ["js"] }, cart: { items: [{ id: 1, count: 1 }] } };
+const next = setIn(state, ["cart", "items", 0, "count"], (n) => n + 1);
+console.log(next.cart.items[0].count, state.cart.items[0].count);
+console.log(next === state, next.cart === state.cart, next.user === state.user);
+console.log(setIn(state, ["user", "name"], () => "Ann") === state);
+```
+
+```text
+▶ 2 1
+▶ false false true
+▶ true
+```
+
+Звідси дешева відповідь на питання «чи змінилося?»: порівняти посилання. `next.user === state.user` означає, що там **нічого** не змінилося на жодній глибині. На цьому стоять React і Redux. Останній рядок — ввічливість: якщо значення те саме, повертаємо старий об'єкт, щоб не викликати зайвих перемалювань.
+
+Шлях тут має бути **ваш**: ключі від користувача спершу перевіряють на `__proto__`, як і в глибокому злитті.
+
+## 18. Форми: як рушій вчиться
+
+Рушій не знає наперед полів об'єкта, тож веде **дерево переходів**: «порожня форма → додали `x` → додали `y`». Змоделюймо:
+
+```js
+class Shape {
+  static root = new Shape();
+  #next = new Map();
+  constructor(parent = null, key = null) {
+    this.offsets = new Map(parent?.offsets);
+    if (key !== null) this.offsets.set(key, this.offsets.size);
+  }
+  add(key) {
+    if (this.offsets.has(key)) return this;
+    if (!this.#next.has(key)) this.#next.set(key, new Shape(this, key));
+    return this.#next.get(key);
+  }
+}
+const shapeOf = (...keys) => keys.reduce((shape, key) => shape.add(key), Shape.root);
+
+const createReader = (key) => {
+  let cachedShape = null;
+  let cachedOffset = 0;
+  const stats = { hits: 0, misses: 0 };
+  return {
+    stats,
+    read({ shape, slots }) {
+      if (shape === cachedShape) stats.hits++;
+      else {
+        stats.misses++;
+        cachedShape = shape;
+        cachedOffset = shape.offsets.get(key);
+      }
+      return slots[cachedOffset];
+    },
+  };
+};
+const make = (entries) => ({ shape: shapeOf(...entries.map(([k]) => k)), slots: entries.map(([, v]) => v) });
+
+console.log(shapeOf("x", "y") === shapeOf("x", "y"), shapeOf("x", "y") === shapeOf("y", "x"));
+const same = createReader("x");
+for (let i = 0; i < 100; i++) same.read(make([["x", i], ["y", 0]]));
+const mixed = createReader("x");
+for (let i = 0; i < 100; i++) mixed.read(make(i % 2 ? [["x", i], ["y", 0]] : [["y", 0], ["x", i]]));
+console.log(same.stats, mixed.stats);
+```
+
+```text
+▶ true false
+▶ { hits: 99, misses: 1 } { hits: 0, misses: 100 }
+```
+
+Об'єкт зберігає лише значення, а назви — спільна форма. Місце читання пам'ятає останню форму й зсув: за однакових форм це одне порівняння й одне звертання до пам'яті. Те саме поле в іншому порядку — вже інша форма, і пам'ять щоразу промахується. (Справжній V8 тримає кілька останніх форм, а не одну: [03.2-inline-caching.md](../../../performance/03.2-inline-caching.md).)
+
 ## Кілька способів зрозуміти
 
 **1. Як словник.** Об'єкт — це набір пар «ключ → значення» з ключами-рядками. Ця модель пояснює доступ через `obj[key]`, `Object.entries`, перетворення ключів на рядки і те, чому об'єкт-ключ дає `"[object Object]"`.
@@ -553,6 +774,55 @@ console.log(%HasFastProperties(s));
 **3. Як вузол у ланцюжку прототипів.** Об'єкт — це «шар» поверх свого прототипу: власні властивості затінюють успадковані, читання йде вгору, запис залишається внизу. Ця модель пояснює методи класів, `in` проти `hasOwn`, `for...in` і prototype pollution.
 
 **4. Як структура з формою в рушії.** Для V8 об'єкт — це запис фіксованої форми, як `struct` у C, поки ви не почали видаляти властивості чи додавати їх у різному порядку. Ця модель пояснює, чому однаково побудовані об'єкти швидкі, а «словники» з динамічними ключами краще тримати в `Map`.
+
+### Ключовий приклад: злити налаштування — трьома способами
+
+Типові, налаштування команди, налаштування користувача; вкладені мають зливатися, а не затирати одне одного.
+
+```js
+const defaults = { theme: "light", editor: { size: 14, wrap: true }, tags: ["base"] };
+const user = JSON.parse('{ "editor": { "size": 18 }, "tags": ["mine"], "__proto__": { "admin": true } }');
+
+const shallow = { ...defaults, ...user };
+console.log("spread:", shallow.editor, shallow.admin);
+
+const explicit = { ...defaults, ...user, editor: { ...defaults.editor, ...user.editor } };
+console.log("explicit:", explicit.editor);
+
+const isPlain = (v) => typeof v === "object" && v !== null && [Object.prototype, null].includes(Object.getPrototypeOf(v));
+const merge = (a, b) => {
+  const out = { ...a };
+  for (const key of Object.keys(b)) {
+    if (key === "__proto__") continue;
+    if (b[key] === undefined) continue;
+    const own = Object.hasOwn(a, key) ? a[key] : undefined;
+    out[key] = isPlain(own) && isPlain(b[key]) ? merge(own, b[key]) : b[key];
+  }
+  return out;
+};
+const merged = merge(defaults, user);
+console.log("merge:", merged, merged.admin, {}.admin);
+console.log(defaults.editor.size);
+```
+
+```text
+▶ spread: { size: 18 } undefined
+▶ explicit: { size: 18, wrap: true }
+▶ merge: { theme: 'light', editor: { size: 18, wrap: true }, tags: [ 'mine' ] } undefined undefined
+▶ 14
+```
+
+- **Розгортання** ✓ для плаского об'єкта. Тут `wrap` зник: `editor` замінено цілком.
+- **Явно по полях** ✓ — читач бачить форму, TypeScript перевіряє. Найкраще, коли вкладених полів два-три.
+- **Рекурсивне злиття** ✓ для довільної глибини, але треба вирішити: масиви зливати чи замінювати, що означає `undefined`, і не пустити `__proto__`.
+
+**Урок:** «злити об'єкти» — не одна операція, а кілька рішень. Що менше загальності, то менше несподіванок.
+
+### Передбачте
+
+1. `Object.keys({ b: 1, 2: 1, a: 1, 1: 1 })`. 2. `const o = Object.create({ list: [] }); o.list.push(1)`. Чи з'явиться в `o` власне поле? 3. `{ ...null, ...undefined, ..."hi" }`.
+
+*Міркування:* 1 — `["1", "2", "b", "a"]`: спершу цілі за зростанням. 2 — ні: читання знайшло масив у прототипі, і змінили його — для всіх. 3 — `{ 0: "h", 1: "i" }`: порожні значення ігноруються, рядок розгортається за індексами.
 
 ## Типові помилки
 
@@ -975,6 +1245,151 @@ console.log(Object.keys(counts), counts.b, Object.getPrototypeOf(counts), Object
 **49.** Напишіть `diff(before, after)` для пласких об'єктів, що повертає `{ added, removed, changed }`, де `changed` — об'єкт `{ key: [old, new] }`, а порівняння значень — через `Object.is`.
 
 **50.** Напишіть фабрику `makePoint(x, y)` двома способами: з однаковим порядком полів і з полями в порядку, що залежить від аргументів. Через `%HaveSameMap` покажіть, скільки різних форм отримує масив з 4 точок у кожному випадку.
+
+### Рівень 7. Глибше
+
+**51.** Властивість `id` прототипу лише для читання. Що станеться із записом у нащадка в модулі?
+
+```js
+const base = Object.defineProperty({}, "id", { value: 1 });
+const child = Object.create(base);
+try {
+  child.id = 2;
+} catch (e) {
+  console.log(e.name);
+}
+Object.defineProperty(child, "id", { value: 2 });
+console.log(child.id, base.id);
+```
+
+**52.** Чому сеттер у прототипі отримує `this` нащадка?
+
+```js
+const base = {
+  set v(x) {
+    this.stored = x;
+  },
+};
+const child = Object.create(base);
+child.v = 5;
+console.log(Object.keys(child), Object.keys(base));
+```
+
+**53.** Напишіть `getIn(object, path, fallback)`, що не чіпає успадкованого.
+
+```js
+const getIn = (o, path, fallback) => {
+  for (const key of path) {
+    if (o === null || typeof o !== "object" || !Object.hasOwn(o, key)) return fallback;
+    o = o[key];
+  }
+  return o;
+};
+console.log(
+  getIn({ a: [{ b: 0 }] }, ["a", 0, "b"], 9),
+  getIn({}, ["constructor", "name"], "none"),
+  getIn({ a: null }, ["a", "b"], "none"),
+);
+```
+
+**54.** Різниця двох об'єктів: додано, прибрано, змінено.
+
+```js
+const diff = (a, b) => ({
+  added: Object.keys(b).filter((k) => !Object.hasOwn(a, k)),
+  removed: Object.keys(a).filter((k) => !Object.hasOwn(b, k)),
+  changed: Object.keys(a).filter((k) => Object.hasOwn(b, k) && !Object.is(a[k], b[k])),
+});
+console.log(diff({ a: 1, b: 2, c: 3 }, { b: 2, c: 4, d: 5 }));
+```
+
+**55.** Розгорніть вкладений об'єкт у плаский із ключами через крапку.
+
+```js
+const flatten = (o, prefix = "") =>
+  Object.entries(o).flatMap(([k, v]) =>
+    typeof v === "object" && v !== null && Object.keys(v).length
+      ? flatten(v, `${prefix}${k}.`)
+      : [[prefix + k, v]],
+  );
+console.log(Object.fromEntries(flatten({ a: { b: 1, c: { d: 2 } }, e: [3], f: {} })));
+```
+
+**56.** Чи є в об'єкті цикл? Спільне посилання циклом не є.
+
+```js
+const hasCycle = (value, path = new Set()) => {
+  if (typeof value !== "object" || value === null) return false;
+  if (path.has(value)) return true;
+  path.add(value);
+  const found = Object.values(value).some((v) => hasCycle(v, path));
+  path.delete(value);
+  return found;
+};
+const shared = {};
+const loop = {};
+loop.a = { loop };
+console.log(hasCycle({ a: shared, b: shared }), hasCycle(loop));
+```
+
+**57.** JSON з однаковим текстом для однакового вмісту, хоч який порядок ключів.
+
+```js
+const stable = (v) =>
+  JSON.stringify(v, (_, x) =>
+    x && typeof x === "object" && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : x,
+  );
+console.log(
+  stable({ b: 1, a: { d: 1, c: 2 } }) === stable({ a: { c: 2, d: 1 }, b: 1 }),
+  stable({ b: 1, a: 2 }),
+);
+```
+
+**58.** Лінива властивість: обчислити раз і запам'ятати.
+
+```js
+const lazy = (o, key, compute) =>
+  Object.defineProperty(o, key, {
+    configurable: true,
+    enumerable: true,
+    get() {
+      const value = compute();
+      Object.defineProperty(this, key, { value, writable: true, enumerable: true, configurable: true });
+      return value;
+    },
+  });
+let calls = 0;
+const o = lazy({}, "data", () => ++calls);
+console.log(o.data, o.data, calls);
+```
+
+**59.** Чому `deepEqual` через `JSON.stringify` ненадійний? Назвіть чотири причини кодом.
+
+```js
+const s = JSON.stringify;
+console.log(
+  s({ a: 1, b: 2 }) === s({ b: 2, a: 1 }),
+  s({ a: undefined }) === s({}),
+  s([NaN]) === s([null]),
+  s(new Map([[1, 2]])) === s(new Map()),
+);
+```
+
+**60.** Перейменуйте ключі за таблицею, зберігши порядок.
+
+```js
+const rename = (o, names) =>
+  Object.fromEntries(Object.entries(o).map(([k, v]) => [Object.hasOwn(names, k) ? names[k] : k, v]));
+console.log(rename({ first_name: "Ann", age: 5 }, { first_name: "firstName" }));
+```
+
+**61.** Чому копія через `{ ...date }` порожня?
+
+```js
+console.log({ ...new Date(0) }, { ...new Map([[1, 2]]) }, Object.keys(/a/g));
+```
 
 ### Відповіді
 
@@ -1535,3 +1950,40 @@ console.log(Object.keys(counts), counts.b, Object.getPrototypeOf(counts), Object
    ▶ stable: 1
    ▶ unstable: 2
    ```
+
+51. Результат:
+
+   ```text
+   ▶ TypeError
+   ▶ 2 1
+   ```
+
+52. `▶ [ 'stored' ] [ 'v' ]`
+
+   Сеттер викликають із `receiver` — об'єктом ліворуч від крапки, а не з тим, де його знайшли.
+
+53. `▶ 0 none none`
+
+54. `▶ { added: [ 'd' ], removed: [ 'a' ], changed: [ 'c' ] }`
+
+55. `▶ { 'a.b': 1, 'a.c.d': 2, 'e.0': 3, f: {} }`
+
+56. `▶ false true`
+
+   `path` містить лише предків: виходячи з вузла, прибираємо його.
+
+57. `▶ true {"a":2,"b":1}`
+
+   Годиться як ключ кеша чи вхід для підпису.
+
+58. `▶ 1 1 1`
+
+59. `▶ false true true true`
+
+   Різний порядок ключів дає хибне «різні»; решта три — хибне «однакові». На циклі він ще й падає.
+
+60. `▶ { firstName: 'Ann', age: 5 }`
+
+61. `▶ {} {} []`
+
+   Значення `Date`, `Map` та `RegExp` лежить у внутрішній комірці, а не у властивостях. Тож копіювати нема чого.

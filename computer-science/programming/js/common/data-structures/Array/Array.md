@@ -800,6 +800,351 @@ console.log(kind(huge));
 
 Черга на масиві через `push` + `shift` коштує O(n) на кожне вилучення. Для черг див. [Queue.md](../Queue/Queue.md), для частих пошуків — [Set.md](../Set/Set.md) і [Map.md](../Map/Map.md).
 
+## 13. Динамічний масив власноруч
+
+Пам'ять процесора — довга стрічка комірок, а виділений блок рости не вміє: поруч уже лежить чуже. Тому «масив, що росте» — це блок із запасом і дві цифри: **довжина** (скільки зайнято) і **ємність** (скільки є місця).
+
+```js
+class DynamicArray {
+  #store = new Array(1).fill(null);
+  #length = 0;
+  copies = 0;
+  constructor(grow = (capacity) => capacity * 2) {
+    this.grow = grow;
+  }
+  get length() {
+    return this.#length;
+  }
+  get capacity() {
+    return this.#store.length;
+  }
+  push(value) {
+    if (this.#length === this.capacity) this.#resize(this.grow(this.capacity));
+    this.#store[this.#length++] = value;
+    return this.#length;
+  }
+  pop() {
+    if (this.#length === 0) return undefined;
+    const value = this.#store[--this.#length];
+    this.#store[this.#length] = null;
+    if (this.#length > 0 && this.#length === this.capacity >> 2) this.#resize(this.capacity >> 1);
+    return value;
+  }
+  #resize(capacity) {
+    const next = new Array(capacity).fill(null);
+    for (let i = 0; i < this.#length; i++) next[i] = this.#store[i];
+    this.copies += this.#length;
+    this.#store = next;
+  }
+}
+
+const fill = (grow, n) => {
+  const list = new DynamicArray(grow);
+  for (let i = 0; i < n; i++) list.push(i);
+  return [list.copies, list.capacity];
+};
+const n = 10_000;
+console.log("x2", ...fill((c) => c * 2, n));
+console.log("x1.5", ...fill((c) => Math.ceil(c * 1.5) + 1, n));
+console.log("+100", ...fill((c) => c + 100, n));
+```
+
+```text
+▶ x2 16383 16384
+▶ x1.5 24218 12135
+▶ +100 495100 10001
+```
+
+Подвоєння на десять тисяч вставок зробило менше ніж два копіювання на елемент. Збільшення «на сто» — близько п'ятдесяти, і зі зростанням `n` це число лише росте.
+
+### Доведення амортизованого O(1)
+
+За подвоєння копіювали на розмірах `1, 2, 4, …`, останній із них менший за `n`. Сума `1 + 2 + 4 + … < 2n`. Отже, `n` вставок коштують менше ніж `n + 2n = 3n` дій, тобто **до трьох на вставку в середньому**, хоч окрема вставка буває O(n).
+
+Те саме через **банківський рахунок**: за кожен `push` беремо 3 монети. Одна йде на сам запис, дві відкладаємо. Коли блок із `c` комірок заповнився, від часу минулого копіювання додалося `c/2` елементів, вони відклали `c` монет — рівно стільки, скільки коштує перенести всі `c`. Рахунок ніколи не йде в мінус.
+
+За збільшення на сталу `k` копіювань буде `n/k`, у середньому по `n/2` елементів: `n²/(2k)`. Це O(n) на вставку, хоч яке велике `k`.
+
+**Чому зменшувати на чверті, а не на половині.** Якби блок різали навпіл щойно він напівпорожній, то `push`, `pop`, `push`, `pop` на межі щоразу копіювали б усе. Зменшення на чверті лишає між подіями щонайменше `c/4` дешевих дій.
+
+**Чому дехто росте в 1,5 раза.** За подвоєння новий блок завжди більший за всі попередні разом (`1 + 2 + 4 < 8`), тож звільнене місце ніколи не підійде. За множника, меншого за золотий перетин (≈1,618), старі шматки з часом можна використати знову. Плата — трохи більше копіювань.
+
+## 14. Що специфікація робить за вас: `map` по кроках
+
+Методи масиву описано як звичайні алгоритми. Варто один раз пройти такий, і всі дивні випадки стають очевидними:
+
+```js
+function specMap(source, callback, thisArg) {
+  const object = Object(source);
+  const length = Math.min(Math.max(Math.trunc(Number(object.length)) || 0, 0), Number.MAX_SAFE_INTEGER);
+  if (typeof callback !== "function") throw new TypeError(`${callback} is not a function`);
+  const result = new Array(length);
+  for (let k = 0; k < length; k++) {
+    if (k in object) result[k] = callback.call(thisArg, object[k], k, object);
+  }
+  return result;
+}
+
+console.log(specMap([1, , 3], (x) => x * 2));
+console.log(specMap("abc", (c) => c.toUpperCase()));
+console.log(specMap({ length: 2, 0: "x", 1: "y" }, (v, i) => v + i));
+
+const growing = [1, 2];
+console.log(specMap(growing, (x) => (growing.push(x), x)), growing);
+console.log(specMap(["10", "10", "10"], parseInt));
+```
+
+```text
+▶ [ 2, <1 empty item>, 6 ]
+▶ [ 'A', 'B', 'C' ]
+▶ [ 'x0', 'y1' ]
+▶ [ 1, 2 ] [ 1, 2, 1, 2 ]
+▶ [ 10, NaN, 2 ]
+```
+
+- `k in object` — звідси пропуск дірок. Методи ES6 цього рядка не мають і тому бачать `undefined`.
+- `length` прочитано **один раз на початку** — звідси «додані під час обходу не відвідуються».
+- `Object(source)` — звідси узагальненість: підійде рядок і будь-що з `length`.
+- Колбек отримує **три** аргументи — звідси пастка з `parseInt`: індекс став основою числення.
+
+Справжній `map` створює результат через `Symbol.species`, тому підклас дає підклас.
+
+## 15. Як працює `sort`: TimSort
+
+Правило досить сказати одним реченням: **знайди вже впорядковані шматки й злий їх.** Реальні дані рідко бувають випадковими: журнал майже за часом, до відсортованого списку додали кілька рядків.
+
+1. Іти зліва й шукати **серії** (*runs*): неспадні відрізки; строго спадні розвернути.
+2. Короткі серії дотягнути вставками до мінімуму (приблизно 32–64).
+3. Зливати сусідні серії, стежачи, щоб розміри були схожі.
+
+```js
+const countCompares = (list) => {
+  let compares = 0;
+  list.toSorted((a, b) => (compares++, a - b));
+  return compares;
+};
+const n = 1 << 12;
+let seed = 1;
+const random = () => (seed = (seed * 48271) % 2147483647);
+const sorted = Array.from({ length: n }, (_, i) => i);
+const almost = sorted.with(100, 3000).with(3000, 100);
+const shuffled = sorted.map(random);
+
+console.log("sorted  ", countCompares(sorted) < n);
+console.log("reversed", countCompares(sorted.toReversed()) < n);
+console.log("almost  ", countCompares(almost) < 4 * n);
+console.log("shuffled", countCompares(shuffled) > 10 * n, countCompares(shuffled) < 12 * n);
+```
+
+```text
+▶ sorted   true
+▶ reversed true
+▶ almost   true
+▶ shuffled true true
+```
+
+На впорядкованому масиві вистачає `n − 1` порівнянь. На випадковому їх близько `n·log₂ n − 1,4n`, і менше неможливо в принципі: `n` елементів мають `n!` порядків, кожне порівняння відсікає щонайбільше половину, тож потрібно щонайменше `log₂(n!)` питань. Це **нижня межа** для будь-якого сортування порівняннями.
+
+### Злиття — серце алгоритму
+
+```js
+const merge = (left, right, compare) => {
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < left.length && j < right.length) {
+    out.push(compare(left[i], right[j]) <= 0 ? left[i++] : right[j++]);
+  }
+  while (i < left.length) out.push(left[i++]);
+  while (j < right.length) out.push(right[j++]);
+  return out;
+};
+const mergeRuns = (list, compare) => {
+  let runs = [];
+  for (const x of list) {
+    const run = runs.at(-1);
+    if (run && compare(run.at(-1), x) <= 0) run.push(x);
+    else runs.push([x]);
+  }
+  while (runs.length > 1) {
+    const next = [];
+    for (let i = 0; i < runs.length; i += 2) next.push(i + 1 < runs.length ? merge(runs[i], runs[i + 1], compare) : runs[i]);
+    runs = next;
+  }
+  return runs[0] ?? [];
+};
+const byAge = (a, b) => a.age - b.age;
+const people = [{ n: "Ann", age: 30 }, { n: "Bob", age: 25 }, { n: "Cat", age: 30 }, { n: "Dan", age: 25 }];
+console.log(mergeRuns(people, byAge).map((p) => p.n).join(" "));
+console.log(mergeRuns([1, 2, 9, 3, 4, 0], (a, b) => a - b));
+```
+
+```text
+▶ Bob Dan Ann Cat
+▶ [ 0, 1, 2, 3, 4, 9 ]
+```
+
+Стабільність тримається на одному символі: `<= 0`. За рівності беремо **лівий**, тобто того, хто стояв раніше. Напишіть `< 0` — і рівні поміняються місцями.
+
+### Договір компаратора
+
+Компаратор має бути узгодженим: `f(a, a) = 0`; `f(a, b)` і `f(b, a)` протилежні; з `a < b` і `b < c` випливає `a < c`. Порушення не дає помилки — дає **тихо неправильний** порядок:
+
+```js
+const list = [3, NaN, 1, 2];
+console.log(list.toSorted((a, b) => a - b));
+const numbersLast = (a, b) => Number.isNaN(a) - Number.isNaN(b) || a - b;
+console.log(list.toSorted(numbersLast));
+console.log([2 ** 53, 1, Infinity, Infinity].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+```
+
+```text
+▶ [ 3, NaN, 1, 2 ]
+▶ [ 1, 2, 3, NaN ]
+▶ [ 1, 9007199254740992, Infinity, Infinity ]
+```
+
+`NaN` «дорівнює» всьому (`3 - NaN` дає `NaN`, а це читають як `0`), і транзитивність зникає. Те саме з `Infinity - Infinity`. Звідси друга форма компаратора через `<` і `>`. А `() => Math.random() - 0.5` — і не перемішування, і не сортування: рівномірно перемішує лише Фішер—Єйтс ([fisher-yates.md](../../../../../algorithms/misc/fisher-yates.md)).
+
+## 16. Операції на місці, які варто вміти
+
+```js
+const removeUnordered = (list, i) => {
+  const last = list.pop();
+  if (i < list.length) list[i] = last;
+};
+const keepIf = (list, predicate) => {
+  let write = 0;
+  for (let read = 0; read < list.length; read++) if (predicate(list[read])) list[write++] = list[read];
+  list.length = write;
+  return list;
+};
+const reverseRange = (list, i, j) => {
+  while (i < j) [list[i++], list[j--]] = [list[j], list[i]];
+};
+const rotateLeft = (list, k) => {
+  const n = list.length;
+  if (n === 0) return list;
+  k = ((k % n) + n) % n;
+  reverseRange(list, 0, k - 1);
+  reverseRange(list, k, n - 1);
+  reverseRange(list, 0, n - 1);
+  return list;
+};
+const lowerBound = (sorted, x) => {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (sorted[mid] < x) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+};
+
+const units = ["a", "b", "c", "d"];
+removeUnordered(units, 1);
+console.log(units, keepIf([1, 2, 3, 4, 5, 6], (x) => x % 2 === 0));
+console.log(rotateLeft([1, 2, 3, 4, 5], 2), rotateLeft([1, 2, 3], -1));
+const sorted = [1, 3, 3, 7];
+console.log(lowerBound(sorted, 3), lowerBound(sorted, 4), lowerBound(sorted, 99));
+```
+
+```text
+▶ [ 'a', 'd', 'c' ] [ 2, 4, 6 ]
+▶ [ 3, 4, 5, 1, 2 ] [ 3, 1, 2 ]
+▶ 1 3 4
+```
+
+| Прийом | Замість | Виграш |
+|---|---|---|
+| **Видалення обміном** | `splice(i, 1)` | O(1) замість O(n), якщо порядок байдужий |
+| **Два вказівники** (читання, запис) | `splice` у циклі | O(n) замість O(n²) |
+| **Три розвороти** | `push(shift())` `k` разів | O(n) часу й O(1) пам'яті |
+| **Нижня межа** | `findIndex` у впорядкованому | O(log n) |
+
+Чому три розвороти повертають масив: `AB` після розвороту частин дає `AʳBʳ`, а розворот цілого — `(AʳBʳ)ʳ = BA`.
+
+Інваріант `lowerBound`: усе лівіше від `low` менше за `x`, усе від `high` праворуч — не менше. Проміжок звужується, доки не стане порожнім, і тоді `low` — рівно межа. Докладно — [binary-search.md](../../../../../algorithms/searching/binary-search.md).
+
+## 17. Таблиці: два виміри в одному
+
+`rows[y][x]` — це масив **посилань** на рядки, розкидані в пам'яті. Плаский масив кладе все поспіль, а координати стають формулою `y * width + x`:
+
+```js
+class Grid {
+  constructor(width, height, fill = 0) {
+    this.width = width;
+    this.height = height;
+    this.cells = new Array(width * height).fill(fill);
+  }
+  get(x, y) {
+    return x >= 0 && x < this.width && y >= 0 && y < this.height ? this.cells[y * this.width + x] : undefined;
+  }
+  set(x, y, value) {
+    this.cells[y * this.width + x] = value;
+    return this;
+  }
+  position(index) {
+    return { x: index % this.width, y: Math.floor(index / this.width) };
+  }
+  transpose() {
+    const out = new Grid(this.height, this.width);
+    for (let y = 0; y < this.height; y++) for (let x = 0; x < this.width; x++) out.set(y, x, this.get(x, y));
+    return out;
+  }
+  toString() {
+    return Array.from({ length: this.height }, (_, y) => this.cells.slice(y * this.width, (y + 1) * this.width).join(" ")).join("\n");
+  }
+}
+const grid = new Grid(3, 2);
+grid.cells.forEach((_, i) => (grid.cells[i] = i));
+console.log(`${grid}`);
+console.log(`${grid.transpose()}`);
+console.log(grid.position(5), grid.get(3, 0), grid.cells[0 * 3 + 3]);
+```
+
+```text
+▶ 0 1 2
+▶ 3 4 5
+▶ 0 3
+▶ 1 4
+▶ 2 5
+▶ { x: 2, y: 1 } undefined 3
+```
+
+Останній рядок — головна пастка плаского подання: `x = 3` за межами рядка, але індекс `3` існує — це вже початок наступного. Тому `get` перевіряє координати, а не індекс.
+
+**Чому поспіль швидше.** Процесор читає пам'ять рядками по 64 байти: взяли один елемент — сусіди приїхали задарма. Обхід «рядок за рядком» іде по сусідах, а «стовпець за стовпцем» на великій таблиці щоразу стрибає. Обидва O(n), а час може різнитися в рази.
+
+Коли заповнено одиниці клітинок із мільйона, вигідніша **розріджена** таблиця: `Map` із ключем `y * width + x`.
+
+## 18. Передати масив аргументами
+
+```js
+const big = Array.from({ length: 200_000 }, (_, i) => i);
+const attempt = (label, action) => {
+  try {
+    console.log(label, action());
+  } catch (error) {
+    console.log(label, error.name);
+  }
+};
+attempt("spread into Math.max:", () => Math.max(...big));
+attempt("spread into push:", () => [].push(...big));
+attempt("reduce:", () => big.reduce((a, b) => (a > b ? a : b), -Infinity));
+attempt("concat:", () => [].concat(big).length);
+```
+
+```text
+▶ spread into Math.max: RangeError
+▶ spread into push: RangeError
+▶ reduce: 199999
+▶ concat: 200000
+```
+
+`f(...list)` кладе кожен елемент у стек викликів, а він скінченний. На тестових десятьох рядках усе працює, а на реальних двохстах тисячах падає. Для даних невідомого розміру — цикл, `reduce` або `concat`.
+
 ## Кілька способів зрозуміти
 
 **1. Як список.** Послідовність значень з позиціями `0..length-1`. Головні операції — «взяти за номером», «додати в кінець», «пройти по всіх». Ця модель пояснює, чому `push` дешевий, а вставка в середину дорога: решта елементів мусить зсунутися.
@@ -809,6 +1154,53 @@ console.log(kind(huge));
 **3. Як буфер у пам'яті.** Рушій тримає суцільний блок комірок однакового виду й запас місця. Ця модель пояснює, чому однорідні масиви без дірок швидші, чому `new Array(n)` гірший за `Array.from`, і чому `push` амортизовано O(1).
 
 **4. Як дві родини методів.** Одні методи змінюють масив на місці (`push`, `splice`, `sort`, `reverse`, `fill`), інші повертають новий (`map`, `filter`, `slice`, `concat`, `toSorted`, `with`). Перше питання перед викликом методу: «чи зміниться оригінал і що метод повертає?» Це запобігає половині помилок зі станом (React, Redux, спільні масиви).
+
+### Ключовий приклад: прибрати прострочені завдання — трьома способами
+
+```js
+const create = () => [{ id: 1, due: 5 }, { id: 2, due: 1 }, { id: 3, due: 2 }, { id: 4, due: 9 }];
+const now = 4;
+const ids = (list) => list.map((task) => task.id).join();
+
+const broken = create();
+broken.forEach((task, i) => {
+  if (task.due < now) broken.splice(i, 1);
+});
+console.log("broken:", ids(broken));
+
+const backwards = create();
+for (let i = backwards.length - 1; i >= 0; i--) if (backwards[i].due < now) backwards.splice(i, 1);
+console.log("backwards:", ids(backwards));
+
+console.log("filter:", ids(create().filter((task) => task.due >= now)));
+
+const shared = create();
+let write = 0;
+for (const task of shared) if (task.due >= now) shared[write++] = task;
+shared.length = write;
+console.log("two pointers:", ids(shared));
+```
+
+```text
+▶ broken: 1,3,4
+▶ backwards: 1,4
+▶ filter: 1,4
+▶ two pointers: 1,4
+```
+
+Перша спроба лишила завдання 3: після видалення сусід з'їхав на звільнене місце, а індекс пішов далі.
+
+- **Назад зі `splice`** ✓ — зсуваються лише вже перевірені. Але O(n²) на масовому видаленні.
+- **`filter`** ✓ — O(n), старий масив цілий. Вибір за замовчуванням.
+- **Два вказівники** ✓ — O(n) без нової пам'яті, усі власники масиву бачать зміну.
+
+**Урок:** не змінюйте довжину того, по чому йдете вперед. Або йдіть назад, або пишіть у нове місце — навіть якщо це «нове місце» є початком того самого масиву.
+
+### Передбачте
+
+1. `[3, 1, 2].sort().map((x, i, a) => a.length)`. 2. `Array.from({ length: 2 }, () => []).map((x) => x.push(1))`. 3. Скільки копіювань зробить масив із подвоєнням, якщо покласти 9 елементів, почавши з ємності 1?
+
+*Міркування:* 1 — `[3, 3, 3]`: третій аргумент — сам масив. 2 — `[1, 1]`: `push` повертає довжину, а не масив. 3 — `1 + 2 + 4 + 8 = 15`.
 
 ## Типові помилки
 
@@ -1200,6 +1592,147 @@ console.log(order);
 **49.** Напишіть немутуючу `moveItem(arr, from, to)`, яка переносить елемент з позиції `from` на позицію `to` (підтримує від'ємні індекси) і кидає `RangeError` для індексів поза межами.
 
 **50.** Напишіть `sortBy(arr, ...keys)`, де кожен ключ — рядок з назвою поля, а префікс `-` означає спадання. Масив не змінюється, рядки порівнюються через `localeCompare`, числа — відніманням.
+
+### Рівень 6. Глибше
+
+**51.** Поясніть, чому збільшення ємності на 1000 комірок не дає амортизованого O(1).
+
+**52.** Скільки разів `push` перевиділить блок для 1000 вставок за подвоєння з ємності 1? Порахуйте кодом.
+
+```js
+let capacity = 1,
+  moves = 0,
+  resizes = 0;
+for (let length = 0; length < 1000; length++)
+  if (length === capacity) {
+    moves += length;
+    capacity *= 2;
+    resizes++;
+  }
+console.log(resizes, moves, capacity);
+```
+
+**53.** Напишіть `specFilter`, що пропускає дірки й читає `length` один раз.
+
+```js
+const specFilter = (source, predicate) => {
+  const out = [];
+  const length = source.length;
+  for (let i = 0; i < length; i++) if (i in source && predicate(source[i], i, source)) out.push(source[i]);
+  return out;
+};
+const list = [1, , undefined, 4];
+console.log(
+  specFilter(list, () => true),
+  list.filter(() => true).length,
+);
+```
+
+**54.** Чи стабільне сортування, якщо у злитті написати `< 0` замість `<= 0`?
+
+```js
+const merge = (l, r, ok) => {
+  const out = [];
+  while (l.length && r.length) out.push(ok(l[0].k - r[0].k) ? l.shift() : r.shift());
+  return [...out, ...l, ...r];
+};
+const L = () => [{ k: 1, s: "left" }],
+  R = () => [{ k: 1, s: "right" }];
+console.log(
+  merge(L(), R(), (d) => d <= 0).map((x) => x.s),
+  merge(L(), R(), (d) => d < 0).map((x) => x.s),
+);
+```
+
+**55.** Відсортуйте об'єкти за важким ключем, обчисливши його один раз на елемент.
+
+```js
+let calls = 0;
+const slowKey = (word) => (calls++, [...word].reduce((sum, c) => sum + c.codePointAt(0), 0));
+const words = ["pear", "fig", "apple", "kiwi", "plum", "date"];
+const sorted = words
+  .map((word) => [slowKey(word), word])
+  .sort((a, b) => a[0] - b[0])
+  .map(([, word]) => word);
+console.log(sorted, calls);
+```
+
+**56.** Вставте число у впорядкований масив, не сортуючи заново.
+
+```js
+const insertSorted = (list, x) => {
+  let lo = 0,
+    hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (list[mid] <= x) lo = mid + 1;
+    else hi = mid;
+  }
+  list.splice(lo, 0, x);
+  return list;
+};
+console.log(insertSorted([1, 3, 3, 9], 3), insertSorted([], 1), insertSorted([1], 0));
+```
+
+**57.** Поверніть квадратну таблицю на 90° за годинниковою стрілкою.
+
+```js
+const rotate = (rows) => rows[0].map((_, x) => rows.map((row) => row[x]).reverse());
+console.log(
+  rotate([
+    [1, 2, 3],
+    [4, 5, 6],
+  ]),
+);
+```
+
+**58.** Обійдіть таблицю спіраллю.
+
+```js
+const spiral = (rows) => {
+  const m = rows.map((r) => [...r]);
+  const out = [];
+  while (m.length) {
+    out.push(...m.shift());
+    for (const r of m) if (r.length) out.push(r.pop());
+    if (m.length) out.push(...m.pop().reverse());
+    for (let i = m.length - 1; i >= 0; i--) if (m[i].length) out.push(m[i].shift());
+  }
+  return out;
+};
+console.log(
+  spiral([
+    [1, 2, 3],
+    [4, 5, 6],
+    [7, 8, 9],
+  ]).join(" "),
+);
+```
+
+**59.** Наступна перестановка за абеткою — на місці.
+
+```js
+const next = (a) => {
+  let i = a.length - 2;
+  while (i >= 0 && a[i] >= a[i + 1]) i--;
+  if (i >= 0) {
+    let j = a.length - 1;
+    while (a[j] <= a[i]) j--;
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return [...a.slice(0, i + 1), ...a.slice(i + 1).reverse()];
+};
+console.log(next([1, 2, 3]).join(""), next([1, 3, 2]).join(""), next([3, 2, 1]).join(""));
+```
+
+**60.** Знайдіть пропущене число серед `0…n` за O(1) пам'яті.
+
+```js
+const missing = (list) => list.reduce((acc, x, i) => acc ^ x ^ i, list.length);
+console.log(missing([3, 0, 1]), missing([0, 1, 2]));
+```
+
+**61.** Чому `Math.max(...list)` небезпечний для даних із бази?
 
 ### Відповіді
 
@@ -1633,3 +2166,37 @@ console.log(order);
    ▶ [ 'Petro', 'Ivan', 'Anna', 'Ola' ]
    ▶ Ola
    ```
+
+51. Копіювань буде `n / 1000`, кожне в середньому переносить `n / 2` елементів. Разом `n² / 2000`, тобто на одну вставку припадає `n / 2000` — число, що росте разом з `n`. Множник, на відміну від доданка, робить копіювання дедалі рідшими.
+
+52. `▶ 10 1023 1024`
+
+   Десять перевиділень і 1023 копіювання: приблизно одне на елемент.
+
+53. `▶ [ 1, undefined, 4 ] 3`
+
+54. `▶ [ 'left', 'right' ] [ 'right', 'left' ]`
+
+   За `< 0` рівний елемент справа вийде першим: порядок рівних змінився.
+
+55. `▶ [ 'fig', 'date', 'pear', 'kiwi', 'plum', 'apple' ] 6`
+
+   Прийом «загорнути — відсортувати — розгорнути». У звичайному компараторі ключ рахували б двічі на кожне порівняння.
+
+56. `▶ [ 1, 3, 3, 3, 9 ] [ 1 ] [ 0, 1 ]`
+
+   Пошук O(log n), зсув O(n). Порівняння з `<=` ставить нове після рівних.
+
+57. `▶ [ [ 4, 1 ], [ 5, 2 ], [ 6, 3 ] ]`
+
+58. `▶ 1 2 3 6 9 8 7 4 5`
+
+59. `▶ 132 213 123`
+
+   Знаходимо справа перший спад, міняємо з найменшим більшим і розвертаємо хвіст: він спадав, стане зростати.
+
+60. `▶ 2 3`
+
+   Кожне наявне число трапиться двічі й знищиться: `x ^ x = 0`.
+
+61. Кожен елемент стає аргументом і лягає у стек викликів. На великому масиві буде `RangeError`, причому поріг залежить від рушія й глибини стека. Безпечно — `reduce` або цикл.

@@ -280,6 +280,182 @@ console.log(ref.deref()?.label, leaks);
 
 `heldValue` з полем `back`, що посилається на ціль, тримає її сильно через реєстр — об'єкт не збереться ніколи.
 
+## 5. Як працює збирач: позначити, підмести, перемістити
+
+Щоб розуміти слабкі посилання, треба уявляти, що від них «слабкіше». Модель збирача на кілька рядків:
+
+```js
+class Heap {
+  #objects = new Map();
+  #young = new Set();
+  log = [];
+  allocate(name, links = []) {
+    this.#objects.set(name, { links, age: 0 });
+    this.#young.add(name);
+  }
+  link(from, to) {
+    this.#objects.get(from).links.push(to);
+  }
+  #mark(roots) {
+    const gray = [...roots];
+    const black = new Set();
+    while (gray.length) {
+      const name = gray.pop();
+      if (black.has(name) || !this.#objects.has(name)) continue;
+      black.add(name);
+      gray.push(...this.#objects.get(name).links);
+    }
+    return black;
+  }
+  collect(roots, { full }) {
+    const alive = this.#mark(roots);
+    const candidates = full ? [...this.#objects.keys()] : [...this.#young];
+    const dead = candidates.filter((name) => !alive.has(name));
+    for (const name of dead) {
+      this.#objects.delete(name);
+      this.#young.delete(name);
+    }
+    for (const name of this.#young) if (++this.#objects.get(name).age === 2) this.#young.delete(name);
+    this.log.push(`${full ? "major" : "minor"}: checked ${candidates.length}, removed ${dead.join(",") || "-"}`);
+  }
+}
+const heap = new Heap();
+heap.allocate("app");
+heap.allocate("cache");
+heap.link("app", "cache");
+for (let i = 0; i < 2; i++) {
+  heap.allocate(`temp${i}`);
+  heap.collect(["app"], { full: false });
+}
+heap.allocate("a", ["b"]);
+heap.allocate("b", ["a"]);
+heap.collect(["app"], { full: false });
+heap.collect([], { full: true });
+console.log(heap.log.join("\n"));
+```
+
+```text
+▶ minor: checked 3, removed temp0
+▶ minor: checked 3, removed temp1
+▶ minor: checked 2, removed a,b
+▶ major: checked 2, removed app,cache
+```
+
+- **Досяжність, а не лічильник.** `a` і `b` тримають один одного, та від коренів до них шляху немає — обох прибрано.
+- **Покоління.** Більшість об'єктів помирає молодими, тож молоду частину перевіряють часто, стару — рідко. `cache` пережив два збирання й перейшов до старших.
+- **Білі, сірі, чорні.** Сірі — «знайшов, але дітей ще не переглянув». Коли сірих не лишилося, все нечорне — сміття.
+
+Справжній рушій робить те саме частинами й паралельно з програмою, а молоді об'єкти, що вижили, **переносить** у нове місце — тому пам'ять не дробиться. (Модель спрощено: вона позначає все й під час малого збирання; V8 замість цього запам'ятовує посилання зі старих об'єктів на молоді.)
+
+## 6. Пошук витоку: замикання зі спільним контекстом
+
+Витік у JavaScript — не втрачена пам'ять, а **зайвий шлях від кореня**. Найпідступніший шлях іде через замикання:
+
+```js
+const settle = async () => {
+  for (let i = 0; i < 3; i++) {
+    await new Promise((resolve) => setTimeout(resolve));
+    gc();
+  }
+};
+const alive = async (create) => {
+  let ref;
+  const kept = create((object) => (ref = new WeakRef(object)));
+  await settle();
+  return [ref.deref() !== undefined, typeof kept];
+};
+
+console.log("unused:  ", await alive((watch) => {
+  const big = new Array(100_000).fill(0);
+  watch(big);
+  return () => 1;
+}));
+console.log("used:    ", await alive((watch) => {
+  const big = new Array(100_000).fill(0);
+  watch(big);
+  return () => big.length;
+}));
+console.log("neighbor:", await alive((watch) => {
+  const big = new Array(100_000).fill(0);
+  watch(big);
+  const helper = () => big.length;
+  helper();
+  return () => 1;
+}));
+console.log("copied:  ", await alive((watch) => {
+  const big = new Array(100_000).fill(0);
+  watch(big);
+  const { length } = big;
+  return () => length;
+}));
+```
+
+```text
+▶ unused:   [ false, 'function' ]
+▶ used:     [ true, 'function' ]
+▶ neighbor: [ true, 'function' ]
+▶ copied:   [ false, 'function' ]
+```
+
+Третій рядок дивує: повернена функція про `big` **не згадує**, а масив живе. Усі замикання однієї області ділять **один** контекст; досить, щоб хоч одне з них узяло змінну, — і її триматимуть усі. Лік — четвертий рядок: замкнути лише потрібне число.
+
+Порядок пошуку витоку в реальній програмі:
+
+1. Повторіть дію багато разів (відкрити й закрити вікно) і зніміть **два знімки купи**.
+2. Порівняйте: чого стало більше рівно на кількість повторів?
+3. Дивіться **Retainers** — ланцюжок від кореня. Шукайте перше ваше ім'я: глобальна `Map`, слухач, таймер, замикання.
+4. Розірвіть цю одну стрілку й повторіть.
+
+## 7. Кеш, що віддає пам'ять
+
+Слабкий кеш забуває надто охоче: досить одного збирання. Поєднаймо з невеликим **сильним** колом останніх:
+
+```js
+class SoftCache {
+  #refs = new Map();
+  #recent = new Set();
+  #registry = new FinalizationRegistry((key) => {
+    if (this.#refs.get(key)?.deref() === undefined) this.#refs.delete(key);
+  });
+  constructor(keep) {
+    this.keep = keep;
+  }
+  get(key, create) {
+    let value = this.#refs.get(key)?.deref();
+    if (value === undefined) {
+      value = create(key);
+      this.#refs.set(key, new WeakRef(value));
+      this.#registry.register(value, key);
+    }
+    this.#recent.delete(value);
+    this.#recent.add(value);
+    if (this.#recent.size > this.keep) this.#recent.delete(this.#recent.values().next().value);
+    return value;
+  }
+  get entries() {
+    return [...this.#refs.keys()];
+  }
+}
+let created = 0;
+const load = (key) => ({ key, number: ++created });
+const cache = new SoftCache(2);
+const held = cache.get("a", load);
+for (const key of ["b", "c", "d"]) cache.get(key, load);
+for (let i = 0; i < 5; i++) {
+  await new Promise((resolve) => setTimeout(resolve));
+  gc();
+}
+console.log(cache.entries, created);
+console.log(cache.get("a", load) === held, cache.get("b", load).number);
+```
+
+```text
+▶ [ 'a', 'c', 'd' ] 4
+▶ true 5
+```
+
+`c` і `d` вціліли, бо вони останні; `a` — бо її хтось тримає; `b` зникла й створена наново. На відміну від LRU, такий кеш ніколи не створить **другої копії** того, чим ще користуються.
+
 ## Кілька способів зрозуміти
 
 **1. Як номер телефону знайомого.** Ви не тримаєте людину біля себе, а лише знаєте, як з нею зв'язатися. Поки вона доступна, `deref()` дозвонюється; коли ні — повертає `undefined`. `FinalizationRegistry` — повідомлення від оператора «абонент більше не обслуговується», яке може прийти із запізненням або не прийти зовсім.
@@ -289,6 +465,83 @@ console.log(ref.deref()?.label, leaks);
 **3. Як інструмент рушія, а не мови.** Це інтерфейс до GC: ви отримуєте спостережуваність того, що зазвичай приховано. Тому інструмент небезпечний — він робить програму залежною від деталей конкретного рушія, і його використовують у бібліотеках та інфраструктурі, а не в бізнес-логіці.
 
 **4. Як резервний план для ресурсів.** Основний план — `close()`, `finally`, `using`. Резервний — реєстр, що помітить забутий ресурс і хоча б залогує витік. Хто покладається лише на резервний план, отримує витоки, які проявляються під навантаженням.
+
+### Ключовий приклад: слухач, що не тримає компонент, — трьома способами
+
+```js
+const settle = async () => {
+  for (let i = 0; i < 3; i++) {
+    await new Promise((resolve) => setTimeout(resolve));
+    gc();
+  }
+};
+class Widget {
+  updates = 0;
+  update() {
+    this.updates++;
+  }
+}
+const test = async (subscribe) => {
+  const listeners = new Set();
+  const ref = (() => {
+    const widget = new Widget();
+    subscribe(listeners, widget);
+    return new WeakRef(widget);
+  })();
+  await settle();
+  const leaked = ref.deref() !== undefined;
+  for (const listener of listeners) listener();
+  return { leaked, listeners: listeners.size };
+};
+
+console.log("forgotten:", await test((listeners, widget) => listeners.add(() => widget.update())));
+
+console.log("explicit: ", await test((listeners, widget) => {
+  const listener = () => widget.update();
+  listeners.add(listener);
+  widget.close = () => listeners.delete(listener);
+  widget.close();
+}));
+
+const signals = new WeakMap();
+console.log("signal:   ", await test((listeners, widget) => {
+  const controller = new AbortController();
+  signals.set(widget, controller);
+  const listener = () => widget.update();
+  listeners.add(listener);
+  controller.signal.addEventListener("abort", () => listeners.delete(listener));
+  signals.get(widget).abort();
+}));
+
+console.log("weak:     ", await test((listeners, widget) => {
+  const weak = new WeakRef(widget);
+  const listener = () => {
+    const target = weak.deref();
+    if (target) target.update();
+    else listeners.delete(listener);
+  };
+  listeners.add(listener);
+}));
+```
+
+```text
+▶ forgotten: { leaked: true, listeners: 1 }
+▶ explicit:  { leaked: false, listeners: 0 }
+▶ signal:    { leaked: false, listeners: 0 }
+▶ weak:      { leaked: false, listeners: 0 }
+```
+
+- **Явна відписка** ✓ — передбачувано, спрацьовує вчасно. Перший вибір.
+- **`AbortController`** ✓ — те саме, але один сигнал скасовує всі підписки, таймери й запити разом.
+- **Слабке посилання** ✓ — лише як страховка: доки збирач не прийшов, «мертвий» компонент ще отримує події.
+
+**Урок:** `WeakRef` лікує пам'ять, а не логіку. Якщо після закриття компонент **не повинен** реагувати, покладатися на збирача не можна.
+
+### Передбачте
+
+1. `new WeakRef(5)`. 2. У тому самому рядку коду створили `WeakRef` і викликали `gc()`. Що дасть `deref()`? 3. Чи викличеться колбек `FinalizationRegistry`, якщо процес завершився?
+
+*Міркування:* 1 — `TypeError`. 2 — об'єкт: до кінця завдання він гарантовано живий. 3 — ні, і це дозволено специфікацією.
 
 ## Типові помилки
 
@@ -733,6 +986,53 @@ console.log(log);
 **49.** Напишіть `createObjectTracker()`, що рахує живі екземпляри класів: `track(obj)` збільшує лічильник за `obj.constructor.name` і реєструє об'єкт у `FinalizationRegistry`, колбек якого зменшує лічильник. Перевірте лічильники до й після `gc()`.
 
 **50.** Напишіть асинхронний ресурс з `Symbol.asyncDispose` і використайте його в `await using`: ресурс-«з'єднання» асинхронно закривається при виході з блоку, навіть якщо всередині стався виняток. Виведіть журнал подій.
+
+### Рівень 6. Глибше
+
+**51.** Чому `a ↔ b` без зовнішніх посилань — не витік?
+
+**52.** Обробник згадує лише `id`, але тримає великий `user`. Перепишіть.
+
+```js
+const attach = (user) => {
+  const { id } = user;
+  return () => id;
+};
+console.log(attach({ id: 7, photo: new Array(10) })());
+```
+
+**53.** Чому таймер — корінь?
+
+**54.** `console.log(bigObject)` у браузері — чи може це бути витоком?
+
+**55.** Напишіть перевірку «чи зібрано об'єкт» для тестів — з кількома спробами.
+
+```js
+const check = async (make) => {
+  const ref = new WeakRef(make());
+  for (let i = 0; i < 5 && ref.deref(); i++) await new Promise((r) => setTimeout(r));
+  return ref.deref() === undefined;
+};
+const kept = {};
+console.log(await check(() => kept));
+```
+
+**56.** Чим м'який кеш вигідніший за LRU, коли значення ще використовується?
+
+**57.** Масив `history` росте без кінця. Це витік чи задум?
+
+```js
+const bounded = (limit) => {
+  const list = [];
+  return (x) => {
+    list.push(x);
+    if (list.length > limit) list.shift();
+    return list.length;
+  };
+};
+const add = bounded(3);
+console.log([1, 2, 3, 4, 5].map(add).at(-1));
+```
 
 ### Відповіді
 
@@ -1448,3 +1748,21 @@ console.log(log);
    ▶   'forbidden'
    ▶ ]
    ```
+
+51. Збирач шукає шлях від коренів. Взаємні посилання самі коренем не є, тож обидва об'єкти недосяжні. Проблема циклів була в лічильників посилань.
+
+52. `▶ 7`
+
+53. Список активних таймерів належить середовищу й тримає їхні колбеки, а ті — замикання. Незупинений `setInterval` тримає все, що бачить, вічно.
+
+54. Так: консоль DevTools тримає виведені об'єкти, щоб їх можна було розгорнути. Міряйте пам'ять без журналів або очищайте консоль.
+
+55. `▶ false`
+
+   У справжньому тесті між спробами кличуть `gc()` (Node із `--expose-gc`). Кілька спроб потрібні через правило «живий до кінця завдання».
+
+56. LRU може витіснити запис, а потім створити другу копію того самого. М'який кеш знайде живий об'єкт, доки його тримає хоч хтось.
+
+57. `▶ 3`
+
+   Якщо ніхто не читає старих записів — витік логічний: збирач тут безсилий. Кожна колекція, що живе довго, мусить мати межу.

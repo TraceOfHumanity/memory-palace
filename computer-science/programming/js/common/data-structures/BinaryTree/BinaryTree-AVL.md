@@ -308,6 +308,182 @@ console.log(t.size, [0, 1, 2, 3, 6].map((i) => select(t, i)));
 ▶ 7 [ 3, 7, 19, 21, 88 ]
 ```
 
+## 8. Скільки обертань насправді
+
+Після вставки обертають **щонайбільше один вузол** (одинарне чи подвійне обертання), і далі вгору йти не треба: піддерево повернулося до попередньої висоти. Після видалення обертання може знизити висоту — і хвиля йде далі. Виміряймо:
+
+```js
+const height = (n) => (n ? n.height : 0);
+let rotations = 0;
+const make = (key, left, right) => ({ key, left, right, height: 1 + Math.max(height(left), height(right)) });
+const rotateRight = (n) => (rotations++, make(n.left.key, n.left.left, make(n.key, n.left.right, n.right)));
+const rotateLeft = (n) => (rotations++, make(n.right.key, make(n.key, n.left, n.right.left), n.right.right));
+const balance = (n) => {
+  const tilt = height(n.left) - height(n.right);
+  if (tilt > 1) return rotateRight(height(n.left.left) >= height(n.left.right) ? n : make(n.key, rotateLeft(n.left), n.right));
+  if (tilt < -1) return rotateLeft(height(n.right.right) >= height(n.right.left) ? n : make(n.key, n.left, rotateRight(n.right)));
+  return n;
+};
+const insert = (n, key) => {
+  if (!n) return make(key, null, null);
+  if (key === n.key) return n;
+  return balance(key < n.key ? make(n.key, insert(n.left, key), n.right) : make(n.key, n.left, insert(n.right, key)));
+};
+const least = (n) => (n.left ? least(n.left) : n.key);
+const remove = (n, key) => {
+  if (!n) return null;
+  if (key < n.key) return balance(make(n.key, remove(n.left, key), n.right));
+  if (key > n.key) return balance(make(n.key, n.left, remove(n.right, key)));
+  if (!n.left || !n.right) return n.left ?? n.right;
+  const next = least(n.right);
+  return balance(make(next, n.left, remove(n.right, next)));
+};
+let seed = 6;
+const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+const N = 20_000;
+let root = null;
+let worst = 0;
+for (let i = 0; i < N; i++) {
+  const before = rotations;
+  root = insert(root, random(1e9));
+  worst = Math.max(worst, rotations - before);
+}
+console.log("insert: average", (rotations / N).toFixed(2), "worst", worst, "| height", root.height);
+
+const fibonacci = (h, base = 0) => {
+  if (h <= 0) return null;
+  const size = (k) => (k <= 0 ? 0 : 1 + size(k - 1) + size(k - 2));
+  const key = base + size(h - 1);
+  return make(key, fibonacci(h - 1, base), fibonacci(h - 2, key + 1));
+};
+const sparse = fibonacci(12);
+const rightmost = (n) => (n.right ? rightmost(n.right) : n.key);
+rotations = 0;
+const smaller = remove(sparse, rightmost(sparse));
+console.log("delete from the sparsest tree:", rotations, "rotations, height", sparse.height, "->", smaller.height);
+```
+
+```text
+▶ insert: average 0.70 worst 2 | height 17
+▶ delete from the sparsest tree: 5 rotations, height 12 -> 11
+```
+
+Найрідше дерево — «дерево Фібоначчі»: кожен вузол уже нахилений на межі дозволеного. Одне видалення з короткого боку пускає хвилю обертань до самого кореня.
+
+## 9. Дерево інтервалів: хто перетинається з моїм часом
+
+Є тисячі бронювань, треба знайти всі, що перетинають `[a, b]`. Дерево за **початком** відповідає лише наполовину. Допишемо у вузол **найпізніший кінець** у всьому піддереві — і зможемо відкидати цілі гілки:
+
+```js
+const height = (n) => (n ? n.height : 0);
+const latest = (n) => (n ? n.latest : -Infinity);
+const make = (item, left, right) => ({ item, left, right, height: 1 + Math.max(height(left), height(right)), latest: Math.max(item.end, latest(left), latest(right)) });
+const rotateRight = (n) => make(n.left.item, n.left.left, make(n.item, n.left.right, n.right));
+const rotateLeft = (n) => make(n.right.item, make(n.item, n.left, n.right.left), n.right.right);
+const balance = (n) => {
+  const tilt = height(n.left) - height(n.right);
+  if (tilt > 1) return rotateRight(height(n.left.left) >= height(n.left.right) ? n : make(n.item, rotateLeft(n.left), n.right));
+  if (tilt < -1) return rotateLeft(height(n.right.right) >= height(n.right.left) ? n : make(n.item, n.left, rotateRight(n.right)));
+  return n;
+};
+const insert = (n, item) => {
+  if (!n) return make(item, null, null);
+  return balance(item.start < n.item.start ? make(n.item, insert(n.left, item), n.right) : make(n.item, n.left, insert(n.right, item)));
+};
+let visited = 0;
+const overlapping = function* (n, start, end) {
+  if (!n || n.latest <= start) return;
+  visited++;
+  yield* overlapping(n.left, start, end);
+  if (n.item.start < end && start < n.item.end) yield n.item;
+  if (n.item.start < end) yield* overlapping(n.right, start, end);
+};
+let root = null;
+for (const [name, start, end] of [["yoga", 7, 8], ["standup", 9, 10], ["review", 9, 12], ["lunch", 13, 14], ["demo", 15, 16]]) root = insert(root, { name, start, end });
+console.log([...overlapping(root, 9.5, 13)].map((x) => x.name));
+
+let seed = 3;
+const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+const items = Array.from({ length: 5000 }, () => {
+  const start = random(1_000_000);
+  return { start, end: start + 1 + random(200) };
+});
+const big = items.reduce(insert, null);
+visited = 0;
+const found = [...overlapping(big, 500_000, 500_500)];
+console.log(found.length === items.filter((x) => x.start < 500_500 && 500_000 < x.end).length, "visited below 60 of 5000:", visited < 60);
+```
+
+```text
+▶ [ 'standup', 'review' ]
+▶ true visited below 60 of 5000: true
+```
+
+Дві відсічки: «у цьому піддереві все закінчилося раніше» (`latest`) і «праворуч усе почнеться пізніше» (`start`). Порожніх відвідин — O(log n), решта — знайдені.
+
+**Загальне правило доповнення:** поле можна додати, якщо воно обчислюється з **самого вузла й двох дітей**. Тоді обертання оновлює його саме — тут це робить `make`.
+
+## 10. Склеїти й розрізати
+
+Дерева можна з'єднувати цілими. `join(ліве, ключ, праве)` спускається вищим деревом, доки висоти не зрівняються, і вставляє там:
+
+```js
+const height = (n) => (n ? n.height : 0);
+const make = (key, left, right) => ({ key, left, right, height: 1 + Math.max(height(left), height(right)) });
+const rotateRight = (n) => make(n.left.key, n.left.left, make(n.key, n.left.right, n.right));
+const rotateLeft = (n) => make(n.right.key, make(n.key, n.left, n.right.left), n.right.right);
+const balance = (n) => {
+  const tilt = height(n.left) - height(n.right);
+  if (tilt > 1) return rotateRight(height(n.left.left) >= height(n.left.right) ? n : make(n.key, rotateLeft(n.left), n.right));
+  if (tilt < -1) return rotateLeft(height(n.right.right) >= height(n.right.left) ? n : make(n.key, n.left, rotateRight(n.right)));
+  return n;
+};
+const join = (left, key, right) => {
+  if (height(left) > height(right) + 1) return balance(make(left.key, left.left, join(left.right, key, right)));
+  if (height(right) > height(left) + 1) return balance(make(right.key, join(left, key, right.left), right.right));
+  return make(key, left, right);
+};
+const split = (n, key) => {
+  if (!n) return [null, false, null];
+  if (key === n.key) return [n.left, true, n.right];
+  if (key < n.key) {
+    const [a, found, b] = split(n.left, key);
+    return [a, found, join(b, n.key, n.right)];
+  }
+  const [a, found, b] = split(n.right, key);
+  return [join(n.left, n.key, a), found, b];
+};
+const union = (a, b) => {
+  if (!a || !b) return a ?? b;
+  const [left, , right] = split(b, a.key);
+  return join(union(a.left, left), a.key, union(a.right, right));
+};
+const insert = (root, key) => {
+  const [left, , right] = split(root, key);
+  return join(left, key, right);
+};
+const keys = (n) => (n ? [...keys(n.left), n.key, ...keys(n.right)] : []);
+const valid = (n) => !n || (Math.abs(height(n.left) - height(n.right)) <= 1 && valid(n.left) && valid(n.right));
+const from = (list) => list.reduce(insert, null);
+
+const odd = from([1, 3, 5, 7, 9]);
+const small = from([1, 2, 3, 4]);
+console.log(keys(union(odd, small)).join(" "));
+const wide = from(Array.from({ length: 1000 }, (_, i) => i * 3));
+const both = union(wide, from(Array.from({ length: 1000 }, (_, i) => i * 5)));
+console.log(valid(both), keys(both).length, both.height);
+const [low, exact, high] = split(both, 1500);
+console.log(keys(low).at(-1), exact, keys(high)[0], valid(low) && valid(high));
+```
+
+```text
+▶ 1 2 3 4 5 7 9
+▶ true 1800 12
+▶ 1497 true 1503 true
+```
+
+Вставка, видалення, об'єднання, перетин, видалення діапазону — усе через `split` і `join`. Об'єднання множин розміром `m` і `n` (де `m ≤ n`) коштує O(m·log(n/m + 1)) — краще і за поелементну вставку, і за повне злиття. До того ж дві гілки `union` незалежні: їх можна рахувати паралельно.
+
 ## Кілька способів зрозуміти
 
 **1. Як «майже ідеальна» форма.** Ідеально збалансоване дерево після кожної вставки довелося б перебудовувати повністю. AVL дозволяє невеликий перекіс — різницю висот 1 — і саме ця свобода робить відновлення локальним і дешевим, а висоту лишає логарифмічною.
@@ -317,6 +493,78 @@ console.log(t.size, [0, 1, 2, 3, 6].map((i) => select(t, i)));
 **3. Як дерево Фібоначчі.** Найгірше AVL-дерево — дерево Фібоначчі, у якого кожен вузол має піддерева висот h − 1 і h − 2. Кількість вузлів у ньому росте як числа Фібоначчі, тобто експоненційно від висоти, а значить висота логарифмічна від кількості вузлів.
 
 **4. Як рекурсія з «післяобробкою».** Вставка й видалення — звичайна рекурсія BST, а балансування — те, що робиться на виході з кожного рекурсивного виклику: оновити висоту, перевірити баланс, за потреби повернути. Корінь піддерева може змінитися, тому кожен виклик повертає новий корінь, а батько перепризначає `n.left = ...` чи `n.right = ...`.
+
+### Ключовий приклад: перше вільне місце після заданого — трьома способами
+
+Зайняті місця 1–8 із пропусками; знайти найменше вільне, не менше за `x`.
+
+```js
+const taken = [1, 2, 3, 5, 6, 8];
+
+const inSet = new Set(taken);
+const withSet = (x) => {
+  while (inSet.has(x)) x++;
+  return x;
+};
+
+const withArray = (x) => {
+  const from = taken.findIndex((seat) => seat >= x);
+  if (from === -1) return x;
+  let low = from;
+  let high = taken.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (taken[middle] - (middle - from) === x) low = middle + 1;
+    else high = middle;
+  }
+  return x + (low - from);
+};
+
+const build = (low, high) => {
+  if (low >= high) return null;
+  const middle = (low + high) >> 1;
+  const left = build(low, middle);
+  const right = build(middle + 1, high);
+  return { key: taken[middle], left, right, size: 1 + (left?.size ?? 0) + (right?.size ?? 0) };
+};
+const root = build(0, taken.length);
+const rank = (n, x) => (!n ? 0 : x <= n.key ? rank(n.left, x) : 1 + (n.left?.size ?? 0) + rank(n.right, x));
+const withTree = (x) => {
+  const before = rank(root, x);
+  let answer = x;
+  for (let n = root, skipped = 0; n; ) {
+    const index = skipped + (n.left?.size ?? 0);
+    if (index >= before && n.key - (index - before) === x) {
+      answer = n.key + 1;
+      skipped = index + 1;
+      n = n.right;
+    } else if (index < before) {
+      skipped = index + 1;
+      n = n.right;
+    } else n = n.left;
+  }
+  return answer;
+};
+for (const find of [withSet, withArray, withTree]) console.log(find.name.padEnd(9), [1, 4, 5, 8, 20].map(find).join(" "));
+```
+
+```text
+▶ withSet   4 4 7 9 20
+▶ withArray 4 4 7 9 20
+▶ withTree  4 4 7 9 20
+```
+
+- **Множина** ✓ — перше, що варто написати. Погано, лише коли зайнятих поспіль дуже багато.
+- **Впорядкований масив** ✓ — O(log n) на пошук, але бронювання коштує O(n) зсувів.
+- **Дерево з розмірами** ✓ — O(log n) і на пошук, і на зміну.
+
+**Урок:** `ключ − номер` не змінюється, доки числа йдуть поспіль. Такі **монотонні підказки** і роблять двійковий пошук можливим там, де, здавалося б, треба перебирати.
+
+### Передбачте
+
+1. Вставили у AVL ключі 1, 2, 3. Хто корінь? 2. Чи може AVL-дерево з 4 вузлів мати висоту 4? 3. Після вставки висота дерева зросла. Чи було обертання?
+
+*Міркування:* 1 — `2`. 2 — ні: для висоти 4 треба щонайменше 7. 3 — ні: обертання після вставки повертає висоту піддерева до попередньої.
 
 ## Типові помилки
 
@@ -789,6 +1037,61 @@ console.log(t.key, inorderKeys(t).join(""), isAVL(t).ok);
 **49.** Реалізуйте `AVLMultiset` — AVL-дерево з лічильником повторів у вузлі та розміром піддерева (з урахуванням повторів), з методами `add(x)`, `remove(x)` (одне входження), `count(x)`, `rank(x)` (кількість елементів < x), `select(k)` (k-й найменший з 0, з повторами) і `median()`. Перевірте на ковзному вікні медіан проти сортування.
 
 **50.** Порівняйте AVL-дерево з простим BST на 20 000 відсортованих вставок і 20 000 пошуків: виведіть висоти, середню кількість порівнянь на пошук для обох і чи AVL робить у сотні разів менше порівнянь. (Простий BST будуйте ітеративно, щоб не переповнити стек.)
+
+### Рівень 7. Глибше
+
+**51.** Найменша кількість вузлів AVL-дерева висоти від 1 до 8?
+
+```js
+const n = [0, 1];
+for (let h = 2; h <= 8; h++) n.push(n[h - 1] + n[h - 2] + 1);
+console.log(n.slice(1).join(" "));
+```
+
+**52.** Чи однаковий набір ключів завжди дає те саме AVL-дерево?
+
+**53.** Чи можна доповнити вузол **медіаною** піддерева?
+
+**54.** Доповніть вузол найменшою різницею між сусідніми ключами.
+
+```js
+const leaf = { min: Infinity, max: -Infinity, gap: Infinity };
+const make = (k, l = leaf, r = leaf) => ({
+  min: Math.min(k, l.min),
+  max: Math.max(k, r.max),
+  gap: Math.min(l.gap, r.gap, k - l.max, r.min - k),
+});
+console.log(make(10, make(3, leaf, make(7)), make(12, leaf, make(20))).gap);
+```
+
+**55.** Скільки найбільше одночасних зустрічей?
+
+```js
+const peak = (list) => {
+  let now = 0,
+    best = 0;
+  for (const [, d] of list
+    .flatMap(([a, b]) => [
+      [a, 1],
+      [b, -1],
+    ])
+    .sort((x, y) => x[0] - y[0] || x[1] - y[1]))
+    best = Math.max(best, (now += d));
+  return best;
+};
+console.log(
+  peak([
+    [9, 11],
+    [10, 12],
+    [11, 13],
+    [10, 11],
+  ]),
+);
+```
+
+**56.** Чому `join` дешевший за вставку всіх ключів меншого дерева?
+
+**57.** Чи збережеться AVL-властивість, якщо кореню дозволити різницю 2?
 
 ### Відповіді
 
@@ -1346,3 +1649,21 @@ console.log(t.key, inorderKeys(t).join(""), isAVL(t).ok);
    ```text
    ▶ 15 20000 13.4 10000.5 true
    ```
+
+51. `▶ 1 2 4 7 12 20 33 54`
+
+52. Ні: форма залежить від порядку вставок. `2, 1, 3, 4` і `3, 2, 4, 1` мають різні корені, хоч обидва правильні. Тому порівнювати треба обходи, а не форми.
+
+53. Напряму — ні: медіана не виводиться з медіан дітей. Але можна зберігати **розмір** і знаходити медіану за O(log n) як елемент із номером `size / 2`.
+
+54. `▶ 2`
+
+   Сусіди ключа вузла — максимум лівого й мінімум правого піддерева; усе обчислюється з дітей.
+
+55. `▶ 3`
+
+   Для разового питання досить сортування подій. Дерево інтервалів потрібне, коли бронювання додають і питають упереміш.
+
+56. Він торкається лише шляху, на якому висоти різняться: O(|h₁ − h₂|). Кожна вставка — O(log n), і їх `m`.
+
+57. Висота зросте максимум на одиницю, і межа O(log n) лишиться. Саме такі послаблення (relaxed AVL, WAVL) зменшують кількість обертань під час видалення.

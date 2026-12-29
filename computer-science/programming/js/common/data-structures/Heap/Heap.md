@@ -505,6 +505,305 @@ console.log(order);
 
 Варіанти: **d-арна купа** (кожен вузол має d дітей) — нижче дерево, швидші `push` і decrease-key, повільніший `pop`; корисна в Дейкстрі на щільних графах. **Біноміальна** і **фібоначчієва** купи підтримують злиття куп і decrease-key за O(1) амортизовано, але на практиці рідко швидші за двійкову. **Купа на `TypedArray`** для чисел — без об'єктів і з чудовою локальністю.
 
+## 7. Чому побудова лінійна: порахуймо роботу
+
+Просіяти вузол униз коштує не `log n`, а **висоту під ним**. А в дереві половина вузлів — листя з висотою 0, чверть — висотою 1, восьма — 2… Сума `n · (1/4 + 2/8 + 3/16 + …)` не перевищує `n`.
+
+```js
+const build = (n, order) => {
+  const list = Array.from({ length: n }, (_, i) => order(i, n));
+  let swaps = 0;
+  const down = (i) => {
+    while (true) {
+      let least = i;
+      for (const child of [2 * i + 1, 2 * i + 2]) if (child < n && list[child] < list[least]) least = child;
+      if (least === i) return;
+      [list[i], list[least]] = [list[least], list[i]];
+      swaps++;
+      i = least;
+    }
+  };
+  for (let i = (n >> 1) - 1; i >= 0; i--) down(i);
+  const heapify = swaps;
+  swaps = 0;
+  const heap = [];
+  for (let i = 0; i < n; i++) {
+    let at = heap.push(order(i, n)) - 1;
+    while (at > 0 && heap[at] < heap[(at - 1) >> 1]) {
+      [heap[at], heap[(at - 1) >> 1]] = [heap[(at - 1) >> 1], heap[at]];
+      at = (at - 1) >> 1;
+      swaps++;
+    }
+  }
+  return { n, heapify, inserts: swaps };
+};
+const descending = (i, n) => n - i;
+console.table([1000, 10_000, 100_000].map((n) => build(n, descending)));
+```
+
+```text
+▶ ┌─────────┬────────┬─────────┬─────────┐
+▶ │ (index) │ n      │ heapify │ inserts │
+▶ ├─────────┼────────┼─────────┼─────────┤
+▶ │ 0       │ 1000   │ 992     │ 7987    │
+▶ │ 1       │ 10000  │ 9992    │ 113631  │
+▶ │ 2       │ 100000 │ 99990   │ 1468946 │
+▶ └─────────┴────────┴─────────┴─────────┘
+```
+
+На спадних даних побудова робить менше ніж `n` обмінів, а вставки по одній — понад `n · log n − 2n`. Різниця в напрямку: вниз далеко йдуть **одиниці** (корінь), а вгору — **половина** (листя).
+
+## 8. Нижня межа: чому краще не вийде
+
+Чи буває черга з пріоритетом, де і `push`, і `pop` — O(1)? На порівняннях — ні. Покладіть `n` чисел і вийміть усі: вийшло **сортування**, а воно потребує щонайменше `log₂(n!) ≈ n·log n` порівнянь.
+
+```js
+const log2Factorial = (n) => Array.from({ length: n }, (_, i) => Math.log2(i + 1)).reduce((a, b) => a + b, 0);
+
+let compares = 0;
+const popSimple = (heap) => {
+  const top = heap[0];
+  const last = heap.pop();
+  if (heap.length === 0) return top;
+  let i = 0;
+  while (2 * i + 1 < heap.length) {
+    let child = 2 * i + 1;
+    if (child + 1 < heap.length && (compares++, heap[child + 1] < heap[child])) child++;
+    if ((compares++, last <= heap[child])) break;
+    heap[i] = heap[child];
+    i = child;
+  }
+  heap[i] = last;
+  return top;
+};
+const popBottomUp = (heap) => {
+  const top = heap[0];
+  const last = heap.pop();
+  if (heap.length === 0) return top;
+  let i = 0;
+  while (2 * i + 1 < heap.length) {
+    let child = 2 * i + 1;
+    if (child + 1 < heap.length && (compares++, heap[child + 1] < heap[child])) child++;
+    heap[i] = heap[child];
+    i = child;
+  }
+  while (i > 0 && (compares++, last < heap[(i - 1) >> 1])) {
+    heap[i] = heap[(i - 1) >> 1];
+    i = (i - 1) >> 1;
+  }
+  heap[i] = last;
+  return top;
+};
+const N = 10_000;
+let seed = 3;
+const sortedByHeap = (pop) => {
+  const heap = Array.from({ length: N }, () => (seed = (seed * 48271) % 2147483647)).sort((a, b) => a - b);
+  compares = 0;
+  let ordered = true;
+  for (let last = -1; heap.length; ) {
+    const next = pop(heap);
+    ordered &&= last <= next;
+    last = next;
+  }
+  return ordered;
+};
+console.log("minimum:  ", Math.round(log2Factorial(N)));
+console.log("simple:   ", sortedByHeap(popSimple), compares);
+console.log("bottom-up:", sortedByHeap(popBottomUp), compares);
+```
+
+```text
+▶ minimum:   118458
+▶ simple:    true 216683
+▶ bottom-up: true 121030
+```
+
+Хитрість другого варіанта: останній елемент — майже завжди великий, тож спершу спускаємо **дірку** до самого низу (одне порівняння на рівень), а потім трохи піднімаємо його. Порівнянь майже вдвічі менше, і вони близько до теоретичного мінімуму. Python (`heapq`) робить саме так, бо порівняння там дороге.
+
+Межу обходять, лише **не порівнюючи**: якщо пріоритети — малі цілі числа, досить масиву черг за пріоритетом.
+
+## 9. Купа, що вміє зливатися
+
+Злити дві двійкові купи — O(n). **Парна купа** (pairing heap) робить це за одне порівняння: менший корінь стає батьком більшого. Усі інші дії — через злиття:
+
+```js
+class PairingHeap {
+  root = null;
+  size = 0;
+  static #link(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    if (b.key < a.key) [a, b] = [b, a];
+    b.previous = a;
+    b.next = a.child;
+    if (a.child) a.child.previous = b;
+    a.child = b;
+    return a;
+  }
+  push(key, value = key) {
+    const node = { key, value, child: null, next: null, previous: null };
+    this.root = PairingHeap.#link(this.root, node);
+    this.size++;
+    return node;
+  }
+  pop() {
+    const top = this.root;
+    if (!top) return undefined;
+    const pairs = [];
+    for (let node = top.child; node; ) {
+      const first = node;
+      const second = node.next;
+      node = second?.next ?? null;
+      for (const one of [first, second]) if (one) one.previous = one.next = null;
+      pairs.push(PairingHeap.#link(first, second));
+    }
+    this.root = pairs.reduceRight((heap, pair) => PairingHeap.#link(pair, heap), null);
+    this.size--;
+    return top.value;
+  }
+  decrease(node, key) {
+    if (key > node.key) throw new RangeError("Key can only decrease");
+    node.key = key;
+    if (node === this.root) return;
+    if (node.previous.child === node) node.previous.child = node.next;
+    else node.previous.next = node.next;
+    if (node.next) node.next.previous = node.previous;
+    node.previous = node.next = null;
+    this.root = PairingHeap.#link(this.root, node);
+  }
+  merge(other) {
+    this.root = PairingHeap.#link(this.root, other.root);
+    this.size += other.size;
+    other.root = null;
+    other.size = 0;
+    return this;
+  }
+}
+const morning = new PairingHeap();
+const evening = new PairingHeap();
+for (const x of [5, 9, 7]) morning.push(x);
+const late = evening.push(8, "late job");
+evening.push(6);
+const all = morning.merge(evening);
+all.decrease(late, 1);
+console.log(Array.from({ length: all.size }, () => all.pop()).join(" "));
+
+let seed = 8;
+const random = () => (seed = (seed * 48271) % 2147483647) % 1000;
+const heap = new PairingHeap();
+const handles = Array.from({ length: 2000 }, () => heap.push(random()));
+for (const handle of handles.slice(0, 500)) heap.decrease(handle, Math.floor(handle.key / 2));
+const keys = handles.map((handle) => handle.key).sort((a, b) => a - b);
+let same = true;
+for (const key of keys) {
+  same &&= heap.root.key === key;
+  heap.pop();
+}
+console.log(same);
+```
+
+```text
+▶ late job 5 6 7 9
+▶ true
+```
+
+| | Двійкова | Парна | Фібоначчі |
+|---|---|---|---|
+| `push` | O(log n) | O(1) | O(1) |
+| `pop` | O(log n) | O(log n) амортизовано | O(log n) амортизовано |
+| зменшити ключ | O(log n), треба знати місце | дуже швидко, ≤ O(log n) амортизовано | O(1) амортизовано |
+| злити | O(n) | O(1) | O(1) |
+| на практиці | масив, швидка | проста, добра | повільна через накладні |
+
+Для Дейкстри на мапі виграє зазвичай звичайна купа з **ледачим видаленням**: кладемо новий запис, а застарілий пропускаємо, коли вийде.
+
+## 10. Купа як двигун жадібних алгоритмів
+
+Багато задач зводяться до «щоразу бери найкраще з доступного». Купа й дає це «найкраще»:
+
+```js
+class MinHeap {
+  #list = [];
+  constructor(key = (x) => x) {
+    this.key = key;
+  }
+  get size() {
+    return this.#list.length;
+  }
+  peek = () => this.#list[0];
+  push(item) {
+    let i = this.#list.push(item) - 1;
+    while (i > 0 && this.key(item) < this.key(this.#list[(i - 1) >> 1])) {
+      this.#list[i] = this.#list[(i - 1) >> 1];
+      i = (i - 1) >> 1;
+    }
+    this.#list[i] = item;
+  }
+  pop() {
+    const top = this.#list[0];
+    const last = this.#list.pop();
+    if (this.#list.length === 0) return top;
+    let i = 0;
+    while (2 * i + 1 < this.#list.length) {
+      let child = 2 * i + 1;
+      if (child + 1 < this.#list.length && this.key(this.#list[child + 1]) < this.key(this.#list[child])) child++;
+      if (this.key(last) <= this.key(this.#list[child])) break;
+      this.#list[i] = this.#list[child];
+      i = child;
+    }
+    this.#list[i] = last;
+    return top;
+  }
+}
+const rooms = (meetings) => {
+  const ends = new MinHeap();
+  let most = 0;
+  for (const [start, end] of meetings.toSorted((a, b) => a[0] - b[0])) {
+    while (ends.size && ends.peek() <= start) ends.pop();
+    ends.push(end);
+    most = Math.max(most, ends.size);
+  }
+  return most;
+};
+console.log("rooms:", rooms([[9, 11], [10, 12], [11, 13], [10, 11]]));
+
+const bestJobs = (jobs) => {
+  const chosen = new MinHeap((job) => job.pay);
+  for (const job of jobs.toSorted((a, b) => a.deadline - b.deadline)) {
+    chosen.push(job);
+    if (chosen.size > job.deadline) chosen.pop();
+  }
+  return Array.from({ length: chosen.size }, () => chosen.pop().name).sort().join("");
+};
+console.log("jobs:", bestJobs([{ name: "A", deadline: 1, pay: 10 }, { name: "B", deadline: 1, pay: 40 }, { name: "C", deadline: 2, pay: 30 }, { name: "D", deadline: 3, pay: 5 }]));
+
+const refuels = (distance, tank, stations) => {
+  const passed = new MinHeap((fuel) => -fuel);
+  let stops = 0;
+  let i = 0;
+  while (tank < distance) {
+    while (i < stations.length && stations[i][0] <= tank) passed.push(stations[i++][1]);
+    if (!passed.size) return -1;
+    tank += passed.pop();
+    stops++;
+  }
+  return stops;
+};
+console.log("refuels:", refuels(100, 10, [[10, 60], [20, 30], [30, 30], [60, 40]]));
+```
+
+```text
+▶ rooms: 3
+▶ jobs: BCD
+▶ refuels: 2
+```
+
+- **Кімнати**: купа часів завершення — «хто звільниться найраніше».
+- **Роботи до строку**: беремо все, а коли не вміщається, **відмовляємося від найдешевшої**. Пожалкувати про рішення дешево.
+- **Заправки**: їдемо, не думаючи; коли пальне скінчилося — «заднім числом» заправляємося там, де було найбільше.
+
+Спільна ідея двох останніх — **відкладене рішення**: купа пам'ятає можливості, доки не доведеться вибрати.
+
 ## Кілька способів зрозуміти
 
 **1. Як турнірна сітка.** У кожному «матчі» батько — переможець серед себе й дітей; чемпіон — у корені. Коли чемпіон іде, на його місце ставлять когось знизу, і той «програє» матчі, поки не опуститься на своє місце; новачок, навпаки, «виграє» матчі, піднімаючись угору.
@@ -514,6 +813,66 @@ console.log(order);
 **3. Як дерево, що живе в масиві.** Повне двійкове дерево однозначно нумерується по рівнях, тому батьки й діти знаходяться арифметикою індексів. Немає вказівників, немає виділень пам'яті на вузол, сусіди лежать поруч — звідси швидкість купи на практиці.
 
 **4. Як «черга з VIP-обслуговуванням».** Звичайна черга видає за часом надходження, черга з пріоритетом — за важливістю. Додайте до пріоритету час надходження як другий ключ, і отримаєте справедливу чергу серед рівних.
+
+### Ключовий приклад: п'ять найдешевших зі ста тисяч — трьома способами
+
+```js
+let seed = 2;
+const prices = Array.from({ length: 100_000 }, () => (seed = (seed * 48271) % 2147483647) % 1_000_000);
+
+console.log("sort:  ", prices.toSorted((a, b) => a - b).slice(0, 5));
+
+const kept = [];
+let replaced = 0;
+const down = (i) => {
+  while (2 * i + 1 < kept.length) {
+    let child = 2 * i + 1;
+    if (child + 1 < kept.length && kept[child + 1] > kept[child]) child++;
+    if (kept[i] >= kept[child]) return;
+    [kept[i], kept[child]] = [kept[child], kept[i]];
+    i = child;
+  }
+};
+for (const price of prices) {
+  if (kept.length < 5) {
+    kept.push(price);
+    if (kept.length === 5) for (const i of [1, 0]) down(i);
+  } else if (price < kept[0]) {
+    kept[0] = price;
+    down(0);
+    replaced++;
+  }
+}
+console.log("heap:  ", kept.toSorted((a, b) => a - b), "replacements:", replaced);
+
+const select = (list, k) => {
+  const pivot = list[list.length >> 1];
+  const less = list.filter((x) => x < pivot);
+  const equal = list.filter((x) => x === pivot);
+  if (k <= less.length) return select(less, k);
+  if (k <= less.length + equal.length) return [...less, ...equal].slice(0, k);
+  return [...less, ...equal, ...select(list.filter((x) => x > pivot), k - less.length - equal.length)];
+};
+console.log("select:", select(prices, 5).toSorted((a, b) => a - b));
+```
+
+```text
+▶ sort:   [ 10, 46, 48, 72, 73 ]
+▶ heap:   [ 10, 46, 48, 72, 73 ] replacements: 57
+▶ select: [ 10, 46, 48, 72, 73 ]
+```
+
+- **Сортування** ✓ — один рядок, O(n log n). Для ста тисяч — непомітно.
+- **Купа на `k`** ✓ — O(n log k) і O(k) пам'яті, працює на **потоці**. Замін зовсім мало: дедалі рідше трапляється щось дешевше.
+- **Швидкий вибір** ✓ — O(n) у середньому, якщо дані вже в пам'яті.
+
+Для найменших потрібна **максимальна** купа: на вершині — найгірший із обраних, кандидат на виліт. **Урок:** питайте не «де найкращий?», а «**хто вилетить першим?**»
+
+### Передбачте
+
+1. Чи може найбільший елемент мінімальної купи бути на передостанньому рівні? 2. `[1, 5, 2, 6, 7, 3]` — купа? 3. Скільки порівнянь треба, щоб знайти другий найменший елемент готової купи?
+
+*Міркування:* 1 — так, якщо він лист: останній рівень може бути неповним. 2 — так: діти вузла `1` — `5` і `2`, вузла `5` — `6` і `7`, вузла `2` — `3`. 3 — одне: це менша з двох дітей кореня.
 
 ## Типові помилки
 
@@ -1045,6 +1404,103 @@ console.log(kPairs([1, 7, 11], [2, 4, 6], 3), kPairs([1, 1, 2], [1, 2, 3], 2));
 **49.** Реалізуйте d-арну мінімальну купу (параметр `d`) з лічильником порівнянь і порівняйте кількість порівнянь для d = 2, 4, 8 на сценарії «50 000 вставок, потім 50 000 вийнять» і на сценарії, де вставок у 10 разів більше, ніж вийнять. Перевірте, що всі варіанти дають однаковий порядок.
 
 **50.** Напишіть `slidingWindowMedian(nums, k)` на двох купах з лінивим видаленням (лічильник «до видалення» в `Map` і підтримка «реальних» розмірів). Перевірте проти наївного рішення (сортування кожного вікна) на 2 000 випадкових чисел з k = 1, 2, 7, 50.
+
+### Рівень 6. Глибше
+
+**51.** Скільки елементів мають висоту 0, 1, 2 у купі з 1000 вузлів?
+
+```js
+const n = 1000;
+const height = (i) => (2 * i + 1 < n ? 1 + height(2 * i + 1) : 0);
+const by = Map.groupBy(Array(n).keys(), height);
+console.log([0, 1, 2, 3].map((h) => by.get(h).length));
+```
+
+**52.** Перевірте, чи масив є мінімальною купою.
+
+```js
+const isHeap = (a) => a.every((x, i) => i === 0 || a[(i - 1) >> 1] <= x);
+console.log(isHeap([1, 5, 2, 6, 7, 3]), isHeap([1, 5, 2, 4]));
+```
+
+**53.** Чи завжди відсортований масив — купа? А навпаки?
+
+**54.** З'єднайте мотузки найдешевше: ціна з'єднання — сума довжин.
+
+```js
+const cost = (list) => {
+  const h = [...list];
+  let sum = 0;
+  while (h.length > 1) {
+    h.sort((a, b) => a - b);
+    const x = h.shift() + h.shift();
+    sum += x;
+    h.push(x);
+  }
+  return sum;
+};
+console.log(cost([4, 3, 2, 6]));
+```
+
+**55.** Чому ледаче видалення в Дейкстрі не псує відповіді?
+
+**56.** `k`-й найменший елемент матриці, де рядки й стовпці впорядковані.
+
+```js
+const kth = (m, k) => {
+  const h = m.map((r, i) => [r[0], i, 0]);
+  for (;;) {
+    h.sort((a, b) => a[0] - b[0]);
+    const [x, i, j] = h.shift();
+    if (--k === 0) return x;
+    if (j + 1 < m[i].length) h.push([m[i][j + 1], i, j + 1]);
+  }
+};
+console.log(
+  kth(
+    [
+      [1, 5, 9],
+      [10, 11, 13],
+      [12, 13, 15],
+    ],
+    8,
+  ),
+);
+```
+
+**57.** Рознесіть літери, щоб однакові не стояли поруч.
+
+```js
+const spread = (s) => {
+  const n = new Map();
+  for (const c of s) n.set(c, (n.get(c) ?? 0) + 1);
+  let out = "",
+    held = null;
+  while (n.size) {
+    const [c, k] = [...n].reduce((a, b) => (b[1] > a[1] ? b : a));
+    out += c;
+    n.delete(c);
+    if (held) n.set(...held);
+    held = k > 1 ? [c, k - 1] : null;
+  }
+  return held ? null : out;
+};
+console.log(spread("aaabbc"), spread("aaab"));
+```
+
+**58.** Пріоритети — цілі від 0 до 9. Зробіть чергу з O(1) на все.
+
+```js
+const create = () => {
+  const q = Array.from({ length: 10 }, () => []);
+  return { push: (p, x) => q[p].push(x), pop: () => q.find((l) => l.length)?.shift() };
+};
+const q = create();
+q.push(5, "b");
+q.push(1, "a");
+q.push(5, "c");
+console.log(q.pop(), q.pop(), q.pop(), q.pop());
+```
 
 ### Відповіді
 
@@ -1643,3 +2099,27 @@ console.log(kPairs([1, 7, 11], [2, 4, 6], 3), kPairs([1, 1, 2], [1, 2, 3], 2));
    ```text
    ▶ [ 1, -1, -1, 3, 5, 6 ] true
    ```
+
+51. `▶ [ 500, 250, 125, 63 ]`
+
+52. `▶ true false`
+
+53. Відсортований — так: батько стоїть лівіше й не більший. Навпаки — ні: брати не впорядковані.
+
+54. `▶ 29`
+
+   Те саме, що коди Гаффмана: дві найменші зливаються першими, бо їхня довжина рахуватиметься найчастіше. Для довгих списків замість `sort` беріть купу.
+
+55. Застарілий запис має більшу відстань, ніж уже відома. Коли він вийде з купи, порівняння `d > best[v]` викидає його. Купа лише трохи більша: до E записів замість V.
+
+56. `▶ 13`
+
+   Злиття впорядкованих рядків: кожен виставляє свого найменшого.
+
+57. `▶ abacba null`
+
+   Щоразу береться найчастіша літера, крім щойно використаної.
+
+58. `▶ a b c undefined`
+
+   Десять перевірок — стала. `shift` на довгих чергах замініть індексом голови.

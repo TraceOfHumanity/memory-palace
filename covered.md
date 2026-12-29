@@ -21,7 +21,7 @@
 ### Структури даних JavaScript
 
 - **Статус:** повністю покрито (2026-12-12).
-- **Де:** [computer-science/programming/js/common/data-structures](computer-science/programming/js/common/data-structures/Структури%20даних%20—%20зміст.md) — 28 нотаток і зміст з порядком вивчення.
+- **Де:** [computer-science/programming/js/common/data-structures](computer-science/programming/js/common/data-structures/Структури%20даних%20—%20зміст.md) — 30 нотаток і зміст з порядком вивчення; 2026-12-29 кожну поглиблено (внутрішня будова, доведення, ключовий приклад трьома способами, рівень задач «Глибше»).
 
 Кожна структура нижче покрита повністю: пояснення, «Кілька способів зрозуміти», «Типові помилки», шпаргалка й 50 перевірених задач.
 
@@ -53,6 +53,8 @@
 - **LRU-кеш** (2026-12-11): [LRU-cache.md](computer-science/programming/js/common/data-structures/LRU-cache/LRU-cache.md) — LRU на `Map` і на хеш-таблиці з двозв'язним списком, політики витіснення (FIFO, LFU, TTL, CLOCK, 2Q, ARC, W-TinyLFU), сканування і алгоритм Беладі, мемоізація, тиснява кешу й дедуплікація промісів, `WeakMap`/`WeakRef`-кеші, LFU за O(1), кеш з обмеженням розміру, асинхронний кеш з TTL, 2Q.
 - **Список із пропусками (skip list)** (2026-12-12): [SkipList.md](computer-science/programming/js/common/data-structures/SkipList/SkipList.md) — рівні-«експрес-лінії», випадкова висота і параметр p, пошук з масивом update, вставка й видалення, оцінка O(log n) в середньому, діапазони, індексований skip list (ранг, k-й елемент), Redis ZSET, MemTable у LSM, конкурентність, порівняння з деревами, злиття за O(n + m).
 - **Фільтр Блума** (2026-12-12): [BloomFilter.md](computer-science/programming/js/common/data-structures/BloomFilter/BloomFilter.md) — бітовий масив і k хешів, «точно немає / можливо, є», подвійне хешування, FNV-1a з фіналізатором, формули m, k і похибки, переповнення й масштабований фільтр, об'єднання OR, LSM-сховища, кеш одного попадання, лічильний і розділений фільтри, Count-Min Sketch.
+- **Персистентні структури** (2026-12-29): [Persistent.md](computer-science/programming/js/common/data-structures/Persistent/Persistent.md) — копіювання шляху, вектор на 32 гілки, HAMT, перехідний режим, різниця версій за посиланнями, дерево Меркла і Git, скасування.
+- **Буфери тексту** (2026-12-29): [Rope.md](computer-science/programming/js/common/data-structures/Rope/Rope.md) — буфер із проміжком, таблиця шматків, канат зі `split`/`join`, рядки й позиції, перенесення правок двох авторів.
 
 ### Регулярні вирази
 
@@ -372,6 +374,34 @@
 
 - **Асинхронний код** (2026-12-29): [asynchronous.md](computer-science/programming/js/common/asynchronous/asynchronous.md) — цикл подій, стани проміса й прив'язування, `then`/`catch`/`finally`, такти мікрозадач, `async`/`await`, необроблені відхилення, комбінатори, граф залежностей, обмежена одночасність і семафор, гонки й замок, скасування й структурована конкурентність, таймаути й повтори, асинхронні генератори, `await using`, воркери, `fetch`, власний проміс, тести.
 
+### WebAssembly
+
+- **Статус:** повністю покрито (2026-12-29).
+- **Де:** [computer-science/programming/assembly/webassembly](computer-science/programming/assembly/webassembly/WebAssembly%20—%20зміст.md) — 22 нотатки, зміст і 1100 задач; стара нотатка `webassembly.md` замінена ними.
+
+- **Що таке WebAssembly** (2026-12-29): [01 Що таке WebAssembly.md](computer-science/programming/assembly/webassembly/01%20Що%20таке%20WebAssembly.md) — задачі, які він розв'язує, модуль і хост, порівняння з JavaScript, історія, версії 1.0–3.0, підтримка.
+- **Інструменти** (2026-12-29): [02 Інструменти і перший модуль.md](computer-science/programming/assembly/webassembly/02%20Інструменти%20і%20перший%20модуль.md) — WAT, wabt, binaryen, збирання й запуск, дизасемблер, імпорти, типові помилки першого модуля.
+- **Числа** (2026-12-29): [03 Числа й арифметика у Wasm.md](computer-science/programming/assembly/webassembly/03%20Числа%20й%20арифметика%20у%20Wasm.md) — чотири числові типи, завертання, операції зі знаком і без, зсуви, дробові числа, перетворення, `BigInt`.
+- **Стек і функції** (2026-12-29): [04 Стек, функції й локальні змінні.md](computer-science/programming/assembly/webassembly/04%20Стек,%20функції%20й%20локальні%20змінні.md) — стекова машина, складений запис, параметри, `local.tee`, глобальні змінні, кілька результатів, рекурсія.
+- **Керування потоком** (2026-12-29): [05 Керування потоком у Wasm.md](computer-science/programming/assembly/webassembly/05%20Керування%20потоком%20у%20Wasm.md) — блоки, цикли, `br`, `br_if`, `br_table`, `select`, структурованість замість `goto`.
+- **Лінійна пам'ять** (2026-12-29): [06 Лінійна пам'ять.md](computer-science/programming/assembly/webassembly/06%20Лінійна%20пам'ять.md) — сторінки, адреси й зсуви, вирівнювання, порядок байтів, сегменти даних, розподілювач, ріст і від'єднання буфера, 64-бітна пам'ять.
+- **Таблиці** (2026-12-29): [07 Таблиці й непрямі виклики.md](computer-science/programming/assembly/webassembly/07%20Таблиці%20й%20непрямі%20виклики.md) — `funcref`, `call_indirect`, перевірка типу, колбеки, `externref`, динамічне компонування.
+- **Бінарний формат** (2026-12-29): [08 Бінарний формат wasm.md](computer-science/programming/assembly/webassembly/08%20Бінарний%20формат%20wasm.md) — заголовок, секції, LEB128, розбір і створення модуля вручну, власні секції.
+- **Безпека** (2026-12-29): [09 Валідація, пастки й безпека.md](computer-science/programming/assembly/webassembly/09%20Валідація,%20пастки%20й%20безпека.md) — перевірка типів стека, види пасток, ізоляція, що лишається вразливим, повторний вхід, обмеження ресурсів.
+- **JavaScript API** (2026-12-29): [10 WebAssembly JavaScript API.md](computer-science/programming/assembly/webassembly/10%20WebAssembly%20JavaScript%20API.md) — завантаження потоком, модуль та екземпляр, пам'ять, таблиці, глобальні змінні, помилки, worker-и, CSP, вбудовані рядкові функції.
+- **Рядки й структури** (2026-12-29): [11 Рядки й структури між JS і Wasm.md](computer-science/programming/assembly/webassembly/11%20Рядки%20й%20структури%20між%20JS%20і%20Wasm.md) — UTF-8, вказівник і довжина, володіння, масиви, структури, дескриптори об'єктів, `externref`, ціна копій.
+- **C і C++** (2026-12-29): [12 C і C++ у Wasm.md](computer-science/programming/assembly/webassembly/12%20C%20і%20C++%20у%20Wasm.md) — clang без бібліотек, WASI SDK, Emscripten, карта пам'яті й тіньовий стек, реактор, винятки C++, перенесення бібліотек.
+- **Інші мови** (2026-12-29): [13 Rust, AssemblyScript та інші мови.md](computer-science/programming/assembly/webassembly/13%20Rust,%20AssemblyScript%20та%20інші%20мови.md) — `wasm-bindgen`, профіль для малого файлу, AssemblyScript і збирачі, Go, Kotlin, C#, Python, вибір мови.
+- **Рушії і продуктивність** (2026-12-29): [14 Рушії і продуктивність Wasm.md](computer-science/programming/assembly/webassembly/14%20Рушії%20і%20продуктивність%20Wasm.md) — Liftoff і TurboFan, перевірка меж апаратурою, ціна межі, закон Амдала, чесні виміри, швидкий старт.
+- **SIMD** (2026-12-29): [15 SIMD у Wasm.md](computer-science/programming/assembly/webassembly/15%20SIMD%20у%20Wasm.md) — `v128`, насичення, маски, хвіст, `bitmask`, перестановки, вбудовані функції C, послаблений SIMD.
+- **Потоки** (2026-12-29): [16 Потоки й атомарні операції.md](computer-science/programming/assembly/webassembly/16%20Потоки%20й%20атомарні%20операції.md) — спільна пам'ять, гонки, `cmpxchg`, м'ютекс із `wait` і `notify`, головний потік, COOP і COEP.
+- **Винятки, хвостові виклики, JSPI** (2026-12-29): [17 Винятки, хвостові виклики і JSPI.md](computer-science/programming/assembly/webassembly/17%20Винятки,%20хвостові%20виклики%20і%20JSPI.md) — мітки, `try_table`, `exnref`, `return_call`, призупинення на промісі, Asyncify, перемикання стеків.
+- **WasmGC** (2026-12-29): [18 Збирач сміття WasmGC.md](computer-science/programming/assembly/webassembly/18%20Збирач%20сміття%20WasmGC.md) — структури, масиви, рекурсивні типи, підтипи, приведення, `i31`, непрозорість для JavaScript, цикли через межу.
+- **WASI** (2026-12-29): [19 WASI.md](computer-science/programming/assembly/webassembly/19%20WASI.md) — права-об'єкти, видані теки, `fd_write` на рівні байтів, заглушка для браузера, версії 0.1, 0.2, 0.3.
+- **Компонентна модель** (2026-12-29): [20 Компонентна модель.md](computer-science/programming/assembly/webassembly/20%20Компонентна%20модель.md) — WIT, світи, канонічний ABI вручну, ресурси, складання компонентів, `jco`, стан стандарту.
+- **Налагодження і розмір** (2026-12-29): [21 Налагодження і розмір модуля.md](computer-science/programming/assembly/webassembly/21%20Налагодження%20і%20розмір%20модуля.md) — секція `name`, DWARF, читання пасток, пошук псування пам'яті, прихований `wasm-opt` у clang, зменшення файлу.
+- **Обробка зображень** (2026-12-29): [22 Практика — обробка зображень.md](computer-science/programming/assembly/webassembly/22%20Практика%20—%20обробка%20зображень.md) — ядро на C із ковзною сумою, обгортка, тести з еталоном, worker, сторінка, порівняння з JavaScript.
+
 ### ООП у JavaScript
 
 - **Статус:** повністю покрито (2026-12-29).
@@ -526,6 +556,31 @@
 - **Блокова модель і позиціонування** (2026-12-25): [03 Блокова модель і позиціонування.md](computer-science/programming/html-css/03%20%D0%91%D0%BB%D0%BE%D0%BA%D0%BE%D0%B2%D0%B0%20%D0%BC%D0%BE%D0%B4%D0%B5%D0%BB%D1%8C%20%D1%96%20%D0%BF%D0%BE%D0%B7%D0%B8%D1%86%D1%96%D0%BE%D0%BD%D1%83%D0%B2%D0%B0%D0%BD%D0%BD%D1%8F.md) — коробка, злиття відступів, позиціонування, контексти накладання.
 - **Flexbox і Grid** (2026-12-25): [04 Flexbox і Grid.md](computer-science/programming/html-css/04%20Flexbox%20%D1%96%20Grid.md) — як flex ділить місце, сітка, auto-fill, min-width: 0.
 - **Адаптивність, рух і швидкість** (2026-12-25): [05 Адаптивність, рух і швидкість.md](computer-science/programming/html-css/05%20%D0%90%D0%B4%D0%B0%D0%BF%D1%82%D0%B8%D0%B2%D0%BD%D1%96%D1%81%D1%82%D1%8C,%20%D1%80%D1%83%D1%85%20%D1%96%20%D1%88%D0%B2%D0%B8%D0%B4%D0%BA%D1%96%D1%81%D1%82%D1%8C.md) — clamp, контейнерні запити, анімації, конвеєр малювання, LCP, INP, CLS.
+
+### Хуки React
+
+Курс у `computer-science/programming/js/react-js/hooks/`: 20 нотаток і [зміст](computer-science/programming/js/react-js/hooks/%D0%A5%D1%83%D0%BA%D0%B8%20React%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md), 337 задач із відповідями.
+
+- **rules-of-hooks** (2026-12-29): [01-rules-of-hooks.md](computer-science/programming/js/react-js/hooks/01-rules-of-hooks.md) — список комірок, чому порядок викликів сталий, чистий рендер
+- **useState** (2026-12-29): [02-useState.md](computer-science/programming/js/react-js/hooks/02-useState.md) — знімок рендеру, черга оновлень, незмінність, `key`
+- **useReducer** (2026-12-29): [03-useReducer.md](computer-science/programming/js/react-js/hooks/03-useReducer.md) — події замість присвоєнь, неможливі стани
+- **useRef** (2026-12-29): [04-useRef.md](computer-science/programming/js/react-js/hooks/04-useRef.md) — коробка поза рендером, вузли DOM, функція-`ref`
+- **useEffect** (2026-12-29): [05-useEffect.md](computer-science/programming/js/react-js/hooks/05-useEffect.md) — почати й припинити, залежності, перегони, коли ефект не потрібен
+- **useLayoutEffect** (2026-12-29): [06-useLayoutEffect.md](computer-science/programming/js/react-js/hooks/06-useLayoutEffect.md) — виміряти до малювання; `useInsertionEffect`
+- **useEffectEvent** (2026-12-29): [07-useEffectEvent.md](computer-science/programming/js/react-js/hooks/07-useEffectEvent.md) — свіже значення без перезапуску
+- **useMemo** (2026-12-29): [08-useMemo.md](computer-science/programming/js/react-js/hooks/08-useMemo.md) — запам'ятати обчислення або посилання
+- **useCallback** (2026-12-29): [09-useCallback.md](computer-science/programming/js/react-js/hooks/09-useCallback.md) — та сама функція, пара до `memo`
+- **useContext** (2026-12-29): [10-useContext.md](computer-science/programming/js/react-js/hooks/10-useContext.md) — значення крізь дерево
+- **useSyncExternalStore** (2026-12-29): [11-useSyncExternalStore.md](computer-science/programming/js/react-js/hooks/11-useSyncExternalStore.md) — сховища й події браузера
+- **useTransition** (2026-12-29): [12-useTransition.md](computer-science/programming/js/react-js/hooks/12-useTransition.md) — нетермінові оновлення, дії
+- **useDeferredValue** (2026-12-29): [13-useDeferredValue.md](computer-science/programming/js/react-js/hooks/13-useDeferredValue.md) — значення, що може спізнитися
+- **use** (2026-12-29): [14-use.md](computer-science/programming/js/react-js/hooks/14-use.md) — проміс і контекст, `Suspense`
+- **useActionState** (2026-12-29): [15-useActionState.md](computer-science/programming/js/react-js/hooks/15-useActionState.md) — форма як редуктор; `useFormStatus`
+- **useOptimistic** (2026-12-29): [16-useOptimistic.md](computer-science/programming/js/react-js/hooks/16-useOptimistic.md) — показати раніше, ніж станеться
+- **useId** (2026-12-29): [17-useId.md](computer-science/programming/js/react-js/hooks/17-useId.md) — номер, однаковий на сервері й у браузері
+- **useImperativeHandle** (2026-12-29): [18-useImperativeHandle.md](computer-science/programming/js/react-js/hooks/18-useImperativeHandle.md) — що побачить той, хто взяв `ref`
+- **useDebugValue** (2026-12-29): [19-useDebugValue.md](computer-science/programming/js/react-js/hooks/19-useDebugValue.md) — підпис для DevTools
+- **custom-hooks** (2026-12-29): [20-custom-hooks.md](computer-science/programming/js/react-js/hooks/20-custom-hooks.md) — власні хуки
 
 ## Математика
 

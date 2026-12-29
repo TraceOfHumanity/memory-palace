@@ -488,6 +488,241 @@ console.log(twoSum([2, 7, 11, 15], 9), twoSum([3, 3], 6), subarraysWithSum([1, 1
 ▶ [ 0, 1 ] [ 0, 1 ] 2 5
 ```
 
+## 10. Robin Hood: забрати в багатих, віддати бідним
+
+У лінійному зондуванні одні ключі лежать на своєму місці, інші — за двадцять кроків від нього. Середнє терпиме, найгірше — ні. Ідея Робін Гуда: під час вставки **порівнюємо відстані**, і хто далі від дому, той займає місце.
+
+```js
+const mix = (n) => {
+  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
+  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
+  return (n ^ (n >>> 16)) >>> 0;
+};
+class RobinHood {
+  constructor(capacity, { fair = true } = {}) {
+    this.slots = new Array(capacity).fill(null);
+    this.fair = fair;
+  }
+  #distance(slot, at) {
+    return (at - (mix(slot.key) % this.slots.length) + this.slots.length) % this.slots.length;
+  }
+  set(key, value) {
+    let entry = { key, value };
+    let at = mix(key) % this.slots.length;
+    for (let distance = 0; ; distance++, at = (at + 1) % this.slots.length) {
+      const slot = this.slots[at];
+      if (slot === null) {
+        this.slots[at] = entry;
+        return;
+      }
+      if (slot.key === entry.key) {
+        slot.value = entry.value;
+        return;
+      }
+      const theirs = this.#distance(slot, at);
+      if (this.fair && theirs < distance) {
+        this.slots[at] = entry;
+        entry = slot;
+        distance = theirs;
+      }
+    }
+  }
+  #find(key) {
+    let at = mix(key) % this.slots.length;
+    for (let distance = 0; ; distance++, at = (at + 1) % this.slots.length) {
+      const slot = this.slots[at];
+      if (slot === null || (this.fair && this.#distance(slot, at) < distance)) return -1;
+      if (slot.key === key) return at;
+    }
+  }
+  get(key) {
+    return this.slots[this.#find(key)]?.value;
+  }
+  delete(key) {
+    let at = this.#find(key);
+    if (at === -1) return false;
+    while (true) {
+      const next = (at + 1) % this.slots.length;
+      const slot = this.slots[next];
+      if (slot === null || this.#distance(slot, next) === 0) break;
+      this.slots[at] = slot;
+      at = next;
+    }
+    this.slots[at] = null;
+    return true;
+  }
+  stats() {
+    const distances = this.slots.flatMap((slot, at) => (slot ? [this.#distance(slot, at)] : []));
+    return { average: (distances.reduce((a, b) => a + b, 0) / distances.length).toFixed(2), worst: Math.max(...distances) };
+  }
+}
+for (const fair of [false, true]) {
+  const table = new RobinHood(10_000, { fair });
+  for (let key = 0; key < 9000; key++) table.set(key, key * 2);
+  console.log(fair ? "robin hood:" : "linear:    ", table.stats());
+}
+const table = new RobinHood(64);
+for (let key = 0; key < 50; key++) table.set(key, key);
+for (let key = 0; key < 50; key += 2) table.delete(key);
+console.log(table.get(7), table.get(8), table.delete(8), table.slots.filter(Boolean).length);
+```
+
+```text
+▶ linear:     { average: '4.28', worst: 327 }
+▶ robin hood: { average: '4.28', worst: 30 }
+▶ 7 undefined false 25
+```
+
+**Середнє не змінилося** — сума відстаней від перестановок та сама. Зменшилося **найгірше**. А пошук відсутнього ключа зупиняється раніше: якщо тут сидить хтось ближчий до дому, ніж були б ми, — нас точно немає.
+
+Видалення теж краще за надгробки: сусідів **зсувають на крок ближче до дому**, і таблиця виглядає так, ніби ключа ніколи не було.
+
+## 11. Перехешування частинами
+
+Вставка в середньому O(1), але одна з них переносить мільйон записів — і сервер завмирає. Redis тримає **дві таблиці** й переносить по одному кошику за кожну дію:
+
+```js
+class IncrementalMap {
+  #tables = [this.#create(4)];
+  #moved = 0;
+  size = 0;
+  worst = 0;
+  #work = 0;
+  #create(n) {
+    return Array.from({ length: n }, () => []);
+  }
+  #bucket(table, key) {
+    return table[(Math.imul(key, 0x9e3779b1) >>> 0) % table.length];
+  }
+  #step() {
+    if (this.#tables.length === 1) return;
+    const [old, fresh] = this.#tables;
+    for (let i = 0; i < 2 && this.#moved < old.length; i++, this.#moved++) {
+      for (const entry of old[this.#moved]) {
+        this.#bucket(fresh, entry[0]).push(entry);
+        this.#work++;
+      }
+      old[this.#moved] = [];
+    }
+    if (this.#moved === old.length) {
+      this.#tables.shift();
+      this.#moved = 0;
+    }
+  }
+  set(key, value) {
+    this.#work = 1;
+    this.#step();
+    for (const table of this.#tables) {
+      const found = this.#bucket(table, key).find((entry) => entry[0] === key);
+      if (found) {
+        found[1] = value;
+        return;
+      }
+    }
+    this.#bucket(this.#tables.at(-1), key).push([key, value]);
+    this.size++;
+    if (this.#tables.length === 1 && this.size > this.#tables[0].length) this.#tables.push(this.#create(this.#tables[0].length * 2));
+    this.worst = Math.max(this.worst, this.#work);
+  }
+  get(key) {
+    for (const table of this.#tables) {
+      const found = this.#bucket(table, key).find((entry) => entry[0] === key);
+      if (found) return found[1];
+    }
+    return undefined;
+  }
+}
+const map = new IncrementalMap();
+for (let i = 0; i < 100_000; i++) map.set(i, -i);
+let correct = true;
+for (let i = 0; i < 100_000; i++) correct &&= map.get(i) === -i;
+console.log(map.size, correct, "entries moved in the worst single call:", map.worst);
+```
+
+```text
+▶ 100000 true entries moved in the worst single call: 4
+```
+
+Найгірша вставка торкається кількох записів замість ста тисяч. Ціна: під час переїзду шукати треба у двох таблицях, а пам'ять на цей час подвоєна. (Створення нового масиву кошиків усе ще O(n), але це один дешевий крок.)
+
+Загальна думка: **амортизоване O(1)** годиться для пропускної здатності, а для **часу відповіді** роботу розмазують.
+
+## 12. Універсальне хешування: випадок на нашому боці
+
+Для будь-якої **сталої** функції існують погані ключі. Тож виберімо функцію **випадково** з родини, де будь-які два різні ключі стикаються з імовірністю не більшою за `1/m`. Класична родина: `h(x) = ((a·x + b) mod p) mod m`.
+
+```js
+const P = 1_000_003;
+let seed = 9;
+const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+const createHash = (m) => {
+  const a = 1 + random(P - 1);
+  const b = random(P);
+  return (x) => ((a * x + b) % P) % m;
+};
+const M = 100;
+const collisionRate = (x, y, trials = 20_000) => {
+  let hits = 0;
+  for (let i = 0; i < trials; i++) {
+    const hash = createHash(M);
+    if (hash(x) === hash(y)) hits++;
+  }
+  return hits / trials;
+};
+console.log([[1, 2], [100, 200], [5, 5 + M]].map(([x, y]) => collisionRate(x, y) < 0.013));
+
+const attack = Array.from({ length: 1000 }, (_, i) => i * M);
+const longest = (hash) => Math.max(...Map.groupBy(attack, hash).values().map((keys) => keys.length));
+console.log("fixed x % 100:", longest((x) => x % M));
+console.log("random hashes below 60:", Array.from({ length: 20 }, () => longest(createHash(M))).every((n) => n < 60));
+```
+
+```text
+▶ [ true, true, true ]
+▶ fixed x % 100: 1000
+▶ random hashes below 60: true
+```
+
+Ключі нападника кладуть просту функцію в один кошик, а випадково вибрану — ні: він не знає `a` і `b`. Імовірність тут — від **нашого** вибору, а не від «удачних даних». Саме тому рушії беруть випадкове зерно під час запуску.
+
+## 13. Досконалий хеш: без жодної колізії
+
+Якщо набір ключів **відомий наперед** (ключові слова мови, коди країн), можна підібрати функцію, у якої колізій немає взагалі. Два рівні: спершу розкласти по кошиках, далі кожному кошику знайти власний зсув.
+
+```js
+const hash = (text, seed) => {
+  let h = seed ^ 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  h ^= h >>> 15;
+  return Math.imul(h, 0x2c1b3c6d) >>> 0;
+};
+const buildPerfect = (keys) => {
+  const n = keys.length;
+  const seeds = new Uint16Array(n);
+  const table = new Array(n).fill(null);
+  const buckets = [...Map.groupBy(keys, (key) => hash(key, 0) % n)].sort((a, b) => b[1].length - a[1].length);
+  for (const [bucket, group] of buckets) {
+    for (let seed = 1; ; seed++) {
+      const places = group.map((key) => hash(key, seed) % n);
+      if (new Set(places).size !== group.length || places.some((place) => table[place] !== null)) continue;
+      seeds[bucket] = seed;
+      group.forEach((key, i) => (table[places[i]] = key));
+      break;
+    }
+  }
+  return { has: (key) => table[hash(key, seeds[hash(key, 0) % n]) % n] === key, table, seeds };
+};
+const words = "break case catch class const continue default delete do else export extends finally for function if import in new return super switch this throw try typeof var void while with yield".split(" ");
+const keywords = buildPerfect(words);
+console.log(words.length, keywords.table.includes(null), words.every(keywords.has), ["let", "classy", ""].some(keywords.has));
+```
+
+```text
+▶ 31 false true false
+```
+
+Таблиця заповнена **на 100 %**, а пошук — рівно два хеші й одне порівняння. Великі кошики розставляють першими, поки місця багато. Так влаштовані таблиці ключових слів у компіляторах і незмінні словники (`gperf`).
+
 ## Кілька способів зрозуміти
 
 **1. Як гардероб з номерками.** Гардеробник не шукає ваше пальто серед усіх — номерок (хеш) одразу каже, на якому гачку дивитися. Якщо на один гачок повісили два пальта (колізія), доведеться перебрати лише їх.
@@ -497,6 +732,44 @@ console.log(twoSum([2, 7, 11, 15], 9), twoSum([3, 3], 6), subarraysWithSum([1, 1
 **3. Як компроміс «пам'ять за швидкість».** Таблиця свідомо тримає порожні кошики (α < 1), щоб колізій було мало. Чим більше вільного місця, тим ближче пошук до однієї перевірки; чим щільніше заповнення, тим довші ланцюжки чи зондування.
 
 **4. Як імовірнісна гарантія.** O(1) — це середнє за «добрих» ключів і рівномірної хеш-функції, а не гарантія. Найгірший випадок — O(n), і зловмисник, що знає хеш-функцію, може його спровокувати. Тому справжні реалізації використовують випадкові зерна, обмеження й деревовидні кошики.
+
+### Ключовий приклад: порахувати літери — трьома способами
+
+```js
+const text = "hash tables are tables";
+
+const direct = new Uint32Array(26);
+for (let i = 0; i < text.length; i++) {
+  const code = text.charCodeAt(i) - 97;
+  if (code >= 0 && code < 26) direct[code]++;
+}
+console.log("array:", [...direct].flatMap((n, i) => (n > 2 ? [`${String.fromCharCode(97 + i)}${n}`] : [])).join(" "));
+
+const sorted = text.replaceAll(" ", "").split("").sort().join("");
+console.log("sort: ", [...sorted.matchAll(/(.)\1{2,}/g)].map(([run, c]) => c + run.length).join(" "));
+
+const counts = new Map();
+for (const c of text) if (c !== " ") counts.set(c, (counts.get(c) ?? 0) + 1);
+console.log("map:  ", [...counts].filter(([, n]) => n > 2).sort().map(([c, n]) => c + n).join(" "));
+```
+
+```text
+▶ array: a4 e3 s3
+▶ sort:  a4 e3 s3
+▶ map:   a4 e3 s3
+```
+
+- **Масив за номером** ✓ — коли ключ **уже є** малим числом. Це хеш-таблиця, де хеш — сам ключ, а колізій не буває.
+- **Сортування** ✓ — коли потрібен порядок або пам'ять обмежена: однакові стають поруч.
+- **`Map`** ✓ — для будь-яких ключів і будь-якої абетки.
+
+**Урок:** хешування — лише спосіб перетворити довільний ключ на індекс. Якщо індекс і так під рукою, хеш зайвий.
+
+### Передбачте
+
+1. Таблиця на 8 кошиків, ключі 8, 16, 24, хеш `x % 8`. Скільки кошиків зайнято? 2. Скільки людей треба, щоб збіг днів народження був імовірніший за розбіжність? 3. Дві різні функції дали однаковий хеш для `"a"`. Це колізія?
+
+*Міркування:* 1 — один. 2 — 23: пар уже 253. 3 — ні: колізія — два **ключі** з однаковим хешем від **однієї** функції.
 
 ## Типові помилки
 
@@ -1014,6 +1287,97 @@ console.log(topK(["i", "love", "code", "i", "love", "js"], 2), topK(["a", "b", "
 **49.** Продемонструйте атаку hash flooding на власну таблицю з ланцюжками та слабким хешем `h * 31 + code`: вставте 4096 рядків-колізій (комбінації `"Aa"`/`"BB"`) і 4096 звичайних рядків, порахуйте кількість порівнянь ключів. Потім захистіть таблицю випадковим зерном (FNV-1a з зерном, змішаним у початковий стан) і покажіть, що колізії зникли.
 
 **50.** Порівняйте `Map`, звичайний об'єкт і об'єкт без прототипу (`Object.create(null)`) як словник для 200 000 рядкових ключів: запис, читання й видалення половини ключів. Виведіть, чи результати (кількість ключів, сума значень) однакові, і чи `Map` швидший за об'єкт у сценарії з видаленнями.
+
+### Рівень 7. Глибше
+
+**51.** Чому в Робін Гуді середня відстань така сама, як у звичайному зондуванні?
+
+**52.** Скільки в середньому кошиків порожні, якщо `n` ключів упали в `n` кошиків?
+
+```js
+let seed = 1;
+const r = (n) => (seed = (seed * 48271) % 2147483647) % n;
+const used = new Set(Array.from({ length: 10_000 }, () => r(10_000)));
+console.log((1 - used.size / 10_000).toFixed(2), (1 / Math.E).toFixed(2));
+```
+
+**53.** Скільки випадкових 32-бітних хешів дадуть збіг з імовірністю 50 %?
+
+```js
+console.log(Math.round(1.1774 * Math.sqrt(2 ** 32)));
+```
+
+**54.** Чому не можна змінювати об'єкт, який є ключем за вмістом?
+
+```js
+const key = (p) => `${p.x},${p.y}`;
+const p = { x: 1, y: 2 };
+const set = new Map([[key(p), p]]);
+p.x = 5;
+console.log(set.has(key(p)), set.get("1,2") === p);
+```
+
+**55.** Однакові рядки таблиці, незалежно від порядку клітинок у рядку.
+
+```js
+const sig = (row) => row.toSorted().join("\u0000");
+console.log(
+  [
+    ...Map.groupBy(
+      [
+        ["a", "b"],
+        ["b", "a"],
+        ["a", "c"],
+      ],
+      sig,
+    ).values(),
+  ].map((g) => g.length),
+);
+```
+
+**56.** Хеш множини, що не залежить від порядку.
+
+```js
+const h = (s) => {
+  let x = 0x811c9dc5;
+  for (const c of s) x = Math.imul(x ^ c.charCodeAt(0), 0x01000193);
+  return x >>> 0;
+};
+const setHash = (list) => list.reduce((a, s) => (a + h(s)) >>> 0, 0);
+console.log(
+  setHash(["a", "b", "c"]) === setHash(["c", "a", "b"]),
+  setHash(["a", "b"]) === setHash(["a", "c"]),
+);
+```
+
+**57.** Скільки операцій коштує вставка `n` ключів, якщо таблиця росте на сталу `k` замість подвоєння?
+
+```js
+const cost = (n, grow) => {
+  let cap = 8,
+    work = 0;
+  for (let i = 0; i < n; i++) {
+    if (i === cap) {
+      work += cap;
+      cap = grow(cap);
+    }
+    work++;
+  }
+  return work;
+};
+console.log(
+  cost(10_000, (c) => c * 2),
+  cost(10_000, (c) => c + 100),
+);
+```
+
+**58.** Чи допоможе ємність — просте число, якщо хеш поганий?
+
+```js
+const spread = (keys, m) => new Set(keys.map((x) => x % m)).size;
+const keys = Array.from({ length: 64 }, (_, i) => i * 64);
+console.log(spread(keys, 64), spread(keys, 67));
+```
 
 ### Відповіді
 
@@ -1623,3 +1987,31 @@ console.log(topK(["i", "love", "code", "i", "love", "js"], 2), topK(["a", "b", "
    ```text
    ▶ true [ 100000, 19999900000 ] true
    ```
+
+51. Зайняті комірки ті самі, змінюється лише, хто в якій. Обмін додає крок одному й віднімає в іншого, тож сума стала. Меншає розкид.
+
+52. `▶ 0.37 0.37`
+
+   `(1 − 1/n)ⁿ → 1/e`: понад третина порожніх за коефіцієнта 1.
+
+53. `▶ 77162`
+
+   Лише близько 77 тисяч. Тому 32-бітний хеш не можна вважати «унікальним номером» файла.
+
+54. `▶ false true`
+
+   Запис лишився в старому кошику, а шукаємо в новому. У Java й Python це класична вада змінюваних ключів.
+
+55. `▶ [ 2, 1 ]`
+
+56. `▶ true false`
+
+   Додавання переставне. XOR теж, але пара однакових елементів у ньому знищилася б.
+
+57. `▶ 26376 505800`
+
+   Подвоєння — O(n), додавання сталої — O(n²/k).
+
+58. `▶ 1 64`
+
+   Для ключів із кроком — так: просте число не має з кроком спільних дільників. За степеня двійки треба перемішувати біти самому.

@@ -2,7 +2,7 @@
 
 Шаблон сам по собі нічого не робить — його виконують методи. У JavaScript їх дві родини: методи об'єкта `RegExp` (`exec`, `test`) і методи рядка, що приймають регулярку (`match`, `matchAll`, `search`, `replace`, `replaceAll`, `split`). Вони повертають різні форми результату, по-різному реагують на прапорці `g` і `y` і по-різному працюють з `lastIndex`. Саме тут більшість практичних помилок: `match` з `g` губить групи, `test` з `g` «мерехтить», `$1` у шаблонному рядку підставляє не те, а `split` з групами раптом повертає роздільники. Ця нотатка — повний довідник API з поясненням, що відбувається всередині кожного методу.
 
-Пов'язані нотатки: [01-basics-and-engine.md](01-basics-and-engine.md), [03.1-groups-and-alternation.md](03.1-groups-and-alternation.md), [04-flags.md](04-flags.md), [09.1-validation-recipes.md](09.1-validation-recipes.md), [09.2-parsing-and-tokenizing.md](09.2-parsing-and-tokenizing.md), [String.md](../js/common/data-structures/String/String.md), [regexp.md](../js/common/regexp.md).
+Пов'язані нотатки: [01-basics-and-engine.md](01-basics-and-engine.md), [03.1-groups-and-alternation.md](03.1-groups-and-alternation.md), [04-flags.md](04-flags.md), [09.1-validation-recipes.md](09.1-validation-recipes.md), [09.2-parsing-and-tokenizing.md](09.2-parsing-and-tokenizing.md), [String.md](../js/common/data-structures/String/String.md).
 
 ## 1. Карта методів
 
