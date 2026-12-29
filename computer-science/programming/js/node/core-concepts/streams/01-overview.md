@@ -4,7 +4,7 @@
 
 `fs.readFile()` ([02-reading-and-writing-files.md](../file-system/02-reading-and-writing-files.md), розділ 5) завантажує **весь** файл у пам'ять, перш ніж повернути результат. Для файлу на 10 МБ — нормально. Для файлу на кілька гігабайтів — ні: пам'ять процесу може закінчитися раніше, ніж файл вдасться обробити. До того ж `fs.readFile` має жорстку межу: для файлу, більшого за 2 ГіБ, він одразу кидає `ERR_FS_FILE_TOO_LARGE` («File size (3221225472) is greater than 2 GiB» — перевірено в Node 24 на файлі 3 ГіБ).
 
-**Stream** (потік) — абстракція, що дає змогу обробляти дані **частинами** (chunks) у міру надходження, не тримаючи весь обсяг у пам'яті одночасно. Принцип той самий, що в «лінивих» ітераторів ([asynchronous.md](../../../common/asynchronous/asynchronous.md), розділ 19; [iterator.md](../../../common/data-structures/iterator/iterator.md), розділ 8), але застосований до вводу/виводу: файлів, мережі, стиснення.
+**Stream** (потік) — абстракція, що дає змогу обробляти дані **частинами** (chunks) у міру надходження, не тримаючи весь обсяг у пам'яті одночасно. Принцип той самий, що в «лінивих» ітераторів ([asynchronous.md](../../../common/asynchronous/asynchronous.md), розділ 14; [iterator.md](../../../common/data-structures/iterator/iterator.md), розділ 8), але застосований до вводу/виводу: файлів, мережі, стиснення.
 
 ## 2. Кожен stream — це EventEmitter
 
@@ -85,7 +85,7 @@ async function main() {
 
 ## 6. Помилки у streams — чому "error" не можна ігнорувати
 
-В async/await необроблена помилка стає «unhandled rejection» ([asynchronous.md](../../../common/asynchronous/asynchronous.md), розділ 12). У streams **необроблена подія `"error"`** — особливий випадок `EventEmitter`: якщо на `"error"` немає жодного слухача, emitter кидає помилку як звичайний виняток, і процес за замовчуванням **завершується**.
+В async/await необроблена помилка стає «unhandled rejection» ([asynchronous.md](../../../common/asynchronous/asynchronous.md), розділ 7.2). У streams **необроблена подія `"error"`** — особливий випадок `EventEmitter`: якщо на `"error"` немає жодного слухача, emitter кидає помилку як звичайний виняток, і процес за замовчуванням **завершується**.
 
 ```js
   await new Promise((resolve) => {

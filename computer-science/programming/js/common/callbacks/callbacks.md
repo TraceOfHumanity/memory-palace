@@ -112,6 +112,53 @@ console.log([1, 2].map((x) => { x * 2; }));
 - `sort` чекає **число**. `true` стає 1, `false` — 0, а «менше» не буває ніколи.
 - Фігурні дужки стрілки потребують `return`.
 
+### 2.2. Договір порівнювача
+
+`sort` — приклад колбека, від якого вимагають не лише форми, а й **узгодженості**: якщо `a` раніше за `b`, то `b` пізніше за `a`; якщо `a` раніше за `b`, а `b` раніше за `c`, то `a` раніше за `c`; на ті самі пари — та сама відповідь.
+
+```js
+const people = [
+  { name: 'Cat', age: 30 },
+  { name: 'Ann', age: 30 },
+  { name: 'Bob', age: 25 },
+];
+const byAgeThenName = (a, b) => a.age - b.age || a.name.localeCompare(b.name);
+console.log(people.toSorted(byAgeThenName).map((p) => p.name).join(' '));
+
+let calls = 0;
+console.log([3, undefined, 1].sort((a, b) => { calls++; return a - b; }), calls);
+```
+
+```
+Bob Ann Cat
+[ 1, 3, undefined ] 1
+```
+
+- `||` дає другий критерій: різниця віку 0 — хибне значення, тож вирішує ім'я.
+- `undefined` порівнювач не бачить ніколи: такі елементи завжди йдуть у кінець.
+- `sort(() => Math.random() - 0.5)` порушує договір: відповіді суперечать одна одній, і перестановки виходять **не рівноймовірні**. Для перемішування є алгоритм Фішера — Єйтса.
+
+### 2.3. Колбек змінює те, що обходять
+
+```js
+const items = [1, 2, 3];
+items.forEach((x) => {
+  console.log(x);
+  if (x === 1) items.push(4);
+  if (x === 2) items.shift();
+});
+console.log(items);
+```
+
+```
+1
+2
+4
+[ 2, 3, 4 ]
+```
+
+`forEach` запам'ятав **довжину** (3) на початку, але читає елементи **наживо**. Тому додане в кінець саме по собі не обійдуть, а після `shift` усе зсунулося: трійку пропущено, а четвірка потрапила на її місце. `for…of` довжини не запам'ятовує, і `push` у ньому може тривати вічно. Правило: не змінюйте масив, який обходите, — зберіть новий.
+
 ## 3. Синхронні й асинхронні
 
 **Синхронний** колбек виконується, **поки** працює функція, яка його отримала. **Асинхронний** — після того, як поточний код повністю закінчиться.
@@ -163,6 +210,60 @@ Ann
 ```
 
 `return` відпрацював раніше, ніж прийшли дані. Усе, що залежить від результату, має жити **всередині** колбека або після `await`.
+
+### 3.1. Хто насправді чекає
+
+JavaScript виконує ваш код в одному потоці. Чекає не він:
+
+| Що чекаємо | Хто чекає |
+|---|---|
+| Мережа | операційна система; вона повідомить, що дані прийшли |
+| Файли, `dns.lookup`, `crypto.pbkdf2`, стиснення | пул потоків `libuv` (типово 4 потоки) |
+| Таймер | цикл подій звіряє годинник |
+| Клік | браузер |
+
+Готово — отже, колбек стає **в чергу**. Цикл подій бере його лише тоді, коли стек порожній. Самі колбеки ніколи не виконуються одночасно, тому двом колбекам не потрібен замок навколо `count += 1`. Але між **двома** колбеками світ може змінитися: перевірили залишок в одному, списали в іншому — і маєте гонку.
+
+Коло циклу подій у Node: **таймери → введення-виведення → `setImmediate` → закриття**. Після **кожного** колбека спорожнюють чергу `nextTick`, потім мікрозадачі.
+
+```js
+const fs = require('node:fs');
+
+fs.readFile(__filename, () => {
+  setTimeout(() => console.log('5 timeout'));
+  setImmediate(() => console.log('4 immediate'));
+  Promise.resolve().then(() => console.log('3 promise'));
+  process.nextTick(() => console.log('2 nextTick'));
+  console.log('1 file is ready');
+});
+```
+
+```
+1 file is ready
+2 nextTick
+3 promise
+4 immediate
+5 timeout
+```
+
+Усередині колбека файла `setImmediate` завжди випереджає таймер: його фаза — наступна. З головного файла їхній порядок не гарантований. Ще одна відмінність: в ES-модулі верхній рівень сам виконується як мікрозадача, тому там `promise` надрукується **раніше** за `nextTick`.
+
+### 3.2. Повільний колбек затримує всіх
+
+```js
+const start = performance.now();
+setTimeout(() => {
+  const late = performance.now() - start;
+  console.log('asked 10 ms, waited 100 or more:', late >= 100);
+}, 10);
+while (performance.now() - start < 100);
+```
+
+```
+asked 10 ms, waited 100 or more: true
+```
+
+Для сервера це означає, що важкий обрахунок в одному запиті зупинив **усі** запити. Вихід — поділити роботу на шматки через `setImmediate` або винести у `Worker`.
 
 ## 4. Передати колбекові власні дані
 
@@ -334,6 +435,61 @@ outside: bug in callback
 
 У `bad` колбек викликано **двічі**: помилку самого колбека прийнято за помилку розбору. Уявіть, що там списання грошей. Правило: **виклик колбека — поза `try`**.
 
+### 7.3. `async`-функція там, де її не чекають
+
+```js
+const { EventEmitter } = require('node:events');
+process.on('unhandledRejection', (error) => console.log('unhandled:', error.message));
+
+const plain = new EventEmitter();
+plain.on('save', async () => { throw new Error('lost'); });
+try {
+  plain.emit('save');
+} catch {
+  console.log('never');
+}
+
+const careful = new EventEmitter({ captureRejections: true });
+careful.on('error', (error) => console.log('error event:', error.message));
+careful.on('save', async () => { throw new Error('delivered'); });
+careful.emit('save');
+
+const stuck = new Promise(async () => { throw new Error('executor'); });
+const settled = Promise.race([stuck, new Promise((resolve) => setTimeout(resolve, 20, 'still pending'))]);
+settled.then(console.log);
+```
+
+```
+error event: delivered
+unhandled: lost
+unhandled: executor
+still pending
+```
+
+`async`-функція **ніколи не кидає** — вона повертає відхилений проміс. Хто кличе колбек і не дивиться на результат, той помилки не побачить. Без обробника `unhandledRejection` Node завершив би процес. Те саме з `addEventListener`, `setInterval`, `forEach`, а `new Promise(async …)` ще й зависає назавжди. Тому в такому колбеку `try/catch` має охоплювати **все тіло**.
+
+### 7.4. Збій чи помилка в коді
+
+- **Збій** — файла немає, мережа впала, введено хибне. Його очікують і **передають** у колбек.
+- **Помилка в коді** — `undefined.name`. Її не «обробляють»: хай падає, а процес перезапустять.
+
+Передаючи збій нагору, додайте зміст і збережіть причину:
+
+```js
+const fs = require('node:fs');
+const readSettings = (path, callback) => {
+  fs.readFile(path, 'utf8', (error, text) => {
+    if (error) return callback(new Error('settings are not available', { cause: error }));
+    callback(null, text);
+  });
+};
+readSettings('missing.json', (error) => console.log(error.message, '<-', error.cause.code));
+```
+
+```
+settings are not available <- ENOENT
+```
+
 ## 8. «То одразу, то потім»: Zalgo
 
 Функція, що кличе колбек інколи синхронно, а інколи ні, — найпідступніша:
@@ -461,6 +617,65 @@ failure  no network undefined
 - результат кладуть за **індексом**, бо закінчать у довільному порядку;
 - кінець упізнають за **лічильником**, а не за останнім завданням;
 - прапорець `failed` береже від другого виклику `done`. Решта завдань при цьому **не скасовується**.
+
+### 9.2. Черга з обмеженням
+
+`parallel` знає всі завдання наперед. На практиці вони надходять поступово:
+
+```js
+const createQueue = (worker, limit) => {
+  const waiting = [];
+  let active = 0;
+  const next = () => {
+    while (active < limit && waiting.length > 0) {
+      const { item, callback } = waiting.shift();
+      active++;
+      worker(item, (error, value) => {
+        active--;
+        queueMicrotask(next);
+        callback(error, value);
+      });
+    }
+  };
+  return {
+    push(item, callback) {
+      waiting.push({ item, callback });
+      next();
+      return waiting.length;
+    },
+  };
+};
+
+let now = 0;
+let peak = 0;
+const download = (name, callback) => {
+  peak = Math.max(peak, ++now);
+  setTimeout(() => {
+    now--;
+    callback(null, name.toUpperCase());
+  }, 10);
+};
+const queue = createQueue(download, 2);
+const results = [];
+for (const name of ['a', 'b', 'c', 'd', 'e']) {
+  const size = queue.push(name, (error, value) => {
+    results.push(value);
+    if (results.length === 5) console.log(results.join(''), 'peak', peak);
+  });
+  console.log(name, 'waiting', size);
+}
+```
+
+```
+a waiting 0
+b waiting 0
+c waiting 1
+d waiting 2
+e waiting 3
+ABCDE peak 2
+```
+
+`next` заплановано **до** виклику `callback`: якщо той кине виняток, черга не зупиниться. А число, яке повертає `push`, — це **зворотний тиск** (*backpressure*): коли воно росте, джерело має сповільнитися, інакше черга з'їсть пам'ять.
 
 ## 10. Недовіра: колбек у чужих руках
 
@@ -616,6 +831,93 @@ controller.abort();
 
 **Витік пам'яті:** доки слухач або `setInterval` живий, живе й усе його замикання. Компонент зник, а слухач на `window` лишився — пам'ять не звільниться. `MaxListenersExceededWarning` у Node (понад 10 слухачів однієї події) зазвичай каже саме про це.
 
+### 12.1. Об'єкт замість функції
+
+`addEventListener` приймає не лише функцію, а й об'єкт із методом `handleEvent`. Тоді `this` — сам об'єкт, нічого прив'язувати не треба, а зняти слухача легко:
+
+```js
+class Counter {
+  count = 0;
+  handleEvent(event) {
+    this.count++;
+    console.log(event.type, this.count);
+  }
+}
+const target = new EventTarget();
+const counter = new Counter();
+target.addEventListener('tick', counter);
+target.addEventListener('tick', counter);
+target.dispatchEvent(new Event('tick'));
+target.removeEventListener('tick', counter);
+target.dispatchEvent(new Event('tick'));
+```
+
+```
+tick 1
+```
+
+Додали двічі, а спрацювало раз: `EventTarget` не повторює того самого слухача. `EventEmitter` у Node **повторює**.
+
+### 12.2. Події як цикл
+
+Потік подій можна не слухати, а **читати** — асинхронним ітератором:
+
+```js
+const { EventEmitter, on } = require('node:events');
+
+const source = new EventEmitter();
+setTimeout(() => {
+  source.emit('data', 'a');
+  source.emit('data', 'b');
+  source.emit('end');
+}, 5);
+
+const main = async () => {
+  for await (const [chunk] of on(source, 'data', { close: ['end'] })) {
+    console.log('got', chunk);
+  }
+  console.log('finished');
+};
+main();
+```
+
+```
+got a
+got b
+finished
+```
+
+Повернулися `for`, `break` і `try/catch`. Слухачів ітератор зніме сам. Події, які прийшли, поки ви обробляли попередню, чекають у буфері — він не обмежений.
+
+### 12.3. Зворотний тиск у потоках
+
+```js
+const { Writable } = require('node:stream');
+
+const slow = new Writable({
+  highWaterMark: 4,
+  write(chunk, encoding, callback) {
+    setTimeout(() => {
+      console.log('written', chunk.toString());
+      callback();
+    }, 5);
+  },
+});
+console.log('room left:', slow.write('ab'));
+console.log('room left:', slow.write('cd'));
+slow.once('drain', () => console.log('drain: continue'));
+```
+
+```
+room left: true
+room left: false
+written ab
+written cd
+drain: continue
+```
+
+Тут два колбеки в різні боки. `callback()` усередині `write` каже потокові «готовий до наступного шматка». `false` від `slow.write` і подія `drain` кажуть вам «зачекайте» і «можна далі». Забудете `callback()` — потік замовкне без жодної помилки. Писати це руками рідко треба: `pipeline` з `node:stream/promises` усе узгодить сам.
+
 ## 13. Таймери
 
 - `setTimeout(fn, ms)` — «**не раніше** ніж через `ms`», а не «рівно».
@@ -738,6 +1040,39 @@ for (const id of ['A', 'B']) {
 [B] end
 ```
 
+### 14.1. Коли контекст губиться
+
+`AsyncLocalStorage` іде за тим, хто **запланував** колбек. Якщо ви складаєте колбеки у власний масив, а потім кличете всі разом, контекст буде від останнього:
+
+```js
+const { AsyncLocalStorage } = require('node:async_hooks');
+const request = new AsyncLocalStorage();
+
+const batch = [];
+const add = (callback) => {
+  batch.push(callback);
+  if (batch.length === 2) setTimeout(() => batch.splice(0).forEach((fn) => fn()));
+};
+const report = (label) => () => console.log(label, request.getStore());
+
+request.run('A', () => add(report('A sees')));
+request.run('B', () => add(report('B sees')));
+
+setTimeout(() => {
+  request.run('A', () => add(AsyncLocalStorage.bind(report('bound A sees'))));
+  request.run('B', () => add(AsyncLocalStorage.bind(report('bound B sees'))));
+}, 10);
+```
+
+```
+A sees B
+B sees B
+bound A sees A
+bound B sees B
+```
+
+`AsyncLocalStorage.bind` запам'ятовує контекст у мить, коли колбек **віддали**. Це потрібно в пулах з'єднань, чергах і групуванні запитів.
+
 ## 15. TypeScript, React, Vue
 
 **TypeScript.** Описуйте договір типом:
@@ -763,7 +1098,297 @@ each(['a'], () => 1);
 
 **Vue.** Замість передавання функції дитина кличе `emit('save', id)`, а батько пише `@save="onSave"`.
 
-## 16. Як спроєктувати власну функцію з колбеком
+## 16. `next`: колбек, що веде ланцюг
+
+У вебсерверах (Express та подібних) кожен обробник отримує `next` — колбек «передай далі». Обробник сам вирішує: продовжити, зупинити чи повідомити про помилку.
+
+```js
+const createApp = () => {
+  const handlers = [];
+  return {
+    use: (handler) => handlers.push(handler),
+    handle(request, done) {
+      const run = (index, error) => {
+        const handler = handlers[index];
+        if (!handler) return done(error);
+        const next = (nextError) => run(index + 1, nextError);
+        const isErrorHandler = handler.length === 4;
+        if (Boolean(error) !== isErrorHandler) return run(index + 1, error);
+        try {
+          if (error) handler(error, request, console.log, next);
+          else handler(request, console.log, next);
+        } catch (thrown) {
+          next(thrown);
+        }
+      };
+      run(0);
+    },
+  };
+};
+
+const app = createApp();
+app.use((request, send, next) => { request.user = request.token === 'ok' ? 'Ann' : null; next(); });
+app.use((request, send, next) => (request.user ? next() : next(new Error('401'))));
+app.use((request, send, next) => send(`hello ${request.user}`));
+app.use((error, request, send, next) => send(`failed ${error.message}`));
+
+app.handle({ token: 'ok' }, () => {});
+app.handle({ token: 'no' }, () => {});
+```
+
+```
+hello Ann
+failed 401
+```
+
+- Немає `next()` і немає відповіді — запит **зависне**. Це найчастіша помилка.
+- Після `next()` функція **триває**. Забутий `return` — і відповідь надішлють двічі.
+- Обробник помилок упізнають за **чотирма параметрами**: `length` функції стає частиною договору.
+- `try` тут охоплює і виклик `next`, тож виняток із `done` запустив би ланцюг помилок удруге. Тому `done` не повинен кидати.
+
+Якщо `next` повертає проміс, виходить «цибуля» (Koa): код після `await next()` виконується на зворотному шляху.
+
+```js
+const compose = (layers) => (context) => {
+  const run = async (index) => {
+    if (index < layers.length) await layers[index](context, () => run(index + 1));
+  };
+  return run(0);
+};
+
+compose([
+  async (context, next) => { console.log('> log'); await next(); console.log('< log', context.body); },
+  async (context, next) => { console.log('  > auth'); await next(); console.log('  < auth'); },
+  async (context) => { context.body = 'page'; console.log('    page'); },
+])({});
+```
+
+```
+> log
+  > auth
+    page
+  < auth
+< log page
+```
+
+## 17. Скасування
+
+«Не викликай мене більше» — запитання 7 з договору. Сучасна відповідь — `AbortSignal`:
+
+```js
+const delay = (ms, { signal }, callback) => {
+  if (signal?.aborted) return queueMicrotask(() => callback(signal.reason));
+  const onAbort = () => {
+    clearTimeout(timer);
+    callback(signal.reason);
+  };
+  const timer = setTimeout(() => {
+    signal?.removeEventListener('abort', onAbort);
+    callback(null, 'done');
+  }, ms);
+  signal?.addEventListener('abort', onAbort, { once: true });
+};
+
+const show = (label) => (error, value) => console.log(label, error ? error.name : value);
+const controller = new AbortController();
+delay(5, {}, show('no signal:'));
+delay(1000, { signal: controller.signal }, show('by hand:'));
+delay(1000, { signal: AbortSignal.timeout(40) }, show('by time:'));
+setTimeout(() => controller.abort(), 20);
+```
+
+```
+no signal: done
+by hand: AbortError
+by time: TimeoutError
+```
+
+Чотири обов'язки: перевірити, чи не скасовано **ще до початку**; зупинити саму роботу; викликати колбек **один** раз; зняти слухача після успіху, бо сигнал може жити довше за операцію.
+
+**Застаріла відповідь.** Якщо зупинити роботу не можна, ігноруйте її результат:
+
+```js
+const answers = { ca: 30, cat: 5 };
+const request = (text, callback) => setTimeout(callback, answers[text], `results for ${text}`);
+
+let latest = 0;
+const search = (text) => {
+  const mine = ++latest;
+  request(text, (result) => console.log(mine === latest ? `show ${result}` : `skip ${result}`));
+};
+search('ca');
+search('cat');
+```
+
+```
+show results for cat
+skip results for ca
+```
+
+Без перевірки пізня відповідь на `ca` затерла б правильну.
+
+## 18. Від колбека до `await`
+
+`await` — той самий колбек, тільки пише його рушій: «решта функції» стає продовженням. Доведімо це, зробивши `await` власноруч із генератора:
+
+```js
+const run = (makeGenerator) => new Promise((resolve, reject) => {
+  const iterator = makeGenerator();
+  const step = (method, input) => {
+    let result;
+    try {
+      result = iterator[method](input);
+    } catch (error) {
+      return reject(error);
+    }
+    if (result.done) return resolve(result.value);
+    Promise.resolve(result.value).then(
+      (value) => step('next', value),
+      (error) => step('throw', error),
+    );
+  };
+  step('next');
+});
+
+const later = (value) => new Promise((resolve) => setTimeout(resolve, 5, value));
+
+run(function* () {
+  const a = yield later(2);
+  const b = yield later(3);
+  try {
+    yield Promise.reject(new Error('oops'));
+  } catch (error) {
+    console.log('caught', error.message);
+  }
+  return a * b;
+}).then(console.log);
+```
+
+```
+caught oops
+6
+```
+
+`yield` зупиняє функцію й віддає проміс. `step` чекає на нього звичайним колбеком і повертає значення всередину. `throw` заносить помилку туди, де стоїть `yield`, — тому `try/catch` знову працює. Еволюція така: **колбек → проміс → генератор із помічником → `async`/`await`**, і кожен крок ховає ту саму «решту програми».
+
+Коли `resolve` треба викликати ззовні конструктора, є `Promise.withResolvers()`:
+
+```js
+const { EventEmitter } = require('node:events');
+const socket = new EventEmitter();
+const { promise, resolve, reject } = Promise.withResolvers();
+socket.once('open', resolve);
+socket.once('error', reject);
+promise.then((id) => console.log('connected', id));
+socket.emit('open', 7);
+```
+
+```
+connected 7
+```
+
+## 19. Колбеки браузера
+
+| Функція | Коли кличе | Для чого |
+|---|---|---|
+| `requestAnimationFrame` | перед наступним малюванням, раз | анімація |
+| `requestIdleCallback` | коли браузер вільний; дає залишок часу | неважливе; у Safari може не бути |
+| `MutationObserver` | мікрозадача, пакет змін | змінився DOM |
+| `ResizeObserver` | після розкладки, перед малюванням | змінився розмір елемента |
+| `IntersectionObserver` | асинхронно, пакетом; **і одразу після `observe`** | елемент з'явився на екрані |
+
+Спостерігачі дають **масив** записів, а не один, і знімаються через `disconnect()`. Для `touchstart` і `wheel` вказуйте `{ passive: true }`: ви обіцяєте не кликати `preventDefault`, і прокрутка не чекає на ваш колбек.
+
+**Один клік — два порядки.** На кнопці два слухачі, кожен ставить мікрозадачу:
+
+```js
+button.addEventListener('click', () => {
+  console.log('A');
+  queueMicrotask(() => console.log('micro A'));
+});
+button.addEventListener('click', () => {
+  console.log('B');
+  queueMicrotask(() => console.log('micro B'));
+});
+```
+
+| Хто натиснув | Порядок |
+|---|---|
+| Людина | `A`, `micro A`, `B`, `micro B` |
+| `button.click()` | `A`, `B`, `micro A`, `micro B` |
+
+Мікрозадачі виконуються, щойно **стек порожній**. Після справжнього кліку він порожніє між слухачами. А `button.click()` сам лежить у стеку, доки не відпрацюють обидва. Тому тест через `click()` здатен не помітити помилку, яку побачить людина.
+
+## 20. Перевіряти колбеки в тестах
+
+Тест, у якому твердження стоїть **усередині** колбека, буде зеленим і тоді, коли колбек не викликали. Перевіряйте **кількість викликів** і не чекайте справжнього часу:
+
+```js
+const { mock } = require('node:test');
+const debounce = (fn, ms) => {
+  let timer;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(fn, ms, ...args);
+  };
+};
+
+mock.timers.enable({ apis: ['setTimeout'] });
+const spy = mock.fn();
+const search = debounce(spy, 300);
+search('c');
+mock.timers.tick(299);
+search('ca');
+mock.timers.tick(299);
+console.log(spy.mock.callCount());
+mock.timers.tick(1);
+console.log(spy.mock.callCount(), spy.mock.calls[0].arguments);
+mock.timers.reset();
+```
+
+```
+0
+1 [ 'ca' ]
+```
+
+Що перевірити у функції з колбеком: успіх, помилка, порожній вхід, рівно один виклик, асинхронність (колбек **не** спрацював до `after`), скасування.
+
+## 21. Налагодження, швидкодія, безпека
+
+**Імена.** Від безіменного колбека в стеку викликів лишається тільки шлях до файла й номер рядка. Назвіть функцію, і стек стане читабельним:
+
+```js
+const firstLine = (error) => error.stack.split('\n')[1].trim().split(' (')[0].replace(/\/.*/, 'file');
+[1].forEach(function checkPrice() { console.log(firstLine(new Error())); });
+[1].forEach(() => { console.log(firstLine(new Error())); });
+```
+
+```
+at checkPrice
+at file
+```
+
+**Швидкодія.** Виклик колбека коштує наносекунди, а рушій часто вбудовує його в цикл. Замінювати `map` на `for` варто лише тоді, коли профілювальник показав саме це місце. Справжні витрати інші: мільйон таймерів замість одного, слухач на кожному рядку таблиці замість одного на таблиці, робота в кожній події прокрутки без `throttle`.
+
+**Пам'ять.** Живий колбек тримає своє замикання. Не тягніть у довговічний слухач великий об'єкт, якщо потрібне лише його поле.
+
+**Рядок замість функції.** У браузері `setTimeout('save()', 100)` виконає текст як код, тобто це `eval`: чужі дані в рядку стають чужим кодом. Node такого не приймає:
+
+```js
+try {
+  setTimeout('save()', 100);
+} catch (error) {
+  console.log(error.name, error.code);
+}
+```
+
+```
+TypeError ERR_INVALID_ARG_TYPE
+```
+
+**JSONP** — старий прийом: сервер відповідав скриптом `callback({...})`, щоб обійти заборону запитів між сайтами. Сторінка виконувала **будь-який** код чужого сервера. Тепер для цього є CORS.
+
+## 22. Як спроєктувати власну функцію з колбеком
 
 1. Один результат у майбутньому? → **поверніть проміс**, колбек не потрібен.
 2. Багато разів? → подія або асинхронний ітератор.
@@ -774,7 +1399,7 @@ each(['a'], () => 1);
 7. Дайте спосіб відписатися: поверніть функцію або прийміть `signal`.
 8. Понад два-три аргументи — передайте об'єкт.
 
-## 17. Кілька способів думати
+## 23. Кілька способів думати
 
 | Модель | Картина |
 |---|---|
@@ -783,7 +1408,7 @@ each(['a'], () => 1);
 | **Решта програми** | асинхронний колбек — усе, що мало бути «на наступному рядку» |
 | **Договір** | сім запитань із розділу 2 |
 
-## 18. Ключовий приклад: імена трьох користувачів у правильному порядку — трьома способами
+## 24. Ключовий приклад: імена трьох користувачів у правильному порядку — трьома способами
 
 ```js
 const users = { 1: ['Ann', 15], 2: ['Bob', 5], 3: ['Cat', 10] };
@@ -859,6 +1484,12 @@ event   Ann
 | `async` у `forEach`, `filter` | `for…of`, `Promise.all` + `map` |
 | `map(parseInt)` | `map(Number)` |
 | Слухач без зняття | `signal`, `once`, `off` |
+| `async`-колбек у `on`, `setInterval`, `new Promise` без `try` | `try/catch` на все тіло |
+| `next()` без `return` | `return next()` |
+| Змінювати масив усередині `forEach` | збирати новий |
+| `sort(() => Math.random() - 0.5)` | Фішер — Єйтс |
+| Показати пізню відповідь на старий запит | номер запиту або `AbortSignal` |
+| `assert` лише всередині колбека | перевірити кількість викликів |
 | «Колбек означає асинхронно» | залежить від того, хто кличе |
 
 ## Коротко
@@ -870,12 +1501,16 @@ event   Ann
 - Паралельна робота = індекс + лічильник + прапорець.
 - Один майбутній результат — проміс; багато — події; налаштування алгоритму — синхронний колбек.
 - Кожен слухач і таймер треба вміти зняти.
+- Після кожного колбека виконуються всі мікрозадачі, і лише потім — наступний колбек.
+- `async`-функція не кидає, а повертає відхилений проміс: якщо його ніхто не чекає, помилка загублена.
+- Коли джерело швидше за споживача, потрібен зворотний тиск.
+- `await` — це «решта функції», оформлена як колбек.
 
 ---
 
 ## Задачі для закріплення
 
-50 задач від простих до складних. Спершу дайте відповідь, потім запустіть. Де не сказано інше, код — файл CommonJS у Node.js 24.
+80 задач від простих до складних. Спершу дайте відповідь, потім запустіть. Де не сказано інше, код — файл CommonJS у Node.js 24.
 
 ### Рівень 1. Основи
 
@@ -1225,6 +1860,217 @@ fib(10, console.log);
 
 **50.** Чому слухач на `window` у зниклому компоненті тримає пам'ять?
 
+### Рівень 6. Професійний
+
+**51.** Обхід і `push` усередині.
+
+```js
+const a = [1, 2];
+a.forEach((x) => a.push(x * 10));
+console.log(a);
+```
+
+**52.** Другий аргумент `forEach`?
+
+```js
+[1].forEach(function () { console.log(this.name); }, { name: 'ctx' });
+```
+
+**53.** Що дає `||` у порівнювачі?
+
+```js
+console.log([['b', 1], ['a', 1], ['c', 0]].sort((x, y) => x[1] - y[1] || x[0].localeCompare(y[0])).join(' '));
+```
+
+**54.** Скільки разів порівнювач побачить `undefined`?
+
+```js
+let n = 0;
+[undefined, 2, undefined, 1].sort((a, b) => { if (a === undefined || b === undefined) n++; return a - b; });
+console.log(n);
+```
+
+**55.** Порядок у колбеку файла?
+
+```js
+require('node:fs').stat('.', () => { setTimeout(() => console.log('timeout')); setImmediate(() => console.log('immediate')); });
+```
+
+**56.** Мікрозадача проти таймера?
+
+```js
+setTimeout(() => { console.log('t1'); queueMicrotask(() => console.log('m')); });
+setTimeout(() => console.log('t2'));
+```
+
+**57.** `nextTick` усередині мікрозадачі?
+
+```js
+queueMicrotask(() => { console.log('m1'); process.nextTick(() => console.log('tick')); queueMicrotask(() => console.log('m2')); });
+```
+
+**58.** Чи зловить `try` помилку `async`-колбека?
+
+```js
+process.once('unhandledRejection', () => console.log('unhandled'));
+try { [1].forEach(async () => { throw new Error('x'); }); } catch { console.log('caught'); }
+console.log('after');
+```
+
+**59.** Кілька однакових слухачів в `EventEmitter`?
+
+```js
+const { EventEmitter } = require('node:events');
+const e = new EventEmitter();
+const f = () => console.log('hit');
+e.on('x', f).on('x', f);
+e.off('x', f);
+e.emit('x');
+```
+
+**60.** А в `EventTarget`?
+
+```js
+const t = new EventTarget();
+const f = () => console.log('hit');
+t.addEventListener('x', f);
+t.addEventListener('x', f);
+t.dispatchEvent(new Event('x'));
+```
+
+**61.** Слухач зняв іншого під час `emit`.
+
+```js
+const { EventEmitter } = require('node:events');
+const e = new EventEmitter();
+const b = () => console.log('b');
+e.on('x', () => { console.log('a'); e.off('x', b); });
+e.on('x', b);
+e.emit('x');
+e.emit('x');
+```
+
+**62.** А в `EventTarget`?
+
+```js
+const t = new EventTarget();
+const b = () => console.log('b');
+t.addEventListener('x', () => { console.log('a'); t.removeEventListener('x', b); });
+t.addEventListener('x', b);
+t.dispatchEvent(new Event('x'));
+```
+
+**63.** `length` колбека?
+
+```js
+console.log(((a, b) => 0).length, ((a, b = 1) => 0).length, ((...args) => 0).length);
+```
+
+**64.** Скасований наперед сигнал?
+
+```js
+const signal = AbortSignal.abort();
+const t = new EventTarget();
+t.addEventListener('x', () => console.log('hit'), { signal });
+t.dispatchEvent(new Event('x'));
+console.log(signal.aborted);
+```
+
+**65.** Причина помилки?
+
+```js
+const error = new Error('no settings', { cause: new Error('ENOENT') });
+console.log(error.cause.message);
+```
+
+**66.** Напишіть `mapSeries(items, fn, done)`.
+
+```js
+const mapSeries = (items, fn, done) => { const out = []; const next = (i) => (i === items.length ? done(null, out) : fn(items[i], (error, value) => { if (error) return done(error); out.push(value); next(i + 1); })); next(0); };
+mapSeries([1, 2, 3], (x, cb) => setTimeout(cb, 5 - x, null, x * 2), (error, out) => console.log(out));
+```
+
+**67.** Напишіть `allSettled` на колбеках.
+
+```js
+const allSettled = (tasks, done) => { const out = []; let left = tasks.length; if (!left) return queueMicrotask(() => done(out)); tasks.forEach((task, i) => task((error, value) => { out[i] = error ? `failed ${error.message}` : `ok ${value}`; if (--left === 0) done(out); })); };
+allSettled([(cb) => setTimeout(cb, 5, null, 1), (cb) => cb(new Error('x'))], console.log);
+```
+
+**68.** Повтор зі зростанням паузи.
+
+```js
+const retry = (task, delays, done) => task((error, value) => { if (!error || delays.length === 0) return done(error, value); setTimeout(retry, delays[0], task, delays.slice(1), done); });
+let n = 0;
+retry((cb) => cb(++n < 3 ? new Error('busy') : null, n), [1, 2, 4], (error, value) => console.log(error, value));
+```
+
+**69.** Напишіть `debounce` з викликом на початку.
+
+```js
+const leading = (fn, ms) => { let timer; return (...args) => { if (!timer) fn(...args); clearTimeout(timer); timer = setTimeout(() => { timer = null; }, ms); }; };
+const save = leading(console.log, 20);
+save('first'); save('second');
+setTimeout(save, 60, 'third');
+```
+
+**70.** `throttle`, що не губить останній виклик.
+
+```js
+const throttle = (fn, ms) => { let timer = null; let last = null; const tick = () => { timer = null; if (last) { const args = last; last = null; fn(...args); timer = setTimeout(tick, ms); } }; return (...args) => { if (timer) { last = args; return; } fn(...args); timer = setTimeout(tick, ms); }; };
+const move = throttle(console.log, 10);
+move(1); move(2); move(3);
+```
+
+**71.** Напишіть `pipe` з довільної кількості функцій.
+
+```js
+const pipe = (...fns) => (x) => fns.reduce((value, fn) => fn(value), x);
+console.log(pipe((x) => x + 1, (x) => x * 2, String)(4));
+```
+
+**72.** Батут: довга рекурсія без переповнення стека.
+
+```js
+const trampoline = (step) => { while (typeof step === 'function') step = step(); return step; };
+const sum = (n, total = 0) => (n === 0 ? total : () => sum(n - 1, total + n));
+console.log(trampoline(sum(100000)));
+```
+
+**73.** Проміс першої події з помилкою.
+
+```js
+const { EventEmitter, once } = require('node:events');
+const e = new EventEmitter();
+once(e, 'ready').catch((error) => console.log('rejected', error.message));
+e.emit('error', new Error('down'));
+```
+
+**74.** `callbackify` від Node, якщо відхилити без причини?
+
+```js
+require('node:util').callbackify(() => Promise.reject(null))((error) => console.log(error.code));
+```
+
+**75.** Групуйте ключі, запитані за один такт.
+
+```js
+const createLoader = (loadMany) => { let batch = []; return (key, callback) => { if (batch.push({ key, callback }) > 1) return; process.nextTick(() => { const current = batch; batch = []; loadMany(current.map((x) => x.key), (error, values) => current.forEach((x, i) => x.callback(error, values?.[i]))); }); }; };
+const load = createLoader((keys, cb) => { console.log('query', keys); cb(null, keys.map((k) => k * 10)); });
+load(1, (error, value) => console.log(value));
+load(2, (error, value) => console.log(value));
+```
+
+**76.** Чому `setInterval` у вкладці, яку сховали, спрацьовує рідше, ніж просили?
+
+**77.** Два колбеки: перший перевірив залишок, другий списав гроші. Де гонка, якщо потік один?
+
+**78.** Чому `next()` без `return` небезпечний?
+
+**79.** Тест зелений, хоча `assert` у колбеку хибний. Як таке можливо?
+
+**80.** Чому тест із `button.click()` може пройти, а людина побачить помилку?
+
 ### Відповіді
 
 1. `5`.
@@ -1277,3 +2123,33 @@ fib(10, console.log);
 48. Інтервал не чекає на проміс: одночасно йтимуть близько трьох запитів, і відповіді можуть прийти не по черзі.
 49. Коли викликів багато (події, поступ завантаження) або коли він синхронно налаштовує алгоритм (`sort`, `map`).
 50. `window` посилається на слухача, той — на своє замикання, а замикання — на дані компонента. Збирач сміття вважає їх потрібними.
+51. `[ 1, 2, 10, 20 ]` — довжину запам'ятали на початку
+52. `ctx` — `this` для звичайної функції; стрілка його проігнорує
+53. `c,0 a,1 b,1` — спершу число, за рівності — літера
+54. `0` — жодного: вони одразу йдуть у кінець
+55. `immediate; timeout` — фаза `setImmediate` ближча
+56. `t1; m; t2` — мікрозадачі виконують після кожного колбека
+57. `m1; m2; tick` — спершу спорожнюють чергу мікрозадач
+58. `after; unhandled` — функція повернула відхилений проміс, якого ніхто не чекає
+59. `hit` — додано двічі, знято один раз
+60. `hit` — повтор проігноровано
+61. `a; b; a` — перший `emit` працює зі списком, який був на його початку
+62. `a` — знятий слухач уже не спрацює
+63. `2 1 0` — лічать параметри до першого типового значення; решту не лічать
+64. `true` — слухача навіть не додали
+65. `ENOENT` — зміст угорі, причина збережена
+66. `[ 2, 4, 6 ]`.
+67. `[ 'ok 1', 'failed x' ]`.
+68. `null 3` — третя спроба вдала
+69. `first; third` — пауза минула — знову можна
+70. `1; 3`.
+71. `10`.
+72. `5000050000` — крок не викликають усередині, а повертають
+73. `rejected down` — `events.once` сам стежить за `error`
+74. `ERR_FALSY_VALUE_REJECTION` — `null` означав би успіх, тому його загорнуто в помилку
+75. `query [ 1, 2 ]; 10; 20` — один запит замість двох
+76. Браузер сповільнює таймери фонових вкладок, щоб берегти батарею. Рахуйте час за годинником, а не за кількістю викликів.
+77. Між ними встигає виконатися чужий колбек, який теж пройшов перевірку. Перевірка й списання мають бути однією дією: в одному синхронному шматку або в транзакції бази.
+78. Функція після нього триває: код нижче може надіслати другу відповідь або працювати з уже завершеним запитом.
+79. Колбек не викликали або викликали вже після кінця тесту. Перевіряйте кількість викликів або поверніть проміс.
+80. За справжнього кліку мікрозадачі виконуються між слухачами, а за `click()` — після всіх. Код, що залежить від цього порядку, поводиться по-різному.

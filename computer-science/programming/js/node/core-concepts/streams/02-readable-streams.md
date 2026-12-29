@@ -161,7 +161,7 @@ Paused-режим — явне читання через `.read()` у відпо
 
 ## 5. for await...of — сучасний спосіб споживання
 
-Readable реалізує `Symbol.asyncIterator` ([asynchronous.md](../../../common/asynchronous/asynchronous.md), розділ 19), тож потік можна обійти через `for await...of`, без колбеків `"data"`/`"end"`. Бонуси: backpressure працює автоматично (наступний chunk читається лише після обробки попереднього), помилка потоку кидається як звичайний виняток у `try/catch`, а `break` коректно знищує потік.
+Readable реалізує `Symbol.asyncIterator` ([asynchronous.md](../../../common/asynchronous/asynchronous.md), розділ 14), тож потік можна обійти через `for await...of`, без колбеків `"data"`/`"end"`. Бонуси: backpressure працює автоматично (наступний chunk читається лише після обробки попереднього), помилка потоку кидається як звичайний виняток у `try/catch`, а `break` коректно знищує потік.
 
 ```js
   const iterableStream = fs.createReadStream(demoFilePath, { encoding: "utf-8", highWaterMark: 4096 });

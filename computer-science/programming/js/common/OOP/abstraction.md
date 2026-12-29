@@ -143,7 +143,7 @@ console.log(new Square(2).describe()); // Square: area=4.0, perimeter=8.0
 
 - Абстракція — працювати з об'єктом через його суттєвий інтерфейс, не знаючи деталей реалізації.
 - `interface` описує контракт без коду; `implements` перевіряє, що клас його повністю виконує.
-- Код, що приймає абстракцію (`Shape[]`), працює з будь-якою новою реалізацією без змін — основа принципів Open/Closed і Dependency Inversion ([open-closed.md](../SOLID/open-closed.md), [dependency-inversion.md](../SOLID/dependency-inversion.md)).
+- Код, що приймає абстракцію (`Shape[]`), працює з будь-якою новою реалізацією без змін — основа принципів Open/Closed і Dependency Inversion ([02-open-closed.md](../SOLID/02-open-closed.md), [05-dependency-inversion.md](../SOLID/05-dependency-inversion.md)).
 - Типізація в TS структурна: об'єкт потрібної форми підходить і без `implements`.
 - `abstract class` поєднує контракт і спільний код; його не можна інстанціювати, а наслідуватись можна лише від одного.
 
