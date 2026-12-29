@@ -198,6 +198,43 @@
 - **Співбесіда з Docker** (2026-12-29): [27 Співбесіда з Docker.md](computer-science/programming/docker/27%20Співбесіда%20з%20Docker.md) — 142 питання з відповідями, від початкових до старших.
 - **Практикум з Docker** (2026-12-29): [28 Практикум з Docker.md](computer-science/programming/docker/28%20Практикум%20з%20Docker.md) — Дванадцять поломок з розбором і три проєкти.
 
+### Kubernetes
+
+- **Статус:** повністю покрито (2026-12-29).
+- **Де:** [computer-science/programming/kubernetes](computer-science/programming/kubernetes/Kubernetes%20—%20зміст.md) — 31 нотатка і зміст. Наскрізна тема: бажаний стан і цикл узгодження, команди `kubectl` поруч із YAML-маніфестами.
+
+- **Що таке Kubernetes** (2026-12-29): [01 Що таке Kubernetes.md](computer-science/programming/kubernetes/01%20Що%20таке%20Kubernetes.md) — Задачі, які він розв'язує, і коли він зайвий.
+- **Архітектура кластера** (2026-12-29): [02 Архітектура кластера.md](computer-science/programming/kubernetes/02%20Архітектура%20кластера.md) — API-сервер, etcd, планувальник, kubelet, шлях запиту.
+- **Імперативний і декларативний підходи в Kubernetes** (2026-12-29): [03 Імперативний і декларативний підходи в Kubernetes.md](computer-science/programming/kubernetes/03%20Імперативний%20і%20декларативний%20підходи%20в%20Kubernetes.md) — Команди проти файлів, `apply`, server-side apply, drift.
+- **kubectl — щоденна робота** (2026-12-29): [04 kubectl — щоденна робота.md](computer-science/programming/kubernetes/04%20kubectl%20—%20щоденна%20робота.md) — Контексти, `get`, `describe`, `logs`, JSONPath, швидкі прийоми.
+- **Маніфести, мітки і простори імен** (2026-12-29): [05 Маніфести, мітки і простори імен.md](computer-science/programming/kubernetes/05%20Маніфести,%20мітки%20і%20простори%20імен.md) — Будова маніфесту, мітки, селектори, простори імен.
+- **Pod зсередини** (2026-12-29): [06 Pod зсередини.md](computer-science/programming/kubernetes/06%20Pod%20зсередини.md) — Pod, init-контейнери, sidecar, фази, перезапуски.
+- **Deployment і ReplicaSet** (2026-12-29): [07 Deployment і ReplicaSet.md](computer-science/programming/kubernetes/07%20Deployment%20і%20ReplicaSet.md) — Deployment, ReplicaSet, оновлення й відкат.
+- **Проби і охайне завершення** (2026-12-29): [08 Проби і охайне завершення.md](computer-science/programming/kubernetes/08%20Проби%20і%20охайне%20завершення.md) — Startup, readiness, liveness, SIGTERM, `preStop`.
+- **ConfigMap і Secret** (2026-12-29): [09 ConfigMap і Secret.md](computer-science/programming/kubernetes/09%20ConfigMap%20і%20Secret.md) — Конфігурація, секрети, оновлення без перезбирання.
+- **Service і DNS у кластері** (2026-12-29): [10 Service і DNS у кластері.md](computer-science/programming/kubernetes/10%20Service%20і%20DNS%20у%20кластері.md) — Service, EndpointSlice, DNS, балансування.
+- **Ingress і Gateway API** (2026-12-29): [11 Ingress і Gateway API.md](computer-science/programming/kubernetes/11%20Ingress%20і%20Gateway%20API.md) — Вхід іззовні: домени, шляхи, TLS, ваги.
+- **Мережева модель і NetworkPolicy** (2026-12-29): [12 Мережева модель і NetworkPolicy.md](computer-science/programming/kubernetes/12%20Мережева%20модель%20і%20NetworkPolicy.md) — CNI, модель мережі, правила доступу між Pod.
+- **Томи, PV, PVC і StorageClass** (2026-12-29): [13 Томи, PV, PVC і StorageClass.md](computer-science/programming/kubernetes/13%20Томи,%20PV,%20PVC%20і%20StorageClass.md) — Томи, PV, PVC, StorageClass, знімки.
+- **StatefulSet і бази в кластері** (2026-12-29): [14 StatefulSet і бази в кластері.md](computer-science/programming/kubernetes/14%20StatefulSet%20і%20бази%20в%20кластері.md) — StatefulSet, сталі назви, бази в кластері.
+- **DaemonSet, Job і CronJob** (2026-12-29): [15 DaemonSet, Job і CronJob.md](computer-science/programming/kubernetes/15%20DaemonSet,%20Job%20і%20CronJob.md) — Агенти на вузлах, завдання, розклад.
+- **Ресурси, QoS і квоти** (2026-12-29): [16 Ресурси, QoS і квоти.md](computer-science/programming/kubernetes/16%20Ресурси,%20QoS%20і%20квоти.md) — `requests`, `limits`, QoS, OOM, квоти.
+- **Планування Pod** (2026-12-29): [17 Планування Pod.md](computer-science/programming/kubernetes/17%20Планування%20Pod.md) — Affinity, taints, розкидання, пріоритети.
+- **Автомасштабування** (2026-12-29): [18 Автомасштабування.md](computer-science/programming/kubernetes/18%20Автомасштабування.md) — HPA, VPA, KEDA, вузли.
+- **RBAC і службові акаунти** (2026-12-29): [19 RBAC і службові акаунти.md](computer-science/programming/kubernetes/19%20RBAC%20і%20службові%20акаунти.md) — Ролі, прив'язки, службові акаунти, токени.
+- **Безпека Pod і кластера** (2026-12-29): [20 Безпека Pod і кластера.md](computer-science/programming/kubernetes/20%20Безпека%20Pod%20і%20кластера.md) — SecurityContext, Pod Security, політики допуску.
+- **Kustomize** (2026-12-29): [21 Kustomize.md](computer-science/programming/kubernetes/21%20Kustomize.md) — Base й overlays, генератори, patches.
+- **Helm** (2026-12-29): [22 Helm.md](computer-science/programming/kubernetes/22%20Helm.md) — Charts, шаблони, release, hooks.
+- **GitOps і Argo CD** (2026-12-29): [23 GitOps і Argo CD.md](computer-science/programming/kubernetes/23%20GitOps%20і%20Argo%20CD.md) — Git як джерело істини, Argo CD, Flux.
+- **CRD, контролери й оператори** (2026-12-29): [24 CRD, контролери й оператори.md](computer-science/programming/kubernetes/24%20CRD,%20контролери%20й%20оператори.md) — Власний вид об'єкта й контролер для нього.
+- **Спостережуваність** (2026-12-29): [25 Спостережуваність.md](computer-science/programming/kubernetes/25%20Спостережуваність.md) — Метрики, журнали, трасування, сповіщення, SLO.
+- **Налагодження в Kubernetes** (2026-12-29): [26 Налагодження в Kubernetes.md](computer-science/programming/kubernetes/26%20Налагодження%20в%20Kubernetes.md) — Шлях пошуку несправності, `kubectl debug`.
+- **Стратегії розгортання** (2026-12-29): [27 Стратегії розгортання.md](computer-science/programming/kubernetes/27%20Стратегії%20розгортання.md) — Rolling, blue-green, canary, shadow, зміни схеми бази.
+- **Експлуатація кластера** (2026-12-29): [28 Експлуатація кластера.md](computer-science/programming/kubernetes/28%20Експлуатація%20кластера.md) — Оновлення, `drain`, PDB, копія etcd, вартість.
+- **Від Docker Compose до Kubernetes** (2026-12-29): [29 Від Docker Compose до Kubernetes.md](computer-science/programming/kubernetes/29%20Від%20Docker%20Compose%20до%20Kubernetes.md) — Повний проєкт: Compose → Kubernetes.
+- **Співбесіда з Kubernetes** (2026-12-29): [30 Співбесіда з Kubernetes.md](computer-science/programming/kubernetes/30%20Співбесіда%20з%20Kubernetes.md) — 120 питань із відповідями, схеми, термінал.
+- **Практикум з Kubernetes** (2026-12-29): [31 Практикум з Kubernetes.md](computer-science/programming/kubernetes/31%20Практикум%20з%20Kubernetes.md) — Десять зламаних застосунків і завдання на час.
+
 ### Vitest
 
 - **Статус:** повністю покрито (2026-12-21).
