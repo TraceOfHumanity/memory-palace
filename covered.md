@@ -164,6 +164,40 @@
 - **Налагодження, переносимість і стиль** (2026-12-20): [14 Налагодження, переносимість і стиль.md](computer-science/programming/bash/14%20Налагодження,%20переносимість%20і%20стиль.md) — `bash -n`, `set -x`, `PS4`, ShellCheck, POSIX sh, версії bash, GNU проти BSD, CRLF, швидкодія, безпека.
 - **Практичні скрипти** (2026-12-20): [15 Практичні скрипти.md](computer-science/programming/bash/15%20Практичні%20скрипти.md) — резервні копії з ротацією, перевірка дисків і сервісу, сухий запуск, релізи з відкатом, паралельний ssh, звіт за логом, cron і systemd timer.
 
+### Docker
+
+- **Статус:** повністю покрито (2026-12-29).
+- **Де:** [computer-science/programming/docker](computer-science/programming/docker/Docker%20—%20зміст.md) — 28 нотаток і зміст. Наскрізна тема: імперативне керування з консолі проти декларативного через YAML.
+
+- **Що таке контейнер і Docker** (2026-12-29): [01 Що таке контейнер і Docker.md](computer-science/programming/docker/01%20Що%20таке%20контейнер%20і%20Docker.md) — Контейнер, образ, реєстр; відмінність від віртуальної машини; клієнт, демон, containerd, runc; перші запуски.
+- **Імперативний і декларативний підходи** (2026-12-29): [02 Імперативний і декларативний підходи.md](computer-science/programming/docker/02%20Імперативний%20і%20декларативний%20підходи.md) — Дія проти бажаного стану; ідемпотентність, узгодження, дрейф; `docker run` проти `compose.yaml`.
+- **Життєвий цикл контейнера** (2026-12-29): [03 Життєвий цикл контейнера.md](computer-science/programming/docker/03%20Життєвий%20цикл%20контейнера.md) — Стани, коди завершення, `stop` і `kill`, політики перезапуску.
+- **Керування контейнерами з консолі** (2026-12-29): [04 Керування контейнерами з консолі.md](computer-science/programming/docker/04%20Керування%20контейнерами%20з%20консолі.md) — `run` з усіма важливими прапорцями, `exec`, `cp`, `inspect`, фільтри, формати, прибирання.
+- **Образи, шари і теги** (2026-12-29): [05 Образи, шари і теги.md](computer-science/programming/docker/05%20Образи,%20шари%20і%20теги.md) — Шари, маніфест, теги й дайджести, розмір.
+- **Dockerfile — інструкції** (2026-12-29): [06 Dockerfile — інструкції.md](computer-science/programming/docker/06%20Dockerfile%20—%20інструкції.md) — Кожна інструкція Dockerfile, контекст, `.dockerignore`.
+- **CMD, ENTRYPOINT і сигнали** (2026-12-29): [07 CMD, ENTRYPOINT і сигнали.md](computer-science/programming/docker/07%20CMD,%20ENTRYPOINT%20і%20сигнали.md) — `CMD` і `ENTRYPOINT`, форма масиву й рядкова, PID 1, сигнали, `--init`.
+- **Кеш збирання і BuildKit** (2026-12-29): [08 Кеш збирання і BuildKit.md](computer-science/programming/docker/08%20Кеш%20збирання%20і%20BuildKit.md) — Правила кешу, BuildKit, кешові монтування, секрети збирання.
+- **Багатоетапні збірки і малі образи** (2026-12-29): [09 Багатоетапні збірки і малі образи.md](computer-science/programming/docker/09%20Багатоетапні%20збірки%20і%20малі%20образи.md) — Етапи, Alpine, slim, distroless, scratch.
+- **Томи і збереження даних** (2026-12-29): [10 Томи і збереження даних.md](computer-science/programming/docker/10%20Томи%20і%20збереження%20даних.md) — Томи, bind mount, tmpfs, права, резервні копії.
+- **Мережі Docker** (2026-12-29): [11 Мережі Docker.md](computer-science/programming/docker/11%20Мережі%20Docker.md) — bridge, host, none, DNS, публікація портів, фаєрвол.
+- **Конфігурація, змінні оточення і секрети** (2026-12-29): [12 Конфігурація, змінні оточення і секрети.md](computer-science/programming/docker/12%20Конфігурація,%20змінні%20оточення%20і%20секрети.md) — Змінні, файли, пріоритети, секрети.
+- **YAML для Docker** (2026-12-29): [13 YAML для Docker.md](computer-science/programming/docker/13%20YAML%20для%20Docker.md) — YAML: типи, пастки, багаторядкові рядки, анкери.
+- **Docker Compose — основи** (2026-12-29): [14 Docker Compose — основи.md](computer-science/programming/docker/14%20Docker%20Compose%20—%20основи.md) — `compose.yaml`: сервіси, мережі, томи, залежності, щоденні команди.
+- **Docker Compose — поглиблено** (2026-12-29): [15 Docker Compose — поглиблено.md](computer-science/programming/docker/15%20Docker%20Compose%20—%20поглиблено.md) — Кілька файлів, профілі, `watch`, `extends`, `include`, масштабування.
+- **Один застосунок двома способами** (2026-12-29): [16 Один застосунок двома способами.md](computer-science/programming/docker/16%20Один%20застосунок%20двома%20способами.md) — Той самий застосунок командами й через YAML, крок за кроком.
+- **Контейнер зсередини** (2026-12-29): [17 Контейнер зсередини.md](computer-science/programming/docker/17%20Контейнер%20зсередини.md) — Простори імен, cgroups, overlay, capabilities; контейнер власноруч.
+- **Ресурси і продуктивність** (2026-12-29): [18 Ресурси і продуктивність.md](computer-science/programming/docker/18%20Ресурси%20і%20продуктивність.md) — Ліміти пам'яті й процесора, OOM, вимірювання.
+- **Журнали, перевірки стану і налагодження** (2026-12-29): [19 Журнали, перевірки стану і налагодження.md](computer-science/programming/docker/19%20Журнали,%20перевірки%20стану%20і%20налагодження.md) — Журнали, healthcheck, метод пошуку причини, образи без оболонки.
+- **Безпека контейнерів** (2026-12-29): [20 Безпека контейнерів.md](computer-science/programming/docker/20%20Безпека%20контейнерів.md) — Втечі, не root, capabilities, seccomp, ланцюг постачання.
+- **Реєстри, теги і мультиплатформні образи** (2026-12-29): [21 Реєстри, теги і мультиплатформні образи.md](computer-science/programming/docker/21%20Реєстри,%20теги%20і%20мультиплатформні%20образи.md) — Реєстри, стратегія тегів, кілька платформ.
+- **Образи для Node.js, Python, Go і Java** (2026-12-29): [22 Образи для Node.js, Python, Go і Java.md](computer-science/programming/docker/22%20Образи%20для%20Node.js,%20Python,%20Go%20і%20Java.md) — Готові Dockerfile для чотирьох мов.
+- **Docker у розробці і CI** (2026-12-29): [23 Docker у розробці і CI.md](computer-science/programming/docker/23%20Docker%20у%20розробці%20і%20CI.md) — Гаряче перезавантаження, Dev Containers, Testcontainers, конвеєр.
+- **Docker у продакшні** (2026-12-29): [24 Docker у продакшні.md](computer-science/programming/docker/24%20Docker%20у%20продакшні.md) — Один сервер, оновлення без простою, міграції, відкат, копії.
+- **Docker Swarm** (2026-12-29): [25 Docker Swarm.md](computer-science/programming/docker/25%20Docker%20Swarm.md) — Кластер, `service` і `stack`, overlay, секрети, менеджери.
+- **Kubernetes після Docker** (2026-12-29): [26 Kubernetes після Docker.md](computer-science/programming/docker/26%20Kubernetes%20після%20Docker.md) — Pod, Deployment, Service; `create` проти `apply`; проби.
+- **Співбесіда з Docker** (2026-12-29): [27 Співбесіда з Docker.md](computer-science/programming/docker/27%20Співбесіда%20з%20Docker.md) — 142 питання з відповідями, від початкових до старших.
+- **Практикум з Docker** (2026-12-29): [28 Практикум з Docker.md](computer-science/programming/docker/28%20Практикум%20з%20Docker.md) — Дванадцять поломок з розбором і три проєкти.
+
 ### Vitest
 
 - **Статус:** повністю покрито (2026-12-21).
