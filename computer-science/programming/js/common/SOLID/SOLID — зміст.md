@@ -2,7 +2,7 @@
 
 Перша версія програми майже завжди легка. Важко стає через рік: нова кнопка ламає звіт, правка на годину триває тиждень, а один файл бояться відкривати. SOLID — п'ять відповідей на одне питання: **як писати код, який дешево змінювати?**
 
-Пов'язані нотатки: [abstraction.md](../OOP/abstraction.md), [encapsulation.md](../OOP/encapsulation.md), [inheritance.md](../OOP/inheritance.md), [dependency-injection.md](../../patterns/dependency-injection.md).
+Пов'язані нотатки: [[ООП — зміст]], [03-abstraction.md](../OOP/03-abstraction.md), [02-encapsulation.md](../OOP/02-encapsulation.md), [04-inheritance.md](../OOP/04-inheritance.md), [dependency-injection.md](../../patterns/dependency-injection.md).
 
 ## Порядок вивчення
 

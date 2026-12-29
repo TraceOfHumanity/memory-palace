@@ -2,7 +2,7 @@
 
 Щоб увімкнути нову лампу, ви не ламаєте стіну й не під'єднуєтеся до проводки. Є **розетка**: форма домовлена наперед, а що в неї встромлять, електрикові байдуже. **Принцип відкритості/закритості** (*Open/Closed Principle*, OCP) — про те, де в програмі ставити розетки. І про те, що розетка на кожному сантиметрі стіни — теж погано.
 
-Пов'язані нотатки: [[SOLID — зміст]], [03-liskov-substitution.md](03-liskov-substitution.md), [05-dependency-inversion.md](05-dependency-inversion.md), [abstraction.md](../OOP/abstraction.md), [decorator.md](../../patterns/decorator.md), [observer.md](../../patterns/observer.md).
+Пов'язані нотатки: [[SOLID — зміст]], [03-liskov-substitution.md](03-liskov-substitution.md), [05-dependency-inversion.md](05-dependency-inversion.md), [03-abstraction.md](../OOP/03-abstraction.md), [decorator.md](../../patterns/decorator.md), [observer.md](../../patterns/observer.md).
 
 ---
 

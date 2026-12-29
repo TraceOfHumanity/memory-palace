@@ -2,7 +2,7 @@
 
 Ви замовили таксі. Приїхала інша модель — байдуже: сіли й поїхали. А тепер приїхав мотоцикл. Формально це «транспортний засіб», але з двома валізами ви не поїдете. **Принцип підстановки Лісков** (*Liskov Substitution Principle*, LSP) — про обіцянки: замінник мусить виконати **всі**, на які розраховує той, хто ним користується.
 
-Пов'язані нотатки: [[SOLID — зміст]], [02-open-closed.md](02-open-closed.md), [04-interface-segregation.md](04-interface-segregation.md), [inheritance.md](../OOP/inheritance.md).
+Пов'язані нотатки: [[SOLID — зміст]], [02-open-closed.md](02-open-closed.md), [04-interface-segregation.md](04-interface-segregation.md), [04-inheritance.md](../OOP/04-inheritance.md).
 
 ---
 

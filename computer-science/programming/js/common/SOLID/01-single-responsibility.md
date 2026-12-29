@@ -2,7 +2,7 @@
 
 На кухні один ніж ріже хліб, відкриває консерви й закручує шурупи. Доки він належить одній людині, усе гаразд. Щойно тесля його підточить під шурупи, хліб більше не ріжеться. **Принцип єдиної відповідальності** (*Single Responsibility Principle*, SRP) — про те, щоб різні люди не точили один ніж.
 
-Пов'язані нотатки: [[SOLID — зміст]], [02-open-closed.md](02-open-closed.md), [04-interface-segregation.md](04-interface-segregation.md), [encapsulation.md](../OOP/encapsulation.md).
+Пов'язані нотатки: [[SOLID — зміст]], [02-open-closed.md](02-open-closed.md), [04-interface-segregation.md](04-interface-segregation.md), [02-encapsulation.md](../OOP/02-encapsulation.md).
 
 ---
 
