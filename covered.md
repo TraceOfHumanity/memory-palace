@@ -566,6 +566,24 @@
 - **Веб-компоненти** (2026-12-30): [13 Веб-компоненти](computer-science/programming/js/browser/13%20%D0%92%D0%B5%D0%B1-%D0%BA%D0%BE%D0%BC%D0%BF%D0%BE%D0%BD%D0%B5%D0%BD%D1%82%D0%B8.md) — Custom Elements, Shadow DOM, слоти, участь у формі.
 - **Можливості сторінки** (2026-12-30): [14 Можливості сторінки](computer-science/programming/js/browser/14%20%D0%9C%D0%BE%D0%B6%D0%BB%D0%B8%D0%B2%D0%BE%D1%81%D1%82%D1%96%20%D1%81%D1%82%D0%BE%D1%80%D1%96%D0%BD%D0%BA%D0%B8.md) — `<dialog>`, `popover`, дозволи, буфер обміну, файли, криптографія.
 
+### Ядро Node.js
+
+- **Статус:** повністю покрито (2026-12-30).
+- **Де:** [computer-science/programming/js/node/core-concepts](computer-science/programming/js/node/core-concepts/Node.js%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md) — 13 нотаток і зміст, 149 задач; буфери, потоки й файлова система — в окремих теках поруч.
+- **Як влаштований Node** (2026-12-30): [01 Як влаштований Node](computer-science/programming/js/node/core-concepts/01%20%D0%AF%D0%BA%20%D0%B2%D0%BB%D0%B0%D1%88%D1%82%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B9%20Node.md) — V8 і libuv, група потоків, фази циклу подій, `nextTick`, чому процес живе, блокування.
+- **EventEmitter** (2026-12-30): [02 EventEmitter](computer-science/programming/js/node/core-concepts/02%20EventEmitter.md) — синхронний `emit`, подія `error`, `once` і `on`, `captureRejections`, витік слухачів.
+- **Процес, аргументи і сигнали** (2026-12-30): [03 Процес, аргументи і сигнали](computer-science/programming/js/node/core-concepts/03%20%D0%9F%D1%80%D0%BE%D1%86%D0%B5%D1%81%2C%20%D0%B0%D1%80%D0%B3%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B8%20%D1%96%20%D1%81%D0%B8%D0%B3%D0%BD%D0%B0%D0%BB%D0%B8.md) — `parseArgs`, `env`, `stdin`/`stdout`, коди завершення, `SIGTERM`, лагідне завершення.
+- **Дочірні процеси** (2026-12-30): [04 Дочірні процеси](computer-science/programming/js/node/core-concepts/04%20%D0%94%D0%BE%D1%87%D1%96%D1%80%D0%BD%D1%96%20%D0%BF%D1%80%D0%BE%D1%86%D0%B5%D1%81%D0%B8.md) — `spawn`, `execFile`, `exec`, `fork`, впровадження команди, межі часу, обмежена черга.
+- **Потоки-воркери** (2026-12-30): [05 Потоки-воркери](computer-science/programming/js/node/core-concepts/05%20%D0%9F%D0%BE%D1%82%D0%BE%D0%BA%D0%B8-%D0%B2%D0%BE%D1%80%D0%BA%D0%B5%D1%80%D0%B8.md) — `worker_threads`, передавання й спільна пам'ять, `Atomics`, група воркерів, межі.
+- **Cluster і масштабування** (2026-12-30): [06 Cluster і масштабування](computer-science/programming/js/node/core-concepts/06%20Cluster%20%D1%96%20%D0%BC%D0%B0%D1%81%D1%88%D1%82%D0%B0%D0%B1%D1%83%D0%B2%D0%B0%D0%BD%D0%BD%D1%8F.md) — копії на одному порту, перезапуск, спільний стан, скільки копій, перевантаження.
+- **HTTP-сервер без фреймворку** (2026-12-30): [07 HTTP-сервер без фреймворку](computer-science/programming/js/node/core-concepts/07%20HTTP-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%20%D0%B1%D0%B5%D0%B7%20%D1%84%D1%80%D0%B5%D0%B9%D0%BC%D0%B2%D0%BE%D1%80%D0%BA%D1%83.md) — `node:http`, тіло запиту, маршрути, проміжні обробники, файли, повільні клієнти.
+- **Мережа нижче HTTP** (2026-12-30): [08 Мережа нижче HTTP](computer-science/programming/js/node/core-concepts/08%20%D0%9C%D0%B5%D1%80%D0%B5%D0%B6%D0%B0%20%D0%BD%D0%B8%D0%B6%D1%87%D0%B5%20HTTP.md) — TCP і межі повідомлень, коди помилок, протитиск, сокети Unix, UDP, DNS, TLS.
+- **Контекст запиту і спостережуваність** (2026-12-30): [09 Контекст запиту і спостережуваність](computer-science/programming/js/node/core-concepts/09%20%D0%9A%D0%BE%D0%BD%D1%82%D0%B5%D0%BA%D1%81%D1%82%20%D0%B7%D0%B0%D0%BF%D0%B8%D1%82%D1%83%20%D1%96%20%D1%81%D0%BF%D0%BE%D1%81%D1%82%D0%B5%D1%80%D0%B5%D0%B6%D1%83%D0%B2%D0%B0%D0%BD%D1%96%D1%81%D1%82%D1%8C.md) — `AsyncLocalStorage`, журнал із полями, перцентилі, `diagnostics_channel`, профілі.
+- **Криптографія і стиснення** (2026-12-30): [10 Криптографія і стиснення](computer-science/programming/js/node/core-concepts/10%20%D0%9A%D1%80%D0%B8%D0%BF%D1%82%D0%BE%D0%B3%D1%80%D0%B0%D1%84%D1%96%D1%8F%20%D1%96%20%D1%81%D1%82%D0%B8%D1%81%D0%BD%D0%B5%D0%BD%D0%BD%D1%8F.md) — випадкове, геш і HMAC, паролі, AES-GCM, підписи, gzip, brotli, zstd.
+- **Вбудовані тести Node** (2026-12-30): [11 Вбудовані тести Node](computer-science/programming/js/node/core-concepts/11%20%D0%92%D0%B1%D1%83%D0%B4%D0%BE%D0%B2%D0%B0%D0%BD%D1%96%20%D1%82%D0%B5%D1%81%D1%82%D0%B8%20Node.md) — `node:test`, `assert/strict`, підміни, керований час, покриття.
+- **npm і package.json** (2026-12-30): [12 npm і package.json](computer-science/programming/js/node/core-concepts/12%20npm%20%D1%96%20package.json.md) — semver, файл-замок, `npm ci`, скрипти, монорепозиторій, безпека залежностей.
+- **Node у продакшні** (2026-12-30): [13 Node у продакшні](computer-science/programming/js/node/core-concepts/13%20Node%20%D1%83%20%D0%BF%D1%80%D0%BE%D0%B4%D0%B0%D0%BA%D1%88%D0%BD%D1%96.md) — терміни, повтори й запобіжник, `/live` і `/ready`, пам'ять, `--permission`, випуск.
+
 ### Цикли в JavaScript
 
 - **Статус:** повністю покрито (2026-12-30).
