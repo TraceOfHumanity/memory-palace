@@ -599,6 +599,49 @@
 - **Залежності, секрети й чужий код** (2026-12-30): [09 Залежності, секрети й чужий код](computer-science/programming/js/security/09%20%D0%97%D0%B0%D0%BB%D0%B5%D0%B6%D0%BD%D0%BE%D1%81%D1%82%D1%96%2C%20%D1%81%D0%B5%D0%BA%D1%80%D0%B5%D1%82%D0%B8%20%D0%B9%20%D1%87%D1%83%D0%B6%D0%B8%D0%B9%20%D0%BA%D0%BE%D0%B4.md) — ланцюг постачання, `integrity`, секрети, чому `vm` не пісочниця.
 - **Безпека як звичка** (2026-12-30): [10 Безпека як звичка](computer-science/programming/js/security/10%20%D0%91%D0%B5%D0%B7%D0%BF%D0%B5%D0%BA%D0%B0%20%D1%8F%D0%BA%20%D0%B7%D0%B2%D0%B8%D1%87%D0%BA%D0%B0.md) — STRIDE, права в одному місці, тести на відмову, журнал дій, що робити після зламу.
 
+### Функціональне програмування в JavaScript
+
+- **Статус:** повністю покрито (2026-12-30).
+- **Де:** [computer-science/programming/js/common/functional](computer-science/programming/js/common/functional/%D0%A4%D1%83%D0%BD%D0%BA%D1%86%D1%96%D0%BE%D0%BD%D0%B0%D0%BB%D1%8C%D0%BD%D0%B5%20%D0%BF%D1%80%D0%BE%D0%B3%D1%80%D0%B0%D0%BC%D1%83%D0%B2%D0%B0%D0%BD%D0%BD%D1%8F%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md) — 7 нотаток і зміст, 70 задач.
+- **Функціональне мислення** (2026-12-30): [01 Функціональне мислення](computer-science/programming/js/common/functional/01%20%D0%A4%D1%83%D0%BD%D0%BA%D1%86%D1%96%D0%BE%D0%BD%D0%B0%D0%BB%D1%8C%D0%BD%D0%B5%20%D0%BC%D0%B8%D1%81%D0%BB%D0%B5%D0%BD%D0%BD%D1%8F.md) — дані, обчислення й дії, чисте ядро, варіанти замість прапорців, правила як дані.
+- **Незмінні дані й лінзи** (2026-12-30): [02 Незмінні дані й лінзи](computer-science/programming/js/common/functional/02%20%D0%9D%D0%B5%D0%B7%D0%BC%D1%96%D0%BD%D0%BD%D1%96%20%D0%B4%D0%B0%D0%BD%D1%96%20%D0%B9%20%D0%BB%D1%96%D0%BD%D0%B7%D0%B8.md) — спільна структура, заморозка, чернетка як в Immer, лінзи та їхні закони.
+- **Option і Result** (2026-12-30): [03 Option і Result](computer-science/programming/js/common/functional/03%20Option%20%D1%96%20Result.md) — очікувані невдачі як значення, усі помилки разом, міст до винятків.
+- **Моноїди, функтори, монади** (2026-12-30): [04 Моноїди, функтори, монади](computer-science/programming/js/common/functional/04%20%D0%9C%D0%BE%D0%BD%D0%BE%D1%97%D0%B4%D0%B8%2C%20%D1%84%D1%83%D0%BD%D0%BA%D1%82%D0%BE%D1%80%D0%B8%2C%20%D0%BC%D0%BE%D0%BD%D0%B0%D0%B4%D0%B8.md) — що означають і навіщо закони, `Promise` як майже монада, перевірка законів.
+- **Рекурсія, згортки й лінивість** (2026-12-30): [05 Рекурсія, згортки й лінивість](computer-science/programming/js/common/functional/05%20%D0%A0%D0%B5%D0%BA%D1%83%D1%80%D1%81%D1%96%D1%8F%2C%20%D0%B7%D0%B3%D0%BE%D1%80%D1%82%D0%BA%D0%B8%20%D0%B9%20%D0%BB%D1%96%D0%BD%D0%B8%D0%B2%D1%96%D1%81%D1%82%D1%8C.md) — згортка дерева, трамплін, власний стек, нескінченні послідовності.
+- **Ефекти як дані** (2026-12-30): [06 Ефекти як дані](computer-science/programming/js/common/functional/06%20%D0%95%D1%84%D0%B5%D0%BA%D1%82%D0%B8%20%D1%8F%D0%BA%20%D0%B4%D0%B0%D0%BD%D1%96.md) — `task` замість проміса, скасування, Reader і State, програма-генератор, журнал.
+- **Функціональний стиль у проєкті** (2026-12-30): [07 Функціональний стиль у проєкті](computer-science/programming/js/common/functional/07%20%D0%A4%D1%83%D0%BD%D0%BA%D1%86%D1%96%D0%BE%D0%BD%D0%B0%D0%BB%D1%8C%D0%BD%D0%B8%D0%B9%20%D1%81%D1%82%D0%B8%D0%BB%D1%8C%20%D1%83%20%D0%BF%D1%80%D0%BE%D1%94%D0%BA%D1%82%D1%96.md) — редюсери, події як джерело правди, перевірка властивостей, ціна, межі стилю.
+
+### Патерни в JavaScript
+
+- **Статус:** покрито 21 із 23 класичних патернів окремими нотатками (2026-12-30); Iterator — у структурах даних, Interpreter — лише прикладами у visitor.
+- **Де:** [computer-science/programming/js/patterns](computer-science/programming/js/patterns/%D0%9F%D0%B0%D1%82%D0%B5%D1%80%D0%BD%D0%B8%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md) — 22 нотатки і зміст; 12 нових нотаток, 104 задачі.
+- **Strategy** (2026-12-30): [strategy.md](computer-science/programming/js/patterns/strategy.md) — змінний алгоритм, таблиця функцій.
+- **State** (2026-12-30): [state.md](computer-science/programming/js/patterns/state.md) — автомат, таблиця переходів, запобіжник.
+- **Command** (2026-12-30): [command.md](computer-science/programming/js/patterns/command.md) — дія як об'єкт: скасування, черга, макрос.
+- **Adapter** (2026-12-30): [adapter.md](computer-science/programming/js/patterns/adapter.md) — перехідник до чужої форми, переклад помилок.
+- **Facade** (2026-12-30): [facade.md](computer-science/programming/js/patterns/facade.md) — простий вхід до складної підсистеми.
+- **Mediator** (2026-12-30): [mediator.md](computer-science/programming/js/patterns/mediator.md) — посередник, шина команд, оркестрація.
+- **Template Method** (2026-12-30): [template-method.md](computer-science/programming/js/patterns/template-method.md) — каркас із кроками.
+- **Chain of Responsibility** (2026-12-30): [chain-of-responsibility.md](computer-science/programming/js/patterns/chain-of-responsibility.md) — ланцюг обробників, middleware.
+- **Memento** (2026-12-30): [memento.md](computer-science/programming/js/patterns/memento.md) — знімок стану, версії знімків.
+- **Visitor** (2026-12-30): [visitor.md](computer-science/programming/js/patterns/visitor.md) — операції над деревом, правило лінтера.
+- **Flyweight** (2026-12-30): [flyweight.md](computer-science/programming/js/patterns/flyweight.md) — спільне для багатьох об'єктів.
+- **Bridge** (2026-12-30): [bridge.md](computer-science/programming/js/patterns/bridge.md) — два незалежні напрямки зміни.
+
+### JavaScript зсередини
+
+- **Статус:** повністю покрито (2026-12-30).
+- **Де:** [computer-science/programming/js/language](computer-science/programming/js/language/%D0%9C%D0%BE%D0%B2%D0%B0%20%D0%B7%D1%81%D0%B5%D1%80%D0%B5%D0%B4%D0%B8%D0%BD%D0%B8%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md) — 9 нотаток і зміст, 86 задач.
+- **Як читати специфікацію** (2026-12-30): [01 Як читати специфікацію](computer-science/programming/js/language/01%20%D0%AF%D0%BA%20%D1%87%D0%B8%D1%82%D0%B0%D1%82%D0%B8%20%D1%81%D0%BF%D0%B5%D1%86%D0%B8%D1%84%D1%96%D0%BA%D0%B0%D1%86%D1%96%D1%8E.md) — запис алгоритмів, `?` і `!`, записи завершення, шпигун на `Proxy`.
+- **Посилання, слоти й особливі об'єкти** (2026-12-30): [02 Посилання, слоти й особливі об'єкти](computer-science/programming/js/language/02%20%D0%9F%D0%BE%D1%81%D0%B8%D0%BB%D0%B0%D0%BD%D0%BD%D1%8F%2C%20%D1%81%D0%BB%D0%BE%D1%82%D0%B8%20%D0%B9%20%D0%BE%D1%81%D0%BE%D0%B1%D0%BB%D0%B8%D0%B2%D1%96%20%D0%BE%D0%B1%27%D1%94%D0%BA%D1%82%D0%B8.md) — звідки `this`, порядок присвоєння, перевірка справжності, 11 внутрішніх методів.
+- **Граматика й ранні помилки** (2026-12-30): [03 Граматика й ранні помилки](computer-science/programming/js/language/03%20%D0%93%D1%80%D0%B0%D0%BC%D0%B0%D1%82%D0%B8%D0%BA%D0%B0%20%D0%B9%20%D1%80%D0%B0%D0%BD%D0%BD%D1%96%20%D0%BF%D0%BE%D0%BC%D0%B8%D0%BB%D0%BA%D0%B8.md) — крапка з комою, якої немає, покривна граматика, строгий режим, Annex B.
+- **Світи, агенти й завдання** (2026-12-30): [04 Світи, агенти й завдання](computer-science/programming/js/language/04%20%D0%A1%D0%B2%D1%96%D1%82%D0%B8%2C%20%D0%B0%D0%B3%D0%B5%D0%BD%D1%82%D0%B8%20%D0%B9%20%D0%B7%D0%B0%D0%B2%D0%B4%D0%B0%D0%BD%D0%BD%D1%8F.md) — кілька `Array`, межа мови й господаря, такти промісів, спільна пам'ять.
+- **Від тексту до виконання** (2026-12-30): [05 Від тексту до виконання](computer-science/programming/js/language/05%20%D0%92%D1%96%D0%B4%20%D1%82%D0%B5%D0%BA%D1%81%D1%82%D1%83%20%D0%B4%D0%BE%20%D0%B2%D0%B8%D0%BA%D0%BE%D0%BD%D0%B0%D0%BD%D0%BD%D1%8F.md) — ліниве читання, кеш коду, байткод, що стандарт не обіцяє.
+- **Як змінюється мова** (2026-12-30): [06 Як змінюється мова](computer-science/programming/js/language/06%20%D0%AF%D0%BA%20%D0%B7%D0%BC%D1%96%D0%BD%D1%8E%D1%94%D1%82%D1%8C%D1%81%D1%8F%20%D0%BC%D0%BE%D0%B2%D0%B0.md) — стадії TC39, редакції, поліфіли, «не зламати веб», Test262.
+- **Метапрограмування** (2026-12-30): [07 Метапрограмування](computer-science/programming/js/language/07%20%D0%9C%D0%B5%D1%82%D0%B0%D0%BF%D1%80%D0%BE%D0%B3%D1%80%D0%B0%D0%BC%D1%83%D0%B2%D0%B0%D0%BD%D0%BD%D1%8F.md) — чотири рівні, фабрики класів, делегування, реєстрація, ціна магії.
+- **Код, що пише код** (2026-12-30): [08 Код, що пише код](computer-science/programming/js/language/08%20%D0%9A%D0%BE%D0%B4%2C%20%D1%89%D0%BE%20%D0%BF%D0%B8%D1%88%D0%B5%20%D0%BA%D0%BE%D0%B4.md) — `new Function`, безпечна вставка, генератор файлів, шаблони.
+- **Декоратори й мови всередині мови** (2026-12-30): [09 Декоратори й мови всередині мови](computer-science/programming/js/language/09%20%D0%94%D0%B5%D0%BA%D0%BE%D1%80%D0%B0%D1%82%D0%BE%D1%80%D0%B8%20%D0%B9%20%D0%BC%D0%BE%D0%B2%D0%B8%20%D0%B2%D1%81%D0%B5%D1%80%D0%B5%D0%B4%D0%B8%D0%BD%D1%96%20%D0%BC%D0%BE%D0%B2%D0%B8.md) — декоратор без синтаксису, мітки, теговані шаблони, функція-запит.
+
 ### Цикли в JavaScript
 
 - **Статус:** повністю покрито (2026-12-30).
