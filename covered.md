@@ -118,6 +118,46 @@
 - **Внутрішня будова і обслуговування** (2026-12-12): [12.1-internals-and-maintenance.md](computer-science/programming/git/12.1-internals-and-maintenance.md) — пакети й дельти, `gc` і reflog, `maintenance`, commit-graph, multi-pack-index, bitmaps, `fsck`, великі об'єкти, переписування історії, `replace`, SHA-256 і reftable.
 - **Підмодулі і великі репозиторії** (2026-12-12): [12.2-submodules-and-large-repos.md](computer-science/programming/git/12.2-submodules-and-large-repos.md) — підмодулі, subtree, неглибокі й часткові клони, sparse-checkout, Git LFS, `scalar`.
 
+### GitHub Actions
+
+- **Статус:** повністю покрито (2026-12-30).
+- **Де:** [computer-science/programming/git/github-actions](computer-science/programming/git/github-actions/GitHub%20Actions%20—%20зміст.md) — 34 нотатки і зміст з порядком вивчення та маршрутами.
+
+- **Що таке GitHub Actions** (2026-12-30): [01 Що таке GitHub Actions.md](computer-science/programming/git/github-actions/01%20Що%20таке%20GitHub%20Actions.md) — CI і CD, будова workflow, job, step, runner, перший запуск.
+- **Синтаксис workflow** (2026-12-30): [02 Синтаксис workflow.md](computer-science/programming/git/github-actions/02%20Синтаксис%20workflow.md) — ключі файла, рядки YAML, лапки, якорі, `actionlint`.
+- **Події запуску workflow** (2026-12-30): [03 Події запуску workflow.md](computer-science/programming/git/github-actions/03%20Події%20запуску%20workflow.md) — події та їх права, `pull_request` і `pull_request_target`, розклад, ручний запуск.
+- **Фільтри гілок, тегів і шляхів** (2026-12-30): [04 Фільтри гілок, тегів і шляхів.md](computer-science/programming/git/github-actions/04%20Фільтри%20гілок,%20тегів%20і%20шляхів.md) — шаблони гілок, тегів і шляхів, пастка обов'язкової перевірки, підсумковий `gate`.
+- **Jobs, steps і залежності** (2026-12-30): [05 Jobs, steps і залежності.md](computer-science/programming/git/github-actions/05%20Jobs,%20steps%20і%20залежності.md) — граф `needs`, `outcome` і `conclusion`, `parallel` і `background`, межі.
+- **Runners і середовище виконання** (2026-12-30): [06 Runners і середовище виконання.md](computer-science/programming/git/github-actions/06%20Runners%20і%20середовище%20виконання.md) — машини, ціни, рухома мітка `latest`, папки, мережа.
+- **Команди run і оболонки** (2026-12-30): [07 Команди run і оболонки.md](computer-science/programming/git/github-actions/07%20Команди%20run%20і%20оболонки.md) — `bash -e` і `pipefail`, коди виходу, підставлення виразів, PowerShell.
+- **Вирази й контексти** (2026-12-30): [08 Вирази й контексти.md](computer-science/programming/git/github-actions/08%20Вирази%20й%20контексти.md) — контексти, нестроге порівняння, функції, `case`.
+- **Умови if і функції стану** (2026-12-30): [09 Умови if і функції стану.md](computer-science/programming/git/github-actions/09%20Умови%20if%20і%20функції%20стану.md) — невидимий `success()`, `!cancelled()`, пропуск ланцюгом.
+- **Змінні в GitHub Actions** (2026-12-30): [10 Змінні в GitHub Actions.md](computer-science/programming/git/github-actions/10%20Змінні%20в%20GitHub%20Actions.md) — `env`, `vars`, `$GITHUB_ENV`, вбудовані змінні.
+- **Outputs, підсумки й команди журналу** (2026-12-30): [11 Outputs, підсумки й команди журналу.md](computer-science/programming/git/github-actions/11%20Outputs,%20підсумки%20й%20команди%20журналу.md) — outputs кроку й job, підсумок, анотації, маскування.
+- **Matrix — багато варіантів одного job** (2026-12-30): [12 Matrix — багато варіантів одного job.md](computer-science/programming/git/github-actions/12%20Matrix%20—%20багато%20варіантів%20одного%20job.md) — добуток, `include` і `exclude`, динамічна matrix, sharding.
+- **Готові actions та їх версії** (2026-12-30): [13 Готові actions та їх версії.md](computer-science/programming/git/github-actions/13%20Готові%20actions%20та%20їх%20версії.md) — тег чи хеш, lockfile, Dependabot, `checkout` зсередини.
+- **Кеш залежностей у CI** (2026-12-30): [14 Кеш залежностей у CI.md](computer-science/programming/git/github-actions/14%20Кеш%20залежностей%20у%20CI.md) — ключі й префікси, видимість за гілками, отруєння кешу.
+- **Артефакти workflow** (2026-12-30): [15 Артефакти workflow.md](computer-science/programming/git/github-actions/15%20Артефакти%20workflow.md) — передавання файлів, збір з matrix, одна збірка для всіх середовищ.
+- **Concurrency — черги й скасування** (2026-12-30): [16 Concurrency — черги й скасування.md](computer-science/programming/git/github-actions/16%20Concurrency%20—%20черги%20й%20скасування.md) — групи, скасування для CI, черга для deploy.
+- **CI для проєкту на Node** (2026-12-30): [17 CI для проєкту на Node.md](computer-science/programming/git/github-actions/17%20CI%20для%20проєкту%20на%20Node.md) — повний CI, `npm ci`, покриття, smoke-тест, merge queue.
+- **Контейнери й сервіси в jobs** (2026-12-30): [18 Контейнери й сервіси в jobs.md](computer-science/programming/git/github-actions/18%20Контейнери%20й%20сервіси%20в%20jobs.md) — сервіси, health check, `localhost` чи ім'я, Compose.
+- **Docker-образи в GitHub Actions** (2026-12-30): [19 Docker-образи в GitHub Actions.md](computer-science/programming/git/github-actions/19%20Docker-образи%20в%20GitHub%20Actions.md) — Buildx, теги й digest, кеш шарів, дві архітектури.
+- **Секрети в GitHub Actions** (2026-12-30): [20 Секрети в GitHub Actions.md](computer-science/programming/git/github-actions/20%20Секрети%20в%20GitHub%20Actions.md) — рівні секретів, межі маскування, дії після витоку.
+- **GITHUB_TOKEN і permissions** (2026-12-30): [21 GITHUB_TOKEN і permissions.md](computer-science/programming/git/github-actions/21%20GITHUB_TOKEN%20і%20permissions.md) — `permissions`, обмеження токена, GitHub App чи PAT.
+- **Безпека workflow** (2026-12-30): [22 Безпека workflow.md](computer-science/programming/git/github-actions/22%20Безпека%20workflow.md) — модель загроз, ін'єкції, поділ прав на два workflow, `zizmor`.
+- **OIDC — вхід у хмару без ключів** (2026-12-30): [23 OIDC — вхід у хмару без ключів.md](computer-science/programming/git/github-actions/23%20OIDC%20—%20вхід%20у%20хмару%20без%20ключів.md) — обмін токена, `sub`, політики AWS, Google Cloud.
+- **Environments і розгортання** (2026-12-30): [24 Environments і розгортання.md](computer-science/programming/git/github-actions/24%20Environments%20і%20розгортання.md) — правила environment, стратегії, міграції, перевірка версії, відкат.
+- **Релізи й публікація пакетів** (2026-12-30): [25 Релізи й публікація пакетів.md](computer-science/programming/git/github-actions/25%20Релізи%20й%20публікація%20пакетів.md) — реліз за тегом, npm без токена, версія з комітів, attestation.
+- **Перевикористання workflow** (2026-12-30): [26 Перевикористання workflow.md](computer-science/programming/git/github-actions/26%20Перевикористання%20workflow.md) — reusable workflow чи composite action, секрети, версії.
+- **Власні actions** (2026-12-30): [27 Власні actions.md](computer-science/programming/git/github-actions/27%20Власні%20actions.md) — composite, JavaScript і Docker actions без бібліотек, публікація.
+- **Self-hosted runners** (2026-12-30): [28 Self-hosted runners.md](computer-science/programming/git/github-actions/28%20Self-hosted%20runners.md) — мітки й групи, ізоляція, ефемерні runners, ARC.
+- **Налагодження workflow** (2026-12-30): [29 Налагодження workflow.md](computer-science/programming/git/github-actions/29%20Налагодження%20workflow.md) — дерево пошуку, журнали, словник помилок, нестабільні запуски.
+- **Швидкість, вартість і монорепозиторії** (2026-12-30): [30 Швидкість, вартість і монорепозиторії.md](computer-science/programming/git/github-actions/30%20Швидкість,%20вартість%20і%20монорепозиторії.md) — критичний шлях, рахунок, граф залежностей пакетів.
+- **Автоматизація репозиторію** (2026-12-30): [31 Автоматизація репозиторію.md](computer-science/programming/git/github-actions/31%20Автоматизація%20репозиторію.md) — `gh`, мітки, команди в коментарях, розклад, сповіщення, Pages.
+- **Повний конвеєр від коміту до продакшну** (2026-12-30): [32 Повний конвеєр від коміту до продакшну.md](computer-science/programming/git/github-actions/32%20Повний%20конвеєр%20від%20коміту%20до%20продакшну.md) — п'ять файлів від PR до продакшну й відкату.
+- **Співбесіда з GitHub Actions** (2026-12-30): [33 Співбесіда з GitHub Actions.md](computer-science/programming/git/github-actions/33%20Співбесіда%20з%20GitHub%20Actions.md) — питання за рівнями, системні запитання, структура відповіді.
+- **Практикум з GitHub Actions** (2026-12-30): [34 Практикум з GitHub Actions.md](computer-science/programming/git/github-actions/34%20Практикум%20з%20GitHub%20Actions.md) — десять завдань, вісім поломок, розбір аварії.
+
 ### Vim
 
 - **Статус:** шпаргалка і практика (2026-12-12).

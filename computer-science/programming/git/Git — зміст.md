@@ -53,6 +53,10 @@
 | 12.1 | Пакети й дельти, `gc` і reflog, `maintenance`, commit-graph і multi-pack-index, `fsck`, великі об'єкти, переписування історії, `replace`, SHA-256 і reftable | [12.1-internals-and-maintenance.md](12.1-internals-and-maintenance.md) | 3, 5 |
 | 12.2 | Підмодулі, subtree, неглибокі й часткові клони, sparse-checkout, Git LFS, `scalar` | [12.2-submodules-and-large-repos.md](12.2-submodules-and-large-repos.md) | 7, 11 |
 
+## 6. GitHub Actions
+
+Автоматизація навколо репозиторію: перевірка кожного pull request, збирання образів, релізи й викладання. Окремий курс із 34 нотаток — [[GitHub Actions — зміст]]. Спирається на нотатки 7 і 10.
+
 ## Як вчити
 
 1. Пройдіть етапи 1–3 підряд: модель об'єктів (3) пояснює поведінку майже всіх подальших команд, тож не пропускайте її.
