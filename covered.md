@@ -584,6 +584,21 @@
 - **npm і package.json** (2026-12-30): [12 npm і package.json](computer-science/programming/js/node/core-concepts/12%20npm%20%D1%96%20package.json.md) — semver, файл-замок, `npm ci`, скрипти, монорепозиторій, безпека залежностей.
 - **Node у продакшні** (2026-12-30): [13 Node у продакшні](computer-science/programming/js/node/core-concepts/13%20Node%20%D1%83%20%D0%BF%D1%80%D0%BE%D0%B4%D0%B0%D0%BA%D1%88%D0%BD%D1%96.md) — терміни, повтори й запобіжник, `/live` і `/ready`, пам'ять, `--permission`, випуск.
 
+### Безпека JavaScript
+
+- **Статус:** повністю покрито (2026-12-30).
+- **Де:** [computer-science/programming/js/security](computer-science/programming/js/security/%D0%91%D0%B5%D0%B7%D0%BF%D0%B5%D0%BA%D0%B0%20JavaScript%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md) — 10 нотаток і зміст, 111 задач.
+- **Межа довіри і перевірка даних** (2026-12-30): [01 Межа довіри і перевірка даних](computer-science/programming/js/security/01%20%D0%9C%D0%B5%D0%B6%D0%B0%20%D0%B4%D0%BE%D0%B2%D1%96%D1%80%D0%B8%20%D1%96%20%D0%BF%D0%B5%D1%80%D0%B5%D0%B2%D1%96%D1%80%D0%BA%D0%B0%20%D0%B4%D0%B0%D0%BD%D0%B8%D1%85.md) — розбір замість перевірки, зайві поля, забруднення прототипу, відмова за замовчуванням.
+- **XSS** (2026-12-30): [02 XSS](computer-science/programming/js/security/02%20XSS.md) — джерела й стоки, екранування за місцем, адреси, очищення, `setHTML`, затирання DOM.
+- **CSP і Trusted Types** (2026-12-30): [03 CSP і Trusted Types](computer-science/programming/js/security/03%20CSP%20%D1%96%20Trusted%20Types.md) — одноразове число, `strict-dynamic`, режим звіту, заборона рядків у стоках, заголовки.
+- **Cookie, сесії і CSRF** (2026-12-30): [04 Cookie, сесії і CSRF](computer-science/programming/js/security/04%20Cookie%2C%20%D1%81%D0%B5%D1%81%D1%96%D1%97%20%D1%96%20CSRF.md) — `SameSite`, `__Host-`, сайт і походження, `Sec-Fetch-Site`, токен, CORS, життя сесії.
+- **Токени і вхід через інших** (2026-12-30): [05 Токени і вхід через інших](computer-science/programming/js/security/05%20%D0%A2%D0%BE%D0%BA%D0%B5%D0%BD%D0%B8%20%D1%96%20%D0%B2%D1%85%D1%96%D0%B4%20%D1%87%D0%B5%D1%80%D0%B5%D0%B7%20%D1%96%D0%BD%D1%88%D0%B8%D1%85.md) — JWT і його перевірки, токен оновлення, OAuth, PKCE, `state`, passkeys, TOTP.
+- **Вікна, рамки і чужі сторінки** (2026-12-30): [06 Вікна, рамки і чужі сторінки](computer-science/programming/js/security/06%20%D0%92%D1%96%D0%BA%D0%BD%D0%B0%2C%20%D1%80%D0%B0%D0%BC%D0%BA%D0%B8%20%D1%96%20%D1%87%D1%83%D0%B6%D1%96%20%D1%81%D1%82%D0%BE%D1%80%D1%96%D0%BD%D0%BA%D0%B8.md) — clickjacking, `sandbox`, `postMessage`, `opener`, ізоляція, перенаправлення.
+- **Ін'єкції та серверні діри** (2026-12-30): [07 Ін'єкції та серверні діри](computer-science/programming/js/security/07%20%D0%86%D0%BD%27%D1%94%D0%BA%D1%86%D1%96%D1%97%20%D1%82%D0%B0%20%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%BD%D1%96%20%D0%B4%D1%96%D1%80%D0%B8.md) — SQL, шляхи, завантаження файлів, SSRF, чужі об'єкти, гонки, журнал.
+- **Відмова в обслуговуванні** (2026-12-30): [08 Відмова в обслуговуванні](computer-science/programming/js/security/08%20%D0%92%D1%96%D0%B4%D0%BC%D0%BE%D0%B2%D0%B0%20%D0%B2%20%D0%BE%D0%B1%D1%81%D0%BB%D1%83%D0%B3%D0%BE%D0%B2%D1%83%D0%B2%D0%B0%D0%BD%D0%BD%D1%96.md) — підсилення, регулярні вирази, межі, відро з жетонами, справжня адреса клієнта.
+- **Залежності, секрети й чужий код** (2026-12-30): [09 Залежності, секрети й чужий код](computer-science/programming/js/security/09%20%D0%97%D0%B0%D0%BB%D0%B5%D0%B6%D0%BD%D0%BE%D1%81%D1%82%D1%96%2C%20%D1%81%D0%B5%D0%BA%D1%80%D0%B5%D1%82%D0%B8%20%D0%B9%20%D1%87%D1%83%D0%B6%D0%B8%D0%B9%20%D0%BA%D0%BE%D0%B4.md) — ланцюг постачання, `integrity`, секрети, чому `vm` не пісочниця.
+- **Безпека як звичка** (2026-12-30): [10 Безпека як звичка](computer-science/programming/js/security/10%20%D0%91%D0%B5%D0%B7%D0%BF%D0%B5%D0%BA%D0%B0%20%D1%8F%D0%BA%20%D0%B7%D0%B2%D0%B8%D1%87%D0%BA%D0%B0.md) — STRIDE, права в одному місці, тести на відмову, журнал дій, що робити після зламу.
+
 ### Цикли в JavaScript
 
 - **Статус:** повністю покрито (2026-12-30).
