@@ -235,6 +235,43 @@
 - **Співбесіда з Kubernetes** (2026-12-29): [30 Співбесіда з Kubernetes.md](computer-science/programming/kubernetes/30%20Співбесіда%20з%20Kubernetes.md) — 120 питань із відповідями, схеми, термінал.
 - **Практикум з Kubernetes** (2026-12-29): [31 Практикум з Kubernetes.md](computer-science/programming/kubernetes/31%20Практикум%20з%20Kubernetes.md) — Десять зламаних застосунків і завдання на час.
 
+### Nginx
+
+- **Статус:** повністю покрито (2026-12-29).
+- **Де:** [computer-science/programming/nginx](computer-science/programming/nginx/Nginx%20—%20зміст.md) — 31 нотатка і зміст. Наскрізна тема: шлях одного запиту від браузера до застосунку й назад, поруч із повною конфігурацією справжнього сайту.
+
+- **Що таке nginx** (2026-12-29): [01 Що таке nginx.md](computer-science/programming/nginx/01%20Що%20таке%20nginx.md) — Вебсервер, проксі, події проти потоків, встановлення, перша сторінка.
+- **Структура конфігурації nginx** (2026-12-29): [02 Структура конфігурації nginx.md](computer-science/programming/nginx/02%20Структура%20конфігурації%20nginx.md) — Директиви, контексти, успадкування, `include`, порядок файлів.
+- **Процеси й сигнали nginx** (2026-12-29): [03 Процеси й сигнали nginx.md](computer-science/programming/nginx/03%20Процеси%20й%20сигнали%20nginx.md) — Головний і робочі процеси, `reload`, сигнали, оновлення без простою.
+- **Віртуальні хости в nginx** (2026-12-29): [04 Віртуальні хости в nginx.md](computer-science/programming/nginx/04%20Віртуальні%20хости%20в%20nginx.md) — Кілька сайтів на одному сервері, вибір `server`, `default_server`.
+- **Location — вибір блоку** (2026-12-29): [05 Location — вибір блоку.md](computer-science/programming/nginx/05%20Location%20—%20вибір%20блоку.md) — Префікси, вирази, `=`, `^~`, алгоритм вибору.
+- **Статичні файли в nginx** (2026-12-29): [06 Статичні файли в nginx.md](computer-science/programming/nginx/06%20Статичні%20файли%20в%20nginx.md) — `root`, `alias`, `try_files`, SPA, права.
+- **Return, rewrite та if у nginx** (2026-12-29): [07 Return, rewrite та if у nginx.md](computer-science/programming/nginx/07%20Return,%20rewrite%20та%20if%20у%20nginx.md) — Перенаправлення, `rewrite`, пастки `if`.
+- **Змінні, map і geo в nginx** (2026-12-29): [08 Змінні, map і geo в nginx.md](computer-science/programming/nginx/08%20Змінні,%20map%20і%20geo%20в%20nginx.md) — Змінні, таблиці `map`, `geo`, `split_clients`.
+- **Зворотний проксі в nginx** (2026-12-29): [09 Зворотний проксі в nginx.md](computer-science/programming/nginx/09%20Зворотний%20проксі%20в%20nginx.md) — `proxy_pass` і риска, заголовки, адреса клієнта.
+- **Буфери, тайм-аути й великі запити** (2026-12-29): [10 Буфери, тайм-аути й великі запити.md](computer-science/programming/nginx/10%20Буфери,%20тайм-аути%20й%20великі%20запити.md) — Буферизація, тайм-аути, завантаження файлів.
+- **WebSocket, SSE і gRPC через nginx** (2026-12-29): [11 WebSocket, SSE і gRPC через nginx.md](computer-science/programming/nginx/11%20WebSocket,%20SSE%20і%20gRPC%20через%20nginx.md) — WebSocket, події з сервера, gRPC.
+- **Балансування навантаження в nginx** (2026-12-29): [12 Балансування навантаження в nginx.md](computer-science/programming/nginx/12%20Балансування%20навантаження%20в%20nginx.md) — Методи, збої, повтори, липкі сесії, DNS.
+- **PHP, Python і Node за nginx** (2026-12-29): [13 PHP, Python і Node за nginx.md](computer-science/programming/nginx/13%20PHP,%20Python%20і%20Node%20за%20nginx.md) — PHP-FPM, Gunicorn, Node, systemd, сокети.
+- **Кеш браузера й nginx** (2026-12-29): [14 Кеш браузера й nginx.md](computer-science/programming/nginx/14%20Кеш%20браузера%20й%20nginx.md) — `Cache-Control`, `ETag`, файли з хешем.
+- **Кешування в nginx** (2026-12-29): [15 Кешування в nginx.md](computer-science/programming/nginx/15%20Кешування%20в%20nginx.md) — `proxy_cache`, ключ, мікрокеш, застарілі відповіді.
+- **Стиснення в nginx** (2026-12-29): [16 Стиснення в nginx.md](computer-science/programming/nginx/16%20Стиснення%20в%20nginx.md) — Gzip, brotli, стиснення наперед.
+- **HTTPS і TLS у nginx** (2026-12-29): [17 HTTPS і TLS у nginx.md](computer-science/programming/nginx/17%20HTTPS%20і%20TLS%20у%20nginx.md) — Сертифікати, ланцюг, протоколи, HSTS, mTLS.
+- **Let's Encrypt і автоматичні сертифікати** (2026-12-29): [18 Let's Encrypt і автоматичні сертифікати.md](computer-science/programming/nginx/18%20Let's%20Encrypt%20і%20автоматичні%20сертифікати.md) — ACME, certbot, модуль nginx, поновлення.
+- **HTTP2 і HTTP3 у nginx** (2026-12-29): [19 HTTP2 і HTTP3 у nginx.md](computer-science/programming/nginx/19%20HTTP2%20і%20HTTP3%20у%20nginx.md) — Мультиплексування, QUIC, `Alt-Svc`, Early Hints.
+- **Журнали nginx** (2026-12-29): [20 Журнали nginx.md](computer-science/programming/nginx/20%20Журнали%20nginx.md) — Формат JSON, аналіз, ротація, метрики.
+- **Обмеження запитів у nginx** (2026-12-29): [21 Обмеження запитів у nginx.md](computer-science/programming/nginx/21%20Обмеження%20запитів%20у%20nginx.md) — `limit_req`, `burst`, `limit_conn`, 429.
+- **Безпека nginx** (2026-12-29): [22 Безпека nginx.md](computer-science/programming/nginx/22%20Безпека%20nginx.md) — Типові дірки, заголовки, `realip`, CORS.
+- **Автентифікація в nginx** (2026-12-29): [23 Автентифікація в nginx.md](computer-science/programming/nginx/23%20Автентифікація%20в%20nginx.md) — Basic, `auth_request`, підписані посилання.
+- **Продуктивність nginx** (2026-12-29): [24 Продуктивність nginx.md](computer-science/programming/nginx/24%20Продуктивність%20nginx.md) — Вимірювання, з'єднання, диск, межі.
+- **TCP та UDP через nginx** (2026-12-29): [25 TCP та UDP через nginx.md](computer-science/programming/nginx/25%20TCP%20та%20UDP%20через%20nginx.md) — Модуль `stream`, SNI, PROXY protocol.
+- **njs — JavaScript у nginx** (2026-12-29): [26 njs — JavaScript у nginx.md](computer-science/programming/nginx/26%20njs%20—%20JavaScript%20у%20nginx.md) — Обробники, JWT, спільний стан.
+- **Nginx у Docker і Kubernetes** (2026-12-29): [27 Nginx у Docker і Kubernetes.md](computer-science/programming/nginx/27%20Nginx%20у%20Docker%20і%20Kubernetes.md) — Образ, шаблони, Compose, ConfigMap.
+- **Налагодження nginx** (2026-12-29): [28 Налагодження nginx.md](computer-science/programming/nginx/28%20Налагодження%20nginx.md) — Маршрут пошуку, коди, повідомлення журналу.
+- **Повна конфігурація сайту** (2026-12-29): [29 Повна конфігурація сайту.md](computer-science/programming/nginx/29%20Повна%20конфігурація%20сайту.md) — Готовий сервер для SPA з API і його перевірка.
+- **Співбесіда з nginx** (2026-12-29): [30 Співбесіда з nginx.md](computer-science/programming/nginx/30%20Співбесіда%20з%20nginx.md) — 92 питання з відповідями й завдання біля дошки.
+- **Практикум з nginx** (2026-12-29): [31 Практикум з nginx.md](computer-science/programming/nginx/31%20Практикум%20з%20nginx.md) — Дванадцять поломок з розбором і три проєкти.
+
 ### Vitest
 
 - **Статус:** повністю покрито (2026-12-21).
