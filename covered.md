@@ -509,6 +509,63 @@
 - **Області видимості** (2026-12-26): [02 Області видимості.md](computer-science/programming/js/common/variables-and-execution-context/02%20Області%20видимості.md) — ланцюжок, лексичність, затінення, глобальна область і `<script>`, модулі, параметри, `eval` і `with`.
 - **Контекст виконання і hoisting** (2026-12-26): [03 Контекст виконання і hoisting.md](computer-science/programming/js/common/variables-and-execution-context/03%20Контекст%20виконання%20і%20hoisting.md) — фази, підняття, TDZ, зіткнення імен, стек викликів, `await`, V8, трамплін.
 
+### Перетворення типів і оператори в JavaScript
+
+- **Статус:** повністю покрито (2026-12-30).
+- **Перетворення типів і оператори** (2026-12-30): [type-coercion.md](computer-science/programming/js/common/type-coercion.md) — чотири перетворення, граматика числових рядків, ToPrimitive і підказки, `+`, `BigInt`, чотири рівності й алгоритм `==`, порівняння, `&&`, `||`, `??`, `?.`, побітові, пріоритет і порядок обчислення, перетворення на межі програми; 52 задачі.
+
+### Функції в JavaScript
+
+- **Статус:** повністю покрито (2026-12-30).
+- **Де:** [computer-science/programming/js/common/functions](computer-science/programming/js/common/functions/Функції%20у%20JavaScript%20—%20зміст.md) — 6 нотаток і зміст, 117 задач. Замикання, `this`, колбеки й рекурсія мають власні нотатки.
+
+- **Види функцій** (2026-12-30): [01 Види функцій.md](computer-science/programming/js/common/functions/01%20Види%20функцій.md) — оголошення, вираз, стрілка, метод, генератор, виклик на місці, `name`, таблиця відмінностей.
+- **Параметри й аргументи** (2026-12-30): [02 Параметри й аргументи.md](computer-science/programming/js/common/functions/02%20Параметри%20й%20аргументи.md) — передача посилання, замовчування, залишок і розгортання, деструктуризація, `length`, перевірка на вході.
+- **Функція як об'єкт і теговані шаблони** (2026-12-30): [03 Функція як об'єкт і теговані шаблони.md](computer-science/programming/js/common/functions/03%20Функція%20як%20об'єкт%20і%20теговані%20шаблони.md) — властивості, `call`, `apply`, `bind`, `new Function`, теги, `String.raw`, безпечні HTML і SQL, `Proxy`.
+- **Чисті функції і побічні дії** (2026-12-30): [04 Чисті функції і побічні дії.md](computer-science/programming/js/common/functions/04%20Чисті%20функції%20і%20побічні%20дії.md) — приховані входи й виходи, ядро й оболонка, незмінність, ідемпотентність, помилка як значення.
+- **Композиція і функції вищого порядку** (2026-12-30): [05 Композиція і функції вищого порядку.md](computer-science/programming/js/common/functions/05%20Композиція%20і%20функції%20вищого%20порядку.md) — `pipe`, каррінг, порівнювачі, коробки й `flatMap`, ланцюг обробників, трансдюсери.
+- **Як проєктувати функції** (2026-12-30): [06 Як проєктувати функції.md](computer-science/programming/js/common/functions/06%20Як%20проєктувати%20функції.md) — договір, рівні абстракції, назви, рання відповідь, невдачі, повтор, безпечні зміни.
+
+### Прототипи в JavaScript
+
+- **Статус:** повністю покрито (2026-12-30).
+- **Прототипи і наслідування** (2026-12-30): [prototypal-inheritance.md](computer-science/programming/js/common/prototypal-inheritance.md) — читання й запис по ланцюжку, карта вбудованих об'єктів, `new`, наслідування до класів і класами, `super` і домашній об'єкт, `instanceof`, забруднення прототипу, поліфіли, міксини; 50 задач.
+
+### Помилки в JavaScript
+
+- **Статус:** повністю покрито (2026-12-30).
+- **Помилки і їх обробка** (2026-12-30): [errors.md](computer-science/programming/js/common/errors.md) — збій і дефект, вбудовані типи, `finally`, `cause`, власні класи й коди, помилка як значення, асинхронні помилки, повтор і вимикач, межі й журнал, останній рубіж процесу, стек, перевірка невдач; 50 задач.
+
+### Модулі в JavaScript
+
+- **Статус:** повністю покрито (2026-12-30).
+- **Модулі** (2026-12-30): [modules.md](computer-science/programming/js/common/modules.md) — ESM і CommonJS, живі зв'язки, три кроки завантаження, кола, `import()`, `await` на верхньому рівні, взаємодія двох систем, пошук файла й `exports`, `import.meta`, браузер, збирач власноруч, поділ на модулі; 50 задач.
+
+### JSON та Intl
+
+- **Статус:** повністю покрито (2026-12-30).
+- **JSON і серіалізація** (2026-12-30): [json.md](computer-science/programming/js/common/json.md) — що губиться дорогою, `replacer`, `reviver`, `toJSON`, точні числа, домовленості про типи, перевірка й безпека, копіювання, NDJSON, JSON для API, власний `stringify`; 50 задач.
+- **Intl** (2026-12-30): [intl.md](computer-science/programming/js/common/intl.md) — теги мов, числа, гроші, множина, дати, порівняння за абеткою, списки й назви, поділ тексту, частини, повідомлення, швидкість; 50 задач.
+
+### Браузер
+
+- **Статус:** повністю покрито (2026-12-30).
+- **Зміст:** [[Браузер — зміст]].
+- **Як браузер показує сторінку** (2026-12-30): [01 Як браузер показує сторінку](computer-science/programming/js/browser/01%20%D0%AF%D0%BA%20%D0%B1%D1%80%D0%B0%D1%83%D0%B7%D0%B5%D1%80%20%D0%BF%D0%BE%D0%BA%D0%B0%D0%B7%D1%83%D1%94%20%D1%81%D1%82%D0%BE%D1%80%D1%96%D0%BD%D0%BA%D1%83.md) — DOM і CSSOM, `defer` і `async`, події життя сторінки, один потік, процеси, метрики.
+- **DOM — дерево і пошук** (2026-12-30): [02 DOM — дерево і пошук](computer-science/programming/js/browser/02%20DOM%20%E2%80%94%20%D0%B4%D0%B5%D1%80%D0%B5%D0%B2%D0%BE%20%D1%96%20%D0%BF%D0%BE%D1%88%D1%83%D0%BA.md) — вузли, пошук, живі списки, атрибут і властивість, `closest`, `dataset`.
+- **Зміна DOM** (2026-12-30): [03 Зміна DOM](computer-science/programming/js/browser/03%20%D0%97%D0%BC%D1%96%D0%BD%D0%B0%20DOM.md) — вставка, `innerHTML` і XSS, `template`, звірка за ключем, прибирання.
+- **Події** (2026-12-30): [04 Події](computer-science/programming/js/browser/04%20%D0%9F%D0%BE%D0%B4%D1%96%D1%97.md) — фази, делегування, `preventDefault`, `signal`, власні події, debounce.
+- **Миша, клавіатура і фокус** (2026-12-30): [05 Миша, клавіатура і фокус](computer-science/programming/js/browser/05%20%D0%9C%D0%B8%D1%88%D0%B0%2C%20%D0%BA%D0%BB%D0%B0%D0%B2%D1%96%D0%B0%D1%82%D1%83%D1%80%D0%B0%20%D1%96%20%D1%84%D0%BE%D0%BA%D1%83%D1%81.md) — `pointer`, перетягування, `key` і `code`, фокус, ARIA.
+- **Форми** (2026-12-30): [06 Форми](computer-science/programming/js/browser/06%20%D0%A4%D0%BE%D1%80%D0%BC%D0%B8.md) — `FormData`, перевірка, повідомлення про помилки, файли.
+- **Розміри, прокрутка і спостерігачі** (2026-12-30): [07 Розміри, прокрутка і спостерігачі](computer-science/programming/js/browser/07%20%D0%A0%D0%BE%D0%B7%D0%BC%D1%96%D1%80%D0%B8%2C%20%D0%BF%D1%80%D0%BE%D0%BA%D1%80%D1%83%D1%82%D0%BA%D0%B0%20%D1%96%20%D1%81%D0%BF%D0%BE%D1%81%D1%82%D0%B5%D1%80%D1%96%D0%B3%D0%B0%D1%87%D1%96.md) — розміри, прокрутка, три спостерігачі, `matchMedia`.
+- **Рендеринг і анімація** (2026-12-30): [08 Рендеринг і анімація](computer-science/programming/js/browser/08%20%D0%A0%D0%B5%D0%BD%D0%B4%D0%B5%D1%80%D0%B8%D0%BD%D0%B3%20%D1%96%20%D0%B0%D0%BD%D1%96%D0%BC%D0%B0%D1%86%D1%96%D1%8F.md) — кадр, `requestAnimationFrame`, Web Animations, FLIP, View Transitions.
+- **Сховища браузера** (2026-12-30): [09 Сховища браузера](computer-science/programming/js/browser/09%20%D0%A1%D1%85%D0%BE%D0%B2%D0%B8%D1%89%D0%B0%20%D0%B1%D1%80%D0%B0%D1%83%D0%B7%D0%B5%D1%80%D0%B0.md) — cookie, `localStorage`, IndexedDB, OPFS, межі.
+- **Потоки, SSE і WebSocket** (2026-12-30): [10 Потоки, SSE і WebSocket](computer-science/programming/js/browser/10%20%D0%9F%D0%BE%D1%82%D0%BE%D0%BA%D0%B8%2C%20SSE%20%D1%96%20WebSocket.md) — потоки `fetch`, скасування, SSE, WebSocket, відновлення.
+- **Воркери та повідомлення** (2026-12-30): [11 Воркери та повідомлення](computer-science/programming/js/browser/11%20%D0%92%D0%BE%D1%80%D0%BA%D0%B5%D1%80%D0%B8%20%D1%82%D0%B0%20%D0%BF%D0%BE%D0%B2%D1%96%D0%B4%D0%BE%D0%BC%D0%BB%D0%B5%D0%BD%D0%BD%D1%8F.md) — `Worker`, передача буферів, `BroadcastChannel`, замки, `postMessage` між сайтами.
+- **Service Worker і офлайн** (2026-12-30): [12 Service Worker і офлайн](computer-science/programming/js/browser/12%20Service%20Worker%20%D1%96%20%D0%BE%D1%84%D0%BB%D0%B0%D0%B9%D0%BD.md) — життя Service Worker, стратегії кешу, оновлення, черга дій, PWA.
+- **Веб-компоненти** (2026-12-30): [13 Веб-компоненти](computer-science/programming/js/browser/13%20%D0%92%D0%B5%D0%B1-%D0%BA%D0%BE%D0%BC%D0%BF%D0%BE%D0%BD%D0%B5%D0%BD%D1%82%D0%B8.md) — Custom Elements, Shadow DOM, слоти, участь у формі.
+- **Можливості сторінки** (2026-12-30): [14 Можливості сторінки](computer-science/programming/js/browser/14%20%D0%9C%D0%BE%D0%B6%D0%BB%D0%B8%D0%B2%D0%BE%D1%81%D1%82%D1%96%20%D1%81%D1%82%D0%BE%D1%80%D1%96%D0%BD%D0%BA%D0%B8.md) — `<dialog>`, `popover`, дозволи, буфер обміну, файли, криптографія.
+
 ### Цикли в JavaScript
 
 - **Статус:** повністю покрито (2026-12-30).

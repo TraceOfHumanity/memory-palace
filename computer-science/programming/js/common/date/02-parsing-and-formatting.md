@@ -2,7 +2,7 @@
 
 Дата живе в програмі як число, а між програмами і людьми — як **рядок**. На вході рядок треба розібрати (parse), на виході — побудувати (format). Обидва напрямки повні пасток: `new Date("2024-03-15")` і `new Date("2024-03-15T00:00")` — різні моменти, нестандартні формати в різних рушіях розбираються по-різному, а `toString` залежить від поясу і мови системи. Ця нотатка дає правила: який формат стандартний і як його розбирають, як валідувати введення, які методи форматування є в `Date`, як користуватися `Intl.DateTimeFormat`, `Intl.RelativeTimeFormat` і `Intl.DurationFormat`, і як серіалізувати дати в JSON. Модель `Date` — у [01-date-model-and-creation.md](01-date-model-and-creation.md).
 
-Пов'язані нотатки: [01-date-model-and-creation.md](01-date-model-and-creation.md), [03-arithmetic-time-zones-and-dst.md](03-arithmetic-time-zones-and-dst.md), [04-temporal.md](04-temporal.md), [05-javascript-api.md](../../../regex/05-javascript-api.md).
+Пов'язані нотатки: [Intl](../intl.md), [JSON](../json.md), [01-date-model-and-creation.md](01-date-model-and-creation.md), [03-arithmetic-time-zones-and-dst.md](03-arithmetic-time-zones-and-dst.md), [04-temporal.md](04-temporal.md), [05-javascript-api.md](../../../regex/05-javascript-api.md).
 
 ```js
 process.env.TZ = "Europe/Kyiv";

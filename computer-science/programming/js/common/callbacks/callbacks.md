@@ -2,7 +2,7 @@
 
 Ви лишаєте майстрові номер телефону: «зателефонуйте, коли буде готово». Далі ви вільні, а **коли**, **скільки разів** і **з якими словами** подзвонити — вирішує майстер. Номер — це колбек. Уся сила колбеків у тому, що чекати не треба, а вся біль — у тому, що керування тепер не у вас.
 
-Пов'язані нотатки: [asynchronous.md](../asynchronous/asynchronous.md) (проміси, `async`/`await`, цикл подій), [this.md](../this.md), [closures.md](../closures.md), [observer](../../patterns/observer.md).
+Пов'язані нотатки: [помилки](../errors.md), [[Функції у JavaScript — зміст]], [asynchronous.md](../asynchronous/asynchronous.md) (проміси, `async`/`await`, цикл подій), [this.md](../this.md), [closures.md](../closures.md), [observer](../../patterns/observer.md).
 
 Приклади — файли CommonJS у Node.js.
 

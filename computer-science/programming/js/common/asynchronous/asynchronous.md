@@ -2,7 +2,7 @@
 
 Кухар ставить воду на плиту й, доки вона гріється, ріже овочі. Кухар один, рук дві, а страви готуються три. Він не працює швидше — він **не стоїть над каструлею**. Уся асинхронність JavaScript саме про це: один потік, який ніколи не чекає без діла.
 
-Пов'язані нотатки: [callbacks.md](../callbacks/callbacks.md) (колбеки, події, фази Node), [iterator.md](../data-structures/iterator/iterator.md), [[03 Контекст виконання і hoisting|Контекст виконання]], [07.1-event-loop-and-async.md](../../performance/07.1-event-loop-and-async.md) (блокування й вартість), [url.md](../../browser/url.md) (`fetch`), [[06 Ввід-вивід і цикл подій|Ввід-вивід і цикл подій]] (що робить операційна система).
+Пов'язані нотатки: [помилки](../errors.md), [callbacks.md](../callbacks/callbacks.md) (колбеки, події, фази Node), [iterator.md](../data-structures/iterator/iterator.md), [[03 Контекст виконання і hoisting|Контекст виконання]], [07.1-event-loop-and-async.md](../../performance/07.1-event-loop-and-async.md) (блокування й вартість), [url.md](../../browser/url.md) (`fetch`), [[06 Ввід-вивід і цикл подій|Ввід-вивід і цикл подій]] (що робить операційна система).
 
 Приклади — файли CommonJS у Node.js; де потрібен ES-модуль, про це сказано.
 

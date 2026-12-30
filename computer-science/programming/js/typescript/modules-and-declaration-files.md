@@ -2,7 +2,7 @@
 
 Ця нотатка — про те, як TS бачить код **за межами одного файлу**: модулі ES (`import`/`export`) і як імпортувати лише типи, файли оголошень `.d.ts`, ambient-оголошення (`declare`), розширення чужих типів (module augmentation, `declare global`) і застарілі простори імен (`namespace`). Саме тут живуть типи бібліотек, `@types/*`, глобальні змінні середовища, імпорти картинок і CSS.
 
-Пов'язані нотатки: [TypeScript — зміст](TypeScript%20—%20зміст.md), [interface-vs-type.md](interface-vs-type.md), [tsconfig-and-strict.md](tsconfig-and-strict.md), [enums.md](enums.md), [typeof-and-keyof.md](typeof-and-keyof.md).
+Пов'язані нотатки: [модулі](../common/modules.md), [TypeScript — зміст](TypeScript%20—%20зміст.md), [interface-vs-type.md](interface-vs-type.md), [tsconfig-and-strict.md](tsconfig-and-strict.md), [enums.md](enums.md), [typeof-and-keyof.md](typeof-and-keyof.md).
 
 Під прикладами коду стоїть блок результатів: `ім'я: тип` — тип, який виводить компілятор; `✗ рядок N, TSxxxx` — помилка компілятора в рядку N блоку; `▶` — те, що програма друкує в консоль. У прикладах з кількох файлів перед кожним файлом стоїть його ім'я, а в результатах — `файл → ім'я: тип`.
 
