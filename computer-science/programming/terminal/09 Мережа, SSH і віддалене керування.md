@@ -301,6 +301,8 @@ ssh -R 8080:localhost:3000 web
 | `curl -w '%{http_code}\n' -o /dev/null -s url` | Лише код відповіді |
 | `wget url` | Завантажити (Linux) |
 
+Усе про `curl` — у нотатці [[12 curl — запити з термінала]].
+
 ## 10. Брандмауер (Ubuntu: ufw)
 
 ```bash
