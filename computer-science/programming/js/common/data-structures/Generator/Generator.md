@@ -603,6 +603,55 @@ console.log(first.map((c) => ".".repeat(c) + "Q" + ".".repeat(7 - c)).slice(0, 3
 
 Та сама функція дає і **перший** розв'язок (решту не обчислено), і **кількість** усіх, і **перебір** по одному. Зі звичайною рекурсією це були б три різні функції або параметр-колбек. Зайняті стовпці й діагоналі лежать у бітах: діагональ на наступному рядку просто зсувається.
 
+## 14. Генератор і `using`: ресурс на час обходу
+
+`finally` у генераторі спрацьовує і після повного обходу, і після `break`. Оголошення `using` робить те саме без `try`, а кілька ресурсів закриває у зворотному порядку:
+
+```js
+const open = (name) => ({ name, [Symbol.dispose]: () => console.log("close", name) });
+
+function* lines() {
+  using file = open("file");
+  using lock = open("lock");
+  yield `${file.name} line 1`;
+  yield `${lock.name} line 2`;
+}
+
+for (const line of lines()) {
+  console.log(line);
+  break;
+}
+```
+
+```text
+▶ file line 1
+▶ close lock
+▶ close file
+```
+
+Тонкість: ресурси відкриваються лише після **першого** `next()`. Генератор, який створили й не почали обходити, нічого не відкрив і нічого не закриє:
+
+```js
+const make = function* () {
+  try {
+    yield 1;
+  } finally {
+    console.log("cleanup");
+  }
+};
+const untouched = make();
+console.log(untouched.return("x"), untouched.next());
+const started = make();
+started.next();
+console.log(started.return("y"));
+```
+
+```text
+▶ { value: 'x', done: true } { value: undefined, done: true }
+▶ cleanup
+▶ { value: 'y', done: true }
+```
+
 ## Кілька способів зрозуміти
 
 **1. Як функція з закладкою.** Звичайна функція виконується від початку до кінця за один виклик. Генератор — як книга із закладкою: `next()` читає до наступного `yield`, кладе закладку, і наступного разу продовжує з того самого місця з тими самими локальними змінними.
@@ -1333,6 +1382,17 @@ const it = ids();
 console.log(it.next().value, it.next().value, it.next("reset").value, it.next().value);
 ```
 
+**59.** Що виведе код?
+
+```js
+function* g() {
+  try { yield 1; } finally { yield 2; }
+}
+const it = g();
+it.next();
+console.log(it.return(9), it.next(), it.next());
+```
+
 ### Відповіді
 
 1. `▶ [ 'created', 'start' ]`
@@ -1988,3 +2048,7 @@ console.log(it.next().value, it.next().value, it.next("reset").value, it.next().
    Кожне значення піднімається крізь усі вкладені генератори. Явний стек тримає один генератор.
 
 58. `▶ 1 2 1 2`
+
+59. `▶ { value: 2, done: false } { value: 9, done: true } { value: undefined, done: true }`
+
+   `yield` усередині `finally` відклав завершення: спершу 2, потім значення з `return`. Через таке закриття може й не відбутися, тому `yield` у `finally` не пишуть.

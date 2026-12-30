@@ -55,6 +55,7 @@
 - **Фільтр Блума** (2026-12-12): [BloomFilter.md](computer-science/programming/js/common/data-structures/BloomFilter/BloomFilter.md) — бітовий масив і k хешів, «точно немає / можливо, є», подвійне хешування, FNV-1a з фіналізатором, формули m, k і похибки, переповнення й масштабований фільтр, об'єднання OR, LSM-сховища, кеш одного попадання, лічильний і розділений фільтри, Count-Min Sketch.
 - **Персистентні структури** (2026-12-29): [Persistent.md](computer-science/programming/js/common/data-structures/Persistent/Persistent.md) — копіювання шляху, вектор на 32 гілки, HAMT, перехідний режим, різниця версій за посиланнями, дерево Меркла і Git, скасування.
 - **Буфери тексту** (2026-12-29): [Rope.md](computer-science/programming/js/common/data-structures/Rope/Rope.md) — буфер із проміжком, таблиця шматків, канат зі `split`/`join`, рядки й позиції, перенесення правок двох авторів.
+- **Доповнення після звірки з Node** (2026-12-30): усі методи вбудованих структур звірено з рушієм, прогалини заповнено — атомарні операції, `SharedArrayBuffer.grow`, base64 і hex, `RegExp.escape`, давні методи `Object.prototype`, `getOrInsert`, `Iterator.concat` і `zip`, `using` у генераторах, транзитивне замикання, крадіжка роботи, MinHash, час входу й виходу в дереві, товсті вузли й RRB, хешування зозулі.
 
 ### Регулярні вирази
 
@@ -507,6 +508,20 @@
 - **Змінні var, let і const** (2026-12-26): [01 Змінні var, let і const.md](computer-science/programming/js/common/variables-and-execution-context/01%20Змінні%20var,%20let%20і%20const.md) — прив'язка, три події, цикли, копіювання й посилання, деструктуризація, чотири «порожньо», `using`.
 - **Області видимості** (2026-12-26): [02 Області видимості.md](computer-science/programming/js/common/variables-and-execution-context/02%20Області%20видимості.md) — ланцюжок, лексичність, затінення, глобальна область і `<script>`, модулі, параметри, `eval` і `with`.
 - **Контекст виконання і hoisting** (2026-12-26): [03 Контекст виконання і hoisting.md](computer-science/programming/js/common/variables-and-execution-context/03%20Контекст%20виконання%20і%20hoisting.md) — фази, підняття, TDZ, зіткнення імен, стек викликів, `await`, V8, трамплін.
+
+### Цикли в JavaScript
+
+- **Статус:** повністю покрито (2026-12-30).
+- **Де:** [computer-science/programming/js/common/loops](computer-science/programming/js/common/loops/Цикли%20у%20JavaScript%20—%20зміст.md) — 8 нотаток і зміст, 169 задач.
+
+- **Цикли for, while і do…while** (2026-12-30): [01 Цикли for, while і do…while.md](computer-science/programming/js/common/loops/01%20Цикли%20for,%20while%20і%20do…while.md) — порядок виконання, межі, дробовий крок, нескінченний цикл, `let` і `var`.
+- **break, continue, мітки і вкладені цикли** (2026-12-30): [02 break, continue, мітки і вкладені цикли.md](computer-science/programming/js/common/loops/02%20break,%20continue,%20мітки%20і%20вкладені%20цикли.md) — виходи, мітки, пари, `switch` і `finally` у циклі.
+- **Цикл for…in** (2026-12-30): [03 Цикл for…in.md](computer-science/programming/js/common/loops/03%20Цикл%20for…in.md) — ключі, прототипи, порядок, зміни під час обходу.
+- **Цикл for…of** (2026-12-30): [04 Цикл for…of.md](computer-science/programming/js/common/loops/04%20Цикл%20for…of.md) — протокол, закриття, зміни під час обходу, свої послідовності.
+- **Цикл чи метод масиву** (2026-12-30): [05 Цикл чи метод масиву.md](computer-science/programming/js/common/loops/05%20Цикл%20чи%20метод%20масиву.md) — відповідники, `forEach`, `reduce`, ліниві помічники, правила вибору.
+- **Асинхронні цикли** (2026-12-30): [06 Асинхронні цикли.md](computer-science/programming/js/common/loops/06%20Асинхронні%20цикли.md) — черга, разом, обмежена одночасність, `for await`, повтори, скасування.
+- **Як писати цикли без помилок** (2026-12-30): [07 Як писати цикли без помилок.md](computer-science/programming/js/common/loops/07%20Як%20писати%20цикли%20без%20помилок.md) — інваріант, скінченність, двійковий пошук, два вказівники, вікно, складність, рекурсія.
+- **Цикли зсередини** (2026-12-30): [08 Цикли зсередини.md](computer-science/programming/js/common/loops/08%20Цикли%20зсередини.md) — оточення на кожен оберт, значення завершення, байткод, OSR, міфи про швидкість.
 
 ### Колбеки в JavaScript
 

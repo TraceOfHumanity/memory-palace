@@ -657,6 +657,125 @@ console.log([...new Float64Array(memory, 8, 2)], new Int32Array(memory, 0, 1)[0]
 
 У браузері головний потік `Atomics.wait` викликати не може: сторінка завмерла б. Там є `Atomics.waitAsync`.
 
+## 17. Атомарні операції: увесь набір
+
+`x[0]++` — це три дії: прочитати, додати, записати. Два потоки можуть прочитати одне й те саме число, і один крок загубиться. `Atomics` робить кожну трійку неподільною. Усі операції, крім `store`, повертають **старе** значення.
+
+| Операція | Що записує |
+|---|---|
+| `load`, `store` | читання й запис, які не переставить компілятор |
+| `add`, `sub` | сума, різниця |
+| `and`, `or`, `xor` | побітові |
+| `exchange` | нове значення без умови |
+| `compareExchange(a, i, очікуване, нове)` | нове, лише якщо там очікуване |
+| `wait`, `waitAsync`, `notify` | заснути й розбудити |
+| `isLockFree(n)` | чи працює процесор із `n` байтами без замка |
+| `pause()` | підказка процесорові: «я кручуся в очікуванні» |
+
+```js
+const READY = 0b001;
+const BUSY = 0b010;
+const flags = new Uint8Array(new SharedArrayBuffer(1));
+console.log(Atomics.or(flags, 0, READY), Atomics.or(flags, 0, BUSY), flags[0]);
+console.log(Atomics.and(flags, 0, ~BUSY & 0xff), flags[0]);
+console.log(Atomics.xor(flags, 0, READY), flags[0], Atomics.isLockFree(4));
+```
+
+```text
+▶ 0 1 3
+▶ 3 1
+▶ 1 0 true
+```
+
+Прапорці кількох потоків живуть в одному байті, і ніхто не затирає чужого.
+
+**Будь-яку іншу операцію** збирають із `compareExchange`: прочитати, порахувати, записати, якщо ніхто не встиг раніше, інакше — спочатку.
+
+```js
+const atomicMax = (array, index, value) => {
+  let seen = Atomics.load(array, index);
+  while (value > seen) {
+    const before = Atomics.compareExchange(array, index, seen, value);
+    if (before === seen) return value;
+    seen = before;
+  }
+  return seen;
+};
+const top = new Int32Array(new SharedArrayBuffer(4));
+console.log(atomicMax(top, 0, 7), atomicMax(top, 0, 3), top[0]);
+```
+
+```text
+▶ 7 7 7
+```
+
+## 18. Спільна пам'ять, що росте
+
+`SharedArrayBuffer` теж уміє змінювати розмір, але лише **збільшуватися** методом `grow`: зменшення забрало б пам'ять з-під ніг іншого потоку. Представлення без явної довжини ростуть разом із буфером.
+
+```js
+const shared = new SharedArrayBuffer(4, { maxByteLength: 16 });
+const view = new Uint8Array(shared);
+shared.grow(8);
+console.log(view.length, shared.growable, shared.maxByteLength);
+try {
+  shared.grow(2);
+} catch (e) {
+  console.log(e.name);
+}
+const resizable = new ArrayBuffer(4, { maxByteLength: 16 });
+const fixed = resizable.transferToFixedLength();
+console.log(resizable.detached, fixed.resizable, fixed.byteLength);
+```
+
+```text
+▶ 8 true 16
+▶ RangeError
+▶ true false 4
+```
+
+`transferToFixedLength()` передає вміст новому буферу й водночас забороняє йому рости.
+
+## 19. Байти в base64 і шістнадцятковий запис
+
+Довго для цього вживали `btoa` з проміжним рядком або `Buffer` у Node. ES2026 дає методи самому `Uint8Array`; вони є в сучасних браузерах і в Node 25+.
+
+```js
+const bytes = new TextEncoder().encode("Привіт");
+console.log(bytes.toBase64(), bytes.toHex());
+console.log(bytes.toBase64({ alphabet: "base64url", omitPadding: true }));
+const target = new Uint8Array(4);
+console.log(target.setFromHex("cafebabe00"), target);
+console.log(new TextDecoder().decode(Uint8Array.fromBase64("0J/RgNC40LLRltGC")));
+```
+
+```text
+▶ 0J/RgNC40LLRltGC d09fd180d0b8d0b2d196d182
+▶ 0J_RgNC40LLRltGC
+▶ { read: 8, written: 4 } Uint8Array(4) [ 202, 254, 186, 190 ]
+▶ Привіт
+```
+
+`setFromHex` і `setFromBase64` пишуть у готовий масив і кажуть, скільки прочитано й записано: так декодують довгий потік шматками. У Node 24 те саме робить `Buffer.from(text, "base64")`.
+
+## 20. `DataView`: повний перелік
+
+Кожен тип має пару `get…`/`set…`: `Int8`, `Uint8`, `Int16`, `Uint16`, `Int32`, `Uint32`, `BigInt64`, `BigUint64`, `Float16`, `Float32`, `Float64`. У багатобайтових останній аргумент `true` означає «молодший байт спершу», а без нього порядок **зворотний** до того, що вживають типізовані масиви на звичайних процесорах.
+
+```js
+const v = new DataView(new ArrayBuffer(16));
+v.setInt8(0, -1);
+v.setInt32(4, -2, true);
+v.setBigInt64(8, -3n, true);
+console.log(v.getUint8(0), v.getInt32(4, true), v.getInt32(4), v.getBigInt64(8, true));
+```
+
+```text
+▶ 255 -2 -16777217 -3n
+```
+
+Методи пошуку (`findIndex`, `findLastIndex`, `lastIndexOf`, `some`, `reduceRight`) і `toLocaleString` у типізованих масивів працюють так само, як у звичайних.
+
 ## Кілька способів зрозуміти
 
 **1. Як окуляри для байтів.** `ArrayBuffer` — це просто байти. Типізований масив — окуляри, крізь які ці байти видно як числа певного розміру. Можна надягти кілька пар окулярів на ті самі байти й побачити їх по-різному: як вісім `Uint8`, два `Uint32` чи один `Float64`.
@@ -1170,6 +1289,15 @@ console.log(base64(bytes), base64(bytes) === Buffer.from(bytes).toString("base64
 ```
 
 **59.** Навіщо в замку третій стан «хтось чекає»?
+
+**60.** Що виведе код?
+
+```js
+const a = new Int32Array(new SharedArrayBuffer(4));
+console.log(Atomics.add(a, 0, 5), Atomics.sub(a, 0, 2), Atomics.exchange(a, 0, 9), Atomics.compareExchange(a, 0, 1, 7), a[0]);
+```
+
+**61.** Чому `SharedArrayBuffer` не можна зменшити?
 
 ### Відповіді
 
@@ -1785,3 +1913,9 @@ console.log(base64(bytes), base64(bytes) === Buffer.from(bytes).toString("base64
    Три байти (24 біти) стають чотирма літерами по 6 бітів, тому текст довший на третину.
 
 59. Щоб `release` не будив нікого даремно. `notify` — дорогий виклик операційної системи; якщо ніхто не чекає, досить записати нуль.
+
+60. `▶ 0 5 3 9 9`
+
+   Кожна операція повернула старе значення, а остання нічого не записала: там було 9, а не 1.
+
+61. Інший потік може саме зараз читати кінець буфера. Зменшення вимагало б зупинити всі потоки; зростання нікому не шкодить.

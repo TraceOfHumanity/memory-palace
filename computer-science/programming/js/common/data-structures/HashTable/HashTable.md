@@ -723,6 +723,60 @@ console.log(words.length, keywords.table.includes(null), words.every(keywords.ha
 
 Таблиця заповнена **на 100 %**, а пошук — рівно два хеші й одне порівняння. Великі кошики розставляють першими, поки місця багато. Так влаштовані таблиці ключових слів у компіляторах і незмінні словники (`gperf`).
 
+## 14. Хешування зозулі: не більше двох спроб
+
+Дві таблиці й дві хеш-функції. Ключ живе **або** в одному гнізді, **або** в іншому, тож пошук — щонайбільше два звертання навіть у найгіршому випадку. Ціна — вставка: якщо гніздо зайняте, новий ключ виганяє мешканця, як зозуля, і той летить у своє друге гніздо, виганяючи наступного.
+
+```js
+class Cuckoo {
+  #size;
+  #tables;
+  constructor(size = 8) {
+    this.#size = size;
+    this.#tables = [Array(size), Array(size)];
+  }
+  #slot(which, key) {
+    const mixed = Math.imul(key + 1, which ? 2654435761 : 2246822519) >>> 0;
+    return (mixed >>> 16) % this.#size;
+  }
+  has(key) {
+    return this.#tables.some((t, w) => t[this.#slot(w, key)] === key);
+  }
+  add(key) {
+    if (this.has(key)) return this;
+    let which = 0;
+    for (let i = 0; i < this.#size * 2; i++) {
+      const slot = this.#slot(which, key);
+      const evicted = this.#tables[which][slot];
+      this.#tables[which][slot] = key;
+      if (evicted === undefined) return this;
+      key = evicted;
+      which ^= 1;
+    }
+    return this.#grow().add(key);
+  }
+  #grow() {
+    const keys = this.#tables.flatMap((t) => t.filter((k) => k !== undefined));
+    this.#size *= 2;
+    this.#tables = [Array(this.#size), Array(this.#size)];
+    for (const k of keys) this.add(k);
+    return this;
+  }
+  get size() {
+    return this.#size;
+  }
+}
+const set = new Cuckoo();
+for (let i = 0; i < 100; i++) set.add(i * 3);
+console.log(Array.from({ length: 300 }, (_, i) => set.has(i)).every((found, i) => found === (i % 3 === 0)), set.size >= 64);
+```
+
+```text
+▶ true true
+```
+
+Вигнання може зациклитися: три ключі на два спільні гнізда не вмістяться ніколи. Тому кількість кроків обмежено, а після межі таблиця росте. Дві таблиці надійно працюють до заповнення близько 50%; чотири комірки в гнізді піднімають межу до 95%. Той самий прийом із короткими відбитками замість ключів дає [фільтр зозулі](../BloomFilter/BloomFilter.md).
+
 ## Кілька способів зрозуміти
 
 **1. Як гардероб з номерками.** Гардеробник не шукає ваше пальто серед усіх — номерок (хеш) одразу каже, на якому гачку дивитися. Якщо на один гачок повісили два пальта (колізія), доведеться перебрати лише їх.
@@ -1379,6 +1433,8 @@ const keys = Array.from({ length: 64 }, (_, i) => i * 64);
 console.log(spread(keys, 64), spread(keys, 67));
 ```
 
+**59.** Чому в хешуванні зозулі пошук має найгірший випадок O(1), а вставка — ні?
+
 ### Відповіді
 
 1. `▶ 294 294 4 0`
@@ -2015,3 +2071,5 @@ console.log(spread(keys, 64), spread(keys, 67));
 58. `▶ 1 64`
 
    Для ключів із кроком — так: просте число не має з кроком спільних дільників. За степеня двійки треба перемішувати біти самому.
+
+59. Ключ може бути лише у двох місцях, тож досить двох перевірок. Вставка ж може запустити довгий ланцюг вигнань або перебудову; O(1) вона лише в середньому.

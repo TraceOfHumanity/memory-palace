@@ -579,6 +579,76 @@ console.log([...mergeSorted([], [3]), ...mergeSorted([], [])]);
 
 Перше джерело нескінченне, і це не заважає. Так зливають журнали з двох серверів і відсортовані шматки, що не влізли в пам'ять.
 
+## 15. З'єднати й спарувати: `concat` і `zip`
+
+Дві операції, яких бракувало набору помічників, — `Iterator.concat` (ES2026) і `Iterator.zip` (пропозиція, що вже з'являється в рушіях). У Node 24 і 25 їх немає, але вони короткі, і на них видно, про що дбає специфікація:
+
+```js
+function* concat(...sources) {
+  for (const source of sources) yield* source;
+}
+
+function* zip(sources, { mode = "shortest" } = {}) {
+  const its = sources.map((s) => Iterator.from(s));
+  const open = new Set(its);
+  try {
+    while (true) {
+      const row = [];
+      for (const it of its) {
+        const { value, done } = open.has(it) ? it.next() : { done: true };
+        if (done) open.delete(it);
+        if (done && mode === "shortest") return;
+        row.push(value);
+      }
+      if (open.size === 0) return;
+      yield row;
+    }
+  } finally {
+    for (const it of open) it.return?.();
+  }
+}
+
+console.log([...concat([1], "ab", new Set([9]))]);
+console.log([...zip([["x", "y", "z"], [1, 2]])]);
+console.log([...zip([["x", "y", "z"], [1, 2]], { mode: "longest" })]);
+```
+
+```text
+▶ [ 1, 'a', 'b', 9 ]
+▶ [ [ 'x', 1 ], [ 'y', 2 ] ]
+▶ [ [ 'x', 1 ], [ 'y', 2 ], [ 'z', undefined ] ]
+```
+
+`finally` тут — головне. Коли найкоротше джерело скінчилося, інші лишилися відкритими, і їх треба закрити.
+
+## 16. Ітератор як ресурс: `Symbol.dispose`
+
+У сучасних рушіях `Iterator.prototype` має метод `[Symbol.dispose]`, який викликає `return()`. Завдяки цьому ітератор, що його крутять вручну, закриється сам:
+
+```js
+function* rows() {
+  try {
+    yield "header";
+    yield "row 1";
+  } finally {
+    console.log("closed");
+  }
+}
+{
+  using it = rows();
+  console.log(it.next().value);
+}
+console.log("after", Object.prototype.toString.call(rows()));
+```
+
+```text
+▶ header
+▶ closed
+▶ after [object Generator]
+```
+
+Без `using` після одного `next()` файл чи з'єднання лишилися б відкритими: `for...of` закриває ітератор сам, а ручний `next()` — ні. Напис `[object Generator]` дає `Symbol.toStringTag`; у допоміжних ітераторів він `Iterator Helper`.
+
 ## Кілька способів зрозуміти
 
 **1. Як курсор.** Ітератор — це закладка в послідовності: `next()` читає наступний елемент і зсуває закладку. Закладка одна, тому ітератор одноразовий; книга (iterable) може видати скільки завгодно нових закладок.
@@ -1219,6 +1289,17 @@ for await (const x of src()) {
 console.log(out, log);
 ```
 
+**59.** Що виведе код?
+
+```js
+function* a() { try { yield 1; yield 2; } finally { console.log("a closed"); } }
+const it = a();
+const [first] = it;
+console.log(first, it.next().done);
+```
+
+**60.** Чому `zip` у режимі `shortest` мусить закривати решту джерел?
+
 ### Відповіді
 
 1. `▶ x false { value: undefined, done: true } undefined`
@@ -1822,3 +1903,14 @@ console.log(out, log);
    Розгортання кладе всі значення в стек аргументів. `reduce` тримає одне.
 
 58. `▶ [ 0, 1, 2 ] [ 'closed' ]`
+
+59. Вивід:
+
+   ```text
+   ▶ a closed
+   ▶ 1 true
+   ```
+
+   Деструктуризація взяла одне значення й закрила ітератор, тож далі він порожній.
+
+60. Їх уже почали читати, але до кінця не дійшли. Без `return()` не виконаються їхні `finally`: лишаться відкриті файли, з'єднання, підписки.

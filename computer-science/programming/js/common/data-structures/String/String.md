@@ -678,6 +678,48 @@ console.log("bad:  ", naive(bad, `${"a".repeat(20)}b`));
 
 Горспул дивиться на **останній** символ вікна. Якщо його в зразку немає, вікно перестрибує цілком. Тому довший зразок шукається **швидше**: символів тексту читають менше, ніж їх є. Гарантію O(n + m) на будь-яких даних дає [kmp.md](../../../../../algorithms/strings/kmp.md), пошук багатьох зразків разом — [rabin-karp.md](../../../../../algorithms/strings/rabin-karp.md) і [trie.md](../../../../../algorithms/strings/trie.md).
 
+## 19. `RegExp.escape`, ітератор і спадщина дев'яностих
+
+**Вставити чужий текст у регулярний вираз.** Крапка чи дужка від користувача мають означати самих себе. ES2025 додав для цього готову функцію:
+
+```js
+const query = "a.b (1+1)";
+const text = "axb (1+1) a.b (1+1)";
+const re = new RegExp(RegExp.escape(query), "g");
+console.log([...text.matchAll(re)].map((m) => m.index));
+console.log(new RegExp(RegExp.escape("1.5")).test("1x5"), new RegExp("1.5").test("1x5"));
+```
+
+```text
+▶ [ 10 ]
+▶ false true
+```
+
+Власні варіанти на кшталт `replace(/[.*+?^${}()|[\]\\]/g, "\\$&")` майже завжди щось забувають: наприклад, першу цифру, яка зіллється з `\1` перед нею.
+
+**Ітератор рядка** йде кодовими точками, а не одиницями UTF-16, тому `[...s]` і `for...of` не розрізають емодзі навпіл, на відміну від `s[i]`:
+
+```js
+const s = "я😀";
+console.log(s[Symbol.iterator]().next(), [...s].length, s.length, s.split("").length);
+```
+
+```text
+▶ { value: 'я', done: false } 2 3 3
+```
+
+**Спадщина.** У рядків досі є методи, що обгортають текст у HTML: `anchor`, `big`, `blink`, `bold`, `fixed`, `fontcolor`, `fontsize`, `italics`, `link`, `small`, `strike`, `sub`, `sup`. Їх лишили заради старих сторінок. `trimLeft` і `trimRight` — старі імена `trimStart` і `trimEnd`, буквально ті самі функції.
+
+```js
+console.log("hi".bold(), 'x"y'.anchor('a"b'), "a".trimLeft === "a".trimStart);
+```
+
+```text
+▶ <b>hi</b> <a name="a&quot;b">x"y</a> true
+```
+
+Вміст вони не екранують (лише лапку в атрибуті), тож для розмітки з чужим текстом не годяться.
+
 ## Кілька способів зрозуміти
 
 **1. Як масив 16-бітних чисел, який не можна змінити.** `length`, індексація, `charCodeAt`, `slice`, `split("")` — усе працює з кодовими одиницями. Ця модель пояснює, чому емодзі мають довжину 2, чому `split("")` ламає їх і чому «змінити рядок» означає створити новий.
@@ -1141,6 +1183,14 @@ const natural = (a, b) => {
 };
 console.log(["img10", "img2", "img", "img2b"].sort(natural));
 ```
+
+**62.** Що виведе код?
+
+```js
+console.log("<i>".bold(), "".trimRight.name);
+```
+
+**63.** Користувач шукає рядок `c++`. Чому `new RegExp(input)` падає і як правильно?
 
 ### Відповіді
 
@@ -1654,3 +1704,9 @@ console.log(["img10", "img2", "img", "img2b"].sort(natural));
    На початку стоїть BOM. `TextDecoder` прибирає його сам, а `readFile(path, "utf8")` у Node — ні.
 
 61. `▶ [ 'img', 'img2', 'img2b', 'img10' ]`
+
+62. `▶ <b><i></b> trimEnd`
+
+   Теги всередині лишилися живими, а стара назва веде на функцію з новим іменем.
+
+63. `++` — повторення без того, що повторювати, тобто синтаксична помилка. `new RegExp(RegExp.escape(input))`, а якщо вираз не потрібен — просто `text.includes(input)`.

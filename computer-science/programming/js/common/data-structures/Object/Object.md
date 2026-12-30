@@ -765,6 +765,35 @@ console.log(same.stats, mixed.stats);
 
 Об'єкт зберігає лише значення, а назви — спільна форма. Місце читання пам'ятає останню форму й зсув: за однакових форм це одне порівняння й одне звертання до пам'яті. Те саме поле в іншому порядку — вже інша форма, і пам'ять щоразу промахується. (Справжній V8 тримає кілька останніх форм, а не одну: [03.2-inline-caching.md](../../../performance/03.2-inline-caching.md).)
 
+## 19. Давні методи прототипу
+
+В `Object.prototype` лежить кілька методів, яких ви не писатимете, але зустрінете в чужому коді й у поясненнях полізаповнень.
+
+```js
+const user = Object.defineProperty({ name: "Olena" }, "id", { value: 1 });
+console.log(user.propertyIsEnumerable("name"), user.propertyIsEnumerable("id"), user.propertyIsEnumerable("toString"));
+
+const old = {};
+old.__defineGetter__("now", () => 42);
+old.__defineSetter__("now", (v) => console.log("set", v));
+old.now = 5;
+console.log(old.now, typeof old.__lookupGetter__("now"), old.__lookupSetter__("nope"));
+console.log({}.toLocaleString(), new Date(0).toLocaleString("en-GB", { timeZone: "UTC" }));
+```
+
+```text
+▶ true false false
+▶ set 5
+▶ 42 function undefined
+▶ [object Object] 01/01/1970, 00:00:00
+```
+
+- `propertyIsEnumerable` відповідає на два питання разом: властивість **власна** і **перелічувана**. Саме за цією умовою `Object.keys` вирішує, що показати.
+- `__defineGetter__`, `__defineSetter__`, `__lookupGetter__`, `__lookupSetter__` — попередники `defineProperty` і `getOwnPropertyDescriptor`. Відмінність: `__lookup…` шукає і в прототипах.
+- `toLocaleString` просто викликає `toString`; зміст йому дають нащадки — `Number`, `Date`, `Array`.
+
+Усі вони зникають в об'єктах без прототипу (`Object.create(null)`), тож перевірка через об'єкт ненадійна: краще `Object.getOwnPropertyDescriptor(o, k)?.enumerable`.
+
 ## Кілька способів зрозуміти
 
 **1. Як словник.** Об'єкт — це набір пар «ключ → значення» з ключами-рядками. Ця модель пояснює доступ через `obj[key]`, `Object.entries`, перетворення ключів на рядки і те, чому об'єкт-ключ дає `"[object Object]"`.
@@ -1391,6 +1420,13 @@ console.log(rename({ first_name: "Ann", age: 5 }, { first_name: "firstName" }));
 console.log({ ...new Date(0) }, { ...new Map([[1, 2]]) }, Object.keys(/a/g));
 ```
 
+**62.** Що виведе код?
+
+```js
+const list = ["a"];
+console.log(list.propertyIsEnumerable(0), list.propertyIsEnumerable("length"), "length" in list);
+```
+
 ### Відповіді
 
 1. `▶ { color: 'red', color2: 'blue', key: 'color' }`
@@ -1987,3 +2023,7 @@ console.log({ ...new Date(0) }, { ...new Map([[1, 2]]) }, Object.keys(/a/g));
 61. `▶ {} {} []`
 
    Значення `Date`, `Map` та `RegExp` лежить у внутрішній комірці, а не у властивостях. Тож копіювати нема чого.
+
+62. `▶ true false true`
+
+   `length` — власна властивість масиву, але неперелічувана, тому її немає в `Object.keys` і `for...in`.

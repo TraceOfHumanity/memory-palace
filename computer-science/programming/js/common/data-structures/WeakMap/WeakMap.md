@@ -440,6 +440,34 @@ console.log("other weak map: ", await survives((key) => meta.set(second, key)));
 
 Слабкою є одна стрілка: «мапа → ключ». Усі інші — звичайні.
 
+## 11. Дістати або створити: `getOrInsert`
+
+Кеш і приватні дані майже завжди пишуться трьома рядками: перевірити, створити, покласти. ES2026 згорнув їх у два методи, однакові в `Map` і `WeakMap`:
+
+- `getOrInsert(key, value)` — повернути наявне або вставити готове значення;
+- `getOrInsertComputed(key, callback)` — обчислити, лише якщо ключа немає.
+
+У Node 24 і 25 їх ще немає, тож ось поведінка у вигляді функції:
+
+```js
+const getOrInsertComputed = (map, key, compute) => {
+  if (!map.has(key)) map.set(key, compute(key));
+  return map.get(key);
+};
+
+const listeners = new WeakMap();
+const button = { id: "save" };
+getOrInsertComputed(listeners, button, () => []).push("click");
+getOrInsertComputed(listeners, button, () => []).push("focus");
+console.log(listeners.get(button));
+```
+
+```text
+▶ [ 'click', 'focus' ]
+```
+
+Чому `has`, а не `map.get(key) ?? …`: збережене `undefined` чи `null` — теж значення, і вдруге рахувати його не треба.
+
 ## Кілька способів зрозуміти
 
 **1. Як стікер на чужій речі.** `WeakMap` клеїть стікер з нотатками на об'єкт, не змінюючи сам об'єкт. Коли річ викидають, стікер іде на смітник разом з нею. Знайти стікер можна, лише тримаючи саму річ у руках.
@@ -1060,6 +1088,8 @@ console.log(calls.get(x), calls.get(y));
 
 **57.** Чому `WeakMap` не годиться для кеша відповідей сервера за адресою?
 
+**58.** Чим небезпечний запис `cache.getOrInsert(obj, expensive(obj))`?
+
 ### Відповіді
 
 1. `▶ true 1 true undefined undefined`
@@ -1663,3 +1693,5 @@ console.log(calls.get(x), calls.get(y));
 56. `▶ 2 1`
 
 57. Адреса — рядок, а рядки слабко тримати не можна. Потрібна `Map` з обмеженням розміру чи строку або `Map` з `WeakRef` на значення.
+
+58. Аргумент обчислюється до виклику, тож дорога робота виконується щоразу, навіть коли значення є. Для цього і є `getOrInsertComputed` з функцією.
