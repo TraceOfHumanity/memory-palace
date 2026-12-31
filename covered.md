@@ -785,6 +785,92 @@
 - **Проєкт: оболонка** (2026-12-31): [34-project-shell.md](computer-science/programming/c/34-project-shell.md) — власна оболонка з конвеєрами й перенаправленнями.
 - **Проєкт: сховище** (2026-12-31): [35-project-key-value-store.md](computer-science/programming/c/35-project-key-value-store.md) — сховище «ключ — значення», що переживає збій.
 
+### Python
+
+- **Статус:** повністю покрито (2026-12-31).
+- **Де:** [computer-science/programming/python](computer-science/programming/python/Python%20—%20зміст.md) — 36 нотаток, зміст і 246 задач.
+
+- **Огляд мови** (2026-12-31): [01-python-overview.md](computer-science/programming/python/01-python-overview.md) — що відбувається під час запуску, версії, дзен, порівняння з JavaScript, історія.
+- **Об'єкти й імена** (2026-12-31): [02-objects-and-names.md](computer-science/programming/python/02-objects-and-names.md) — посилання, змінюване й незмінне, копії, `is` і `==`, передача аргументів.
+- **Числа й логіка** (2026-12-31): [03-numbers-and-booleans.md](computer-science/programming/python/03-numbers-and-booleans.md) — цілі без межі, ділення, `float`, `Decimal`, біти, істинність.
+- **Рядки й байти** (2026-12-31): [04-strings-and-bytes.md](computer-science/programming/python/04-strings-and-bytes.md) — Unicode, зрізи, форматування, методи, кодування.
+- **Керування і `match`** (2026-12-31): [05-control-flow-and-match.md](computer-science/programming/python/05-control-flow-and-match.md) — `if`, `for`, `while`, `else` у циклів, зіставлення зі зразком.
+- **Списки й кортежі** (2026-12-31): [06-lists-and-tuples.md](computer-science/programming/python/06-lists-and-tuples.md) — зрізи, розпакування, сортування з ключем, ціна дій.
+- **Словники й множини** (2026-12-31): [07-dicts-and-sets.md](computer-science/programming/python/07-dicts-and-sets.md) — групування, живі види, хеші, будова, `Counter`.
+- **Функції** (2026-12-31): [08-python-functions.md](computer-science/programming/python/08-python-functions.md) — параметри, `*` і `/`, LEGB, замикання, функції як дані.
+- **Ітератори й генератори** (2026-12-31): [09-iterators-and-generators.md](computer-science/programming/python/09-iterators-and-generators.md) — протокол, `yield`, конвеєри, `itertools`.
+- **Декоратори** (2026-12-31): [10-decorators.md](computer-science/programming/python/10-decorators.md) — обгортка, параметри, реєстрація, типи.
+- **Винятки** (2026-12-31): [11-exceptions.md](computer-science/programming/python/11-exceptions.md) — дерево, ланцюжок причин, свої типи, групи, EAFP.
+- **Файли й `with`** (2026-12-31): [12-files-and-context-managers.md](computer-science/programming/python/12-files-and-context-managers.md) — `pathlib`, контекстні менеджери, безпечний запис.
+- **Модулі й пакети** (2026-12-31): [13-modules-and-packages.md](computer-science/programming/python/13-modules-and-packages.md) — що робить `import`, пакети, коло імпортів, розкладка проєкту.
+- **Класи** (2026-12-31): [14-python-classes.md](computer-science/programming/python/14-python-classes.md) — пошук атрибутів, `@property`, `@classmethod`, `__slots__`, композиція.
+- **Модель даних** (2026-12-31): [15-data-model.md](computer-science/programming/python/15-data-model.md) — спеціальні методи: рівність, арифметика, контейнери, атрибути.
+- **Успадкування й протоколи** (2026-12-31): [16-inheritance-and-protocols.md](computer-science/programming/python/16-inheritance-and-protocols.md) — MRO, `super`, ABC, `Protocol`, домішки.
+- **Дескриптори й метакласи** (2026-12-31): [17-descriptors-and-metaclasses.md](computer-science/programming/python/17-descriptors-and-metaclasses.md) — як працюють властивості, методи й ORM; створення класів.
+- **Dataclass і Enum** (2026-12-31): [18-dataclasses-and-enums.md](computer-science/programming/python/18-dataclasses-and-enums.md) — дані без зайвого коду, стани, суми типів.
+- **Типи** (2026-12-31): [19-python-type-hints.md](computer-science/programming/python/19-python-type-hints.md) — звуження, узагальнені типи, варіантність, mypy.
+- **Стандартна бібліотека** (2026-12-31): [20-python-standard-library.md](computer-science/programming/python/20-python-standard-library.md) — карта модулів, `heapq`, `bisect`, `re`, `subprocess`.
+- **Дати й формати** (2026-12-31): [21-dates-and-data-formats.md](computer-science/programming/python/21-dates-and-data-formats.md) — пояси, переведення годинників, JSON, CSV, TOML.
+- **Тести** (2026-12-31): [22-pytest-and-hypothesis.md](computer-science/programming/python/22-pytest-and-hypothesis.md) — фікстури, параметри, підміна, властивості, покриття.
+- **Налагодження й журнали** (2026-12-31): [23-python-debugging-and-logging.md](computer-science/programming/python/23-python-debugging-and-logging.md) — сліди, `breakpoint`, метод пошуку, `logging`.
+- **Середовища й пакети** (2026-12-31): [24-environments-and-packaging.md](computer-science/programming/python/24-environments-and-packaging.md) — venv, uv, `pyproject.toml`, версії, wheel, ruff.
+- **CPython зсередини** (2026-12-31): [25-cpython-internals.md](computer-science/programming/python/25-cpython-internals.md) — байткод, кадри, лічильник посилань, збирач, GIL.
+- **Швидкодія** (2026-12-31): [26-python-performance.md](computer-science/programming/python/26-python-performance.md) — вимірювання, профіль, алгоритм, вбудоване, інші рушії.
+- **Потоки й процеси** (2026-12-31): [27-threads-and-processes.md](computer-science/programming/python/27-threads-and-processes.md) — GIL, пули, гонки, черги, збірка без GIL.
+- **asyncio** (2026-12-31): [28-asyncio.md](computer-science/programming/python/28-asyncio.md) — корутини, `TaskGroup`, скасування, межі, черга.
+- **NumPy** (2026-12-31): [29-numpy.md](computer-science/programming/python/29-numpy.md) — масиви, вікна й копії, осі, розширення форм.
+- **pandas і графіки** (2026-12-31): [30-pandas-and-matplotlib.md](computer-science/programming/python/30-pandas-and-matplotlib.md) — вибір, групування, з'єднання, час, графіки.
+- **Скрипти** (2026-12-31): [31-scripts-and-automation.md](computer-science/programming/python/31-scripts-and-automation.md) — `argparse`, коди виходу, пробний режим, HTTP, розклад.
+- **FastAPI** (2026-12-31): [32-fastapi.md](computer-science/programming/python/32-fastapi.md) — адреси, Pydantic, залежності, `def` чи `async def`, сторінки.
+- **Бази даних** (2026-12-31): [33-databases-and-sqlalchemy.md](computer-science/programming/python/33-databases-and-sqlalchemy.md) — `sqlite3`, SQLAlchemy, транзакції, N+1, міграції.
+- **Безпека** (2026-12-31): [34-python-security.md](computer-science/programming/python/34-python-security.md) — межа довіри, параметри, паролі, підписи, межі, таємниці.
+- **Проєкт: обхід сайту** (2026-12-31): [35-project-async-crawler.md](computer-science/programming/python/35-project-async-crawler.md) — черга робітників, повтори, тести без мережі.
+- **Проєкт: електронна таблиця** (2026-12-31): [36-project-spreadsheet.md](computer-science/programming/python/36-project-spreadsheet.md) — розбирач формул, граф залежностей, частковий перерахунок.
+
+### C++
+
+- **Статус:** повністю покрито (2026-12-31).
+- **Де:** [computer-science/programming/cpp](computer-science/programming/cpp/C++%20—%20зміст.md) — 38 нотаток, зміст і 192 задач.
+
+- **Огляд мови** (2026-12-31): [01-cpp-overview.md](computer-science/programming/cpp/01-cpp-overview.md) — чим C++ відрізняється від C, збирання, стандарти, нульова ціна абстракцій.
+- **`main` і життя програми** (2026-12-31): [02-main-and-program-lifetime.md](computer-science/programming/cpp/02-main-and-program-lifetime.md) — аргументи, коди завершення, статичні об'єкти, порядок знищення.
+- **Типи й ініціалізація** (2026-12-31): [03-types-and-initialization.md](computer-science/programming/cpp/03-types-and-initialization.md) — цілі, дробові, `auto`, фігурні дужки, перетворення, `enum class`.
+- **Посилання, вказівники, `const`** (2026-12-31): [04-references-pointers-and-const.md](computer-science/programming/cpp/04-references-pointers-and-const.md) — псевдоніми, висячі посилання, що й коли не змінюється.
+- **Функції й перевантаження** (2026-12-31): [05-functions-and-overloading.md](computer-science/programming/cpp/05-functions-and-overloading.md) — передача параметрів, вибір перевантаження, повернення значень.
+- **Рядки й форматування** (2026-12-31): [06-cpp-strings-and-formatting.md](computer-science/programming/cpp/06-cpp-strings-and-formatting.md) — `string`, `string_view`, `format`, `from_chars`, Unicode.
+- **`vector` та послідовні** (2026-12-31): [07-vector-and-sequence-containers.md](computer-science/programming/cpp/07-vector-and-sequence-containers.md) — місткість, недійсні ітератори, `array`, `deque`, `span`.
+- **Словники й множини** (2026-12-31): [08-maps-sets-and-hashing.md](computer-science/programming/cpp/08-maps-sets-and-hashing.md) — дерево, хеш, свій хеш, `flat_map`.
+- **Ітератори й алгоритми** (2026-12-31): [09-iterators-and-algorithms.md](computer-science/programming/cpp/09-iterators-and-algorithms.md) — категорії, `sort`, пошук, `erase_if`, проєкції.
+- **Лямбди** (2026-12-31): [10-lambdas-and-function-objects.md](computer-science/programming/cpp/10-lambdas-and-function-objects.md) — захоплення, функтори, `std::function`, висячі захоплення.
+- **Класи** (2026-12-31): [11-cpp-classes.md](computer-science/programming/cpp/11-cpp-classes.md) — інваріант, конструктори, `const`-методи, `static`, `friend`.
+- **RAII і правило нуля** (2026-12-31): [12-raii-and-rule-of-zero.md](computer-science/programming/cpp/12-raii-and-rule-of-zero.md) — ресурс у деструкторі, правила трьох, п'яти, нуля.
+- **Переміщення** (2026-12-31): [13-move-semantics.md](computer-science/programming/cpp/13-move-semantics.md) — lvalue і rvalue, `std::move`, `noexcept`, усунення копій.
+- **Розумні вказівники** (2026-12-31): [14-smart-pointers.md](computer-science/programming/cpp/14-smart-pointers.md) — `unique_ptr`, `shared_ptr`, `weak_ptr`, цикли, володіння.
+- **Успадкування** (2026-12-31): [15-inheritance-and-virtual-functions.md](computer-science/programming/cpp/15-inheritance-and-virtual-functions.md) — `virtual`, таблиця, зрізання, інтерфейси, коли не треба.
+- **Перевантаження операторів** (2026-12-31): [16-operator-overloading.md](computer-science/programming/cpp/16-operator-overloading.md) — `<=>`, арифметика, `operator()`, літерали.
+- **Винятки** (2026-12-31): [17-cpp-exceptions-and-safety.md](computer-science/programming/cpp/17-cpp-exceptions-and-safety.md) — розмотування, гарантії безпеки, `noexcept`.
+- **`optional`, `variant`, `expected`** (2026-12-31): [18-optional-variant-and-expected.md](computer-science/programming/cpp/18-optional-variant-and-expected.md) — відсутність, один із кількох, помилка як значення.
+- **Шаблони** (2026-12-31): [19-templates.md](computer-science/programming/cpp/19-templates.md) — виведення, спеціалізація, параметри-значення, інстанціювання.
+- **Пакети й пересилання** (2026-12-31): [20-variadics-and-perfect-forwarding.md](computer-science/programming/cpp/20-variadics-and-perfect-forwarding.md) — згортки, універсальні посилання, `emplace`.
+- **Концепти** (2026-12-31): [21-concepts.md](computer-science/programming/cpp/21-concepts.md) — `requires`, власні концепти, вибір перевантаження.
+- **Під час компіляції** (2026-12-31): [22-constexpr-and-compile-time.md](computer-science/programming/cpp/22-constexpr-and-compile-time.md) — `constexpr`, `consteval`, таблиці, `if constexpr`.
+- **Заголовки й модулі** (2026-12-31): [23-headers-modules-and-linkage.md](computer-science/programming/cpp/23-headers-modules-and-linkage.md) — ODR, `inline`, PIMPL, простори імен, модулі.
+- **CMake** (2026-12-31): [24-cmake-and-dependencies.md](computer-science/programming/cpp/24-cmake-and-dependencies.md) — цілі, `PUBLIC` і `PRIVATE`, залежності, пресети, clang-tidy.
+- **Невизначена поведінка** (2026-12-31): [25-cpp-undefined-behavior-and-sanitizers.md](computer-science/programming/cpp/25-cpp-undefined-behavior-and-sanitizers.md) — час життя, висяче, ASan, UBSan, TSan.
+- **Пам'ять** (2026-12-31): [26-allocators-and-memory-layout.md](computer-science/programming/cpp/26-allocators-and-memory-layout.md) — розкладка, вирівнювання, `pmr`, арени, розміщувальний `new`.
+- **Швидкодія** (2026-12-31): [27-cpp-performance.md](computer-science/programming/cpp/27-cpp-performance.md) — вимірювання, кеш, вбудовування, векторизація, Google Benchmark.
+- **Потоки** (2026-12-31): [28-cpp-threads-and-synchronization.md](computer-science/programming/cpp/28-cpp-threads-and-synchronization.md) — `jthread`, м'ютекси, умовні змінні, `future`, пул.
+- **Атоміки й модель пам'яті** (2026-12-31): [29-atomics-and-memory-model.md](computer-science/programming/cpp/29-atomics-and-memory-model.md) — acquire і release, CAS, черга без замків, хибне спільне.
+- **Діапазони** (2026-12-31): [30-ranges-and-views.md](computer-science/programming/cpp/30-ranges-and-views.md) — ліниві види, конвеєри, власний вид, висячі.
+- **Співпрограми** (2026-12-31): [31-cpp-coroutines.md](computer-science/programming/cpp/31-cpp-coroutines.md) — генератор, `co_await`, цикл подій, свій `Task`.
+- **Тести й налагодження** (2026-12-31): [32-cpp-testing-and-debugging.md](computer-science/programming/cpp/32-cpp-testing-and-debugging.md) — GoogleTest, властивості, фазинг, lldb, покриття.
+- **Стирання типу** (2026-12-31): [33-type-erasure-and-polymorphism.md](computer-science/programming/cpp/33-type-erasure-and-polymorphism.md) — п'ять видів поліморфізму, власна `function`, `function_ref`.
+- **Файли, час, випадковість** (2026-12-31): [34-files-time-and-random.md](computer-science/programming/cpp/34-files-time-and-random.md) — `filesystem`, `chrono`, календар, `mt19937`.
+- **Ідіоми й сучасний стиль** (2026-12-31): [35-cpp-design-idioms.md](computer-science/programming/cpp/35-cpp-design-idioms.md) — сильні типи, стратегії, композиція, осучаснення.
+- **ABI та мости** (2026-12-31): [36-cpp-abi-and-interop.md](computer-science/programming/cpp/36-cpp-abi-and-interop.md) — імена, сумісність, межа на C, виклик із Python.
+- **Проєкт: бібліотека JSON** (2026-12-31): [37-project-json-library.md](computer-science/programming/cpp/37-project-json-library.md) — розбирач, дерево на `variant`, помилки з місцем, тести.
+- **Проєкт: паралельний пошук** (2026-12-31): [38-project-parallel-search.md](computer-science/programming/cpp/38-project-parallel-search.md) — канал, робітники, скасування, командний рядок.
+
 ### ООП у JavaScript
 
 - **Статус:** повністю покрито (2026-12-29).
