@@ -2,7 +2,7 @@
 
 Структура (`struct`) об'єднує кілька значень різних типів в один об'єкт — це головний засіб моделювання даних у C: точка, рядок таблиці, вузол списку, заголовок файлу. Об'єднання (`union`) дозволяє зберігати в одному місці пам'яті різні типи по черзі. Перелічення (`enum`) дає імена цілим константам. `typedef` створює короткі імена типів. Ця нотатка — про оголошення, ініціалізацію, доступ через `.` і `->`, копіювання, вирівнювання і «дірки» в структурах, гнучкі масиви, бітові поля, тегові об'єднання і непрозорі типи.
 
-Пов'язані нотатки: [C — зміст](C%20—%20зміст.md), [pointers.md](pointers.md), [dynamic-memory.md](dynamic-memory.md), [header-files-and-multi-file-programs.md](header-files-and-multi-file-programs.md), [data-types.md](data-types.md).
+Пов'язані нотатки: [C — зміст](C%20—%20зміст.md), [07-pointers.md](07-pointers.md), [10-dynamic-memory.md](10-dynamic-memory.md), [15-header-files-and-multi-file-programs.md](15-header-files-and-multi-file-programs.md), [03-data-types.md](03-data-types.md).
 
 Під прикладами стоїть блок результатів: `▶` — що програма надрукувала, `⚠ рядок N` — попередження компілятора, `✗ рядок N` — помилка компіляції, `💥` — помилка, яку під час виконання впіймав санітайзер, `↩ код виходу` — ненульовий код завершення.
 
@@ -707,7 +707,7 @@ bad.c:4:13: error: incomplete definition of type 'Stack' (aka 'struct Stack')
 ↩ код виходу: 1
 ```
 
-Так влаштований `FILE` у стандартній бібліотеці. Детальніше про модулі — в [header-files-and-multi-file-programs.md](header-files-and-multi-file-programs.md).
+Так влаштований `FILE` у стандартній бібліотеці. Детальніше про модулі — в [15-header-files-and-multi-file-programs.md](15-header-files-and-multi-file-programs.md).
 
 ## Кілька способів зрозуміти
 

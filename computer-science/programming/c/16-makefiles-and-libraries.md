@@ -2,7 +2,7 @@
 
 Коли файлів у проєкті більше трьох, вручну викликати компілятор для кожного і пам'ятати, що перекомпілювати після зміни заголовка, — неможливо. Цю роботу виконує **`make`**: він читає `Makefile` з правилами «що з чого збирається і якою командою» і перебудовує лише те, що застаріло. Другий інструмент організації коду — **бібліотеки**: готові до компонування набори об'єктних файлів, статичні (`.a`, копіюються в програму) і динамічні (`.so` на Linux, `.dylib` на macOS, `.dll` на Windows; завантажуються під час запуску). Ця нотатка — про GNU Make від першого правила до автоматичних залежностей, про створення і використання бібліотек, порядок компонування, `rpath` і `pkg-config`, і коротко — про CMake.
 
-Пов'язані нотатки: [C — зміст](C%20—%20зміст.md), [compilation-and-toolchain.md](compilation-and-toolchain.md), [header-files-and-multi-file-programs.md](header-files-and-multi-file-programs.md), [preprocessor.md](preprocessor.md).
+Пов'язані нотатки: [C — зміст](C%20—%20зміст.md), [02-compilation-and-toolchain.md](02-compilation-and-toolchain.md), [15-header-files-and-multi-file-programs.md](15-header-files-and-multi-file-programs.md), [13-preprocessor.md](13-preprocessor.md).
 
 Під прикладами команд стоїть блок з їхнім виводом; `$` позначає команду, якщо їх кілька, `↩ код виходу` — ненульовий код завершення. Рядки рецептів у Makefile починаються з **символу табуляції**.
 
@@ -205,7 +205,7 @@ cleaning
 
 ## 5. Повний Makefile для проєкту з каталогами
 
-Проєкт з [header-files-and-multi-file-programs.md](header-files-and-multi-file-programs.md): заголовки в `include/`, код у `src/`, усе зібране — у `build/`.
+Проєкт з [15-header-files-and-multi-file-programs.md](15-header-files-and-multi-file-programs.md): заголовки в `include/`, код у `src/`, усе зібране — у `build/`.
 
 Файл `include/vec.h`:
 

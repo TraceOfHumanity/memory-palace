@@ -744,6 +744,47 @@
 - **Рівні привілеїв** (2026-12-29): [21 Рівні привілеїв і віртуальна пам'ять ARM64.md](computer-science/programming/assembly/arm64/21%20Рівні%20привілеїв%20і%20віртуальна%20пам'ять%20ARM64.md) — EL0–EL3, вектори, `ESR`, таблиці сторінок, TLB, пристрої, перемикання контексту, старт машини.
 - **Бібліотека рядків** (2026-12-29): [22 Практика — бібліотека рядків на асемблері.md](computer-science/programming/assembly/arm64/22%20Практика%20—%20бібліотека%20рядків%20на%20асемблері.md) — договір, проста й NEON-версії, копіювання внахлест, тести зі сторожовою сторінкою, архів.
 
+### Мова C
+
+- **Статус:** повністю покрито (2026-12-31).
+- **Де:** [computer-science/programming/c](computer-science/programming/c/C%20—%20зміст.md) — 35 нотаток, зміст і 1005 задач; нотатки 01–17 пронумеровано, 18–35 нові.
+
+- **Огляд мови** (2026-12-04): [01-c-overview.md](computer-science/programming/c/01-c-overview.md) — перша програма, `main`, коди виходу, чим C відрізняється від інших мов.
+- **Збирання програми** (2026-12-04): [02-compilation-and-toolchain.md](computer-science/programming/c/02-compilation-and-toolchain.md) — етапи, об'єктні файли, прапорці, санітайзери.
+- **Типи даних** (2026-12-04): [03-data-types.md](computer-science/programming/c/03-data-types.md) — розміри, переповнення, дробові числа, неявні перетворення.
+- **Оператори й вирази** (2026-12-04): [04-operators-and-expressions.md](computer-science/programming/c/04-operators-and-expressions.md) — пріоритет, біти, порядок обчислення.
+- **Керування** (2026-12-04): [05-control-flow.md](computer-science/programming/c/05-control-flow.md) — `if`, `switch`, цикли, `goto`.
+- **Функції** (2026-12-04): [06-functions.md](computer-science/programming/c/06-functions.md) — прототипи, передача за значенням, рекурсія.
+- **Вказівники** (2026-12-04): [07-pointers.md](computer-science/programming/c/07-pointers.md) — адреси, арифметика, `void *`, `const`, `T **`.
+- **Масиви** (2026-12-04): [08-arrays.md](computer-science/programming/c/08-arrays.md) — розпад до вказівника, багатовимірні, VLA.
+- **Рядки** (2026-12-04): [09-strings.md](computer-science/programming/c/09-strings.md) — `<string.h>`, безпечне копіювання, перетворення.
+- **Динамічна пам'ять** (2026-12-04): [10-dynamic-memory.md](computer-science/programming/c/10-dynamic-memory.md) — `malloc`, `free`, володіння, витоки.
+- **Структури, об'єднання, переліки** (2026-12-04): [11-structs-unions-enums.md](computer-science/programming/c/11-structs-unions-enums.md) — вирівнювання, `union`, непрозорі типи.
+- **Вказівники на функції** (2026-12-04): [12-function-pointers-and-declarations.md](computer-science/programming/c/12-function-pointers-and-declarations.md) — колбеки, складні оголошення.
+- **Препроцесор** (2026-12-04): [13-preprocessor.md](computer-science/programming/c/13-preprocessor.md) — макроси, умовна компіляція, X-макроси, `_Generic`.
+- **Область видимості й зв'язування** (2026-12-04): [14-scope-lifetime-linkage.md](computer-science/programming/c/14-scope-lifetime-linkage.md) — `static`, `extern`, час життя.
+- **Програми з кількох файлів** (2026-12-04): [15-header-files-and-multi-file-programs.md](computer-science/programming/c/15-header-files-and-multi-file-programs.md) — заголовки, стражі, модулі.
+- **Makefile і бібліотеки** (2026-12-04): [16-makefiles-and-libraries.md](computer-science/programming/c/16-makefiles-and-libraries.md) — правила, статичні й динамічні бібліотеки, CMake.
+- **Введення-виведення** (2026-12-04): [17-input-output.md](computer-science/programming/c/17-input-output.md) — `printf`, `scanf`, файли, буферизація.
+- **Невизначена поведінка** (2026-12-31): [18-undefined-behavior.md](computer-science/programming/c/18-undefined-behavior.md) — що обіцяє стандарт, як компілятор на неї спирається, псевдонімування, перевірки до дії.
+- **Сучасна C: C23** (2026-12-31): [19-modern-c23.md](computer-science/programming/c/19-modern-c23.md) — `nullptr`, `constexpr`, `typeof`, атрибути, `enum` з типом, `ckd_add`, `#embed`.
+- **Обробка помилок** (2026-12-31): [20-error-handling.md](computer-science/programming/c/20-error-handling.md) — коди, `errno`, прибирання через `goto`, контекст, що робити з `malloc`.
+- **Байти й двійкові формати** (2026-12-31): [21-bytes-and-binary-formats.md](computer-science/programming/c/21-bytes-and-binary-formats.md) — порядок, серіалізація, розбір із межами, varint, CRC.
+- **Структури даних для будь-якого типу** (2026-12-31): [22-generic-data-structures.md](computer-science/programming/c/22-generic-data-structures.md) — макроси, вбудований список, хеш-таблиця.
+- **Алокатори** (2026-12-31): [23-allocators.md](computer-science/programming/c/23-allocators.md) — Арена, пул, власний `malloc`, вирівнювання, роздроблення.
+- **Тести й налагодження** (2026-12-31): [24-testing-and-debugging.md](computer-science/programming/c/24-testing-and-debugging.md) — Тести без бібліотек, санітайзери, покриття, фаззинг, налагоджувач, метод пошуку.
+- **Швидкий код** (2026-12-31): [25-performance.md](computer-science/programming/c/25-performance.md) — вимірювання, кеш, структура масивів, `restrict`, векторизація.
+- **Файли й дескриптори** (2026-12-31): [26-files-and-descriptors.md](computer-science/programming/c/26-files-and-descriptors.md) — `open`, `read`, `write`, часткові записи, `mmap`, `fsync`, заміна файлу без втрат.
+- **Процеси й канали** (2026-12-31): [27-processes-and-pipes.md](computer-science/programming/c/27-processes-and-pipes.md) — `fork`, `exec`, `wait`, зомбі, канали, перенаправлення.
+- **Сигнали** (2026-12-31): [28-signals.md](computer-science/programming/c/28-signals.md) — `sigaction`, безпечні обробники, труба до себе, коректне завершення.
+- **Потоки** (2026-12-31): [29-threads.md](computer-science/programming/c/29-threads.md) — гонки, м'ютекси, взаємне блокування, умовні змінні, черга.
+- **Атомарні операції** (2026-12-31): [30-atomics.md](computer-science/programming/c/30-atomics.md) — Атомарні операції, порядки пам'яті, CAS, черга без замка.
+- **Сокети** (2026-12-31): [31-sockets.md](computer-science/programming/c/31-sockets.md) — TCP і UDP, межі повідомлень, `poll`, багато клієнтів в одному потоці.
+- **Безпечний код** (2026-12-31): [32-secure-c.md](computer-science/programming/c/32-secure-c.md) — межа довіри, класи помилок, секрети, захисна збірка.
+- **ABI та інші мови** (2026-12-31): [33-abi-and-interop.md](computer-science/programming/c/33-abi-and-interop.md) — ABI, символи, `dlopen`, плагіни, виклик із Python, сумісність версій.
+- **Проєкт: оболонка** (2026-12-31): [34-project-shell.md](computer-science/programming/c/34-project-shell.md) — власна оболонка з конвеєрами й перенаправленнями.
+- **Проєкт: сховище** (2026-12-31): [35-project-key-value-store.md](computer-science/programming/c/35-project-key-value-store.md) — сховище «ключ — значення», що переживає збій.
+
 ### ООП у JavaScript
 
 - **Статус:** повністю покрито (2026-12-29).

@@ -2,7 +2,7 @@
 
 Керування виконанням у C невелике: `if`/`else`, `switch`, три цикли (`while`, `do`-`while`, `for`), `break`, `continue`, `return` і `goto`. Але кожна конструкція має свої пастки: крапка з комою після `if`, «висячий» `else`, провалювання між `case`, `continue` в `for`, вихід з вкладених циклів. Ця нотатка — про всі ці конструкції, їх точну семантику і ідіоми, якими користуються в реальному коді на C.
 
-Пов'язані нотатки: [C — зміст](C%20—%20зміст.md), [operators-and-expressions.md](operators-and-expressions.md), [functions.md](functions.md), [dynamic-memory.md](dynamic-memory.md).
+Пов'язані нотатки: [C — зміст](C%20—%20зміст.md), [04-operators-and-expressions.md](04-operators-and-expressions.md), [06-functions.md](06-functions.md), [10-dynamic-memory.md](10-dynamic-memory.md).
 
 Під прикладами стоїть блок результатів: `▶` — що програма надрукувала, `⚠ рядок N` — попередження компілятора, `✗ рядок N` — помилка компіляції, `💥` — помилка, яку під час виконання впіймав санітайзер, `↩ код виходу` — ненульовий код завершення.
 
@@ -354,7 +354,7 @@ int main(void) {
 💥 рядок 6: AddressSanitizer: stack-buffer-overflow
 ```
 
-Зворотний обхід зі знаковим індексом: `for (int i = n - 1; i >= 0; i--)`. З беззнаковим (`size_t`) так не можна — див. [data-types.md](data-types.md); ідіома: `for (size_t i = n; i-- > 0;)`.
+Зворотний обхід зі знаковим індексом: `for (int i = n - 1; i >= 0; i--)`. З беззнаковим (`size_t`) так не можна — див. [03-data-types.md](03-data-types.md); ідіома: `for (size_t i = n; i-- > 0;)`.
 
 ## 5. `break` і `continue`
 

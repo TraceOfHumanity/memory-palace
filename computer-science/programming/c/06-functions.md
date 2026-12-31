@@ -2,7 +2,7 @@
 
 Функція в C — іменований фрагмент коду з параметрами і результатом. Функцій-членів, перевантаження, параметрів за замовчуванням і винятків немає. Зате є точні правила: як оголошення відрізняється від визначення, чому всі аргументи передаються лише за значенням і як через вказівники змінювати дані викликача, як працює стек викликів і рекурсія, як писати функції зі змінною кількістю аргументів, що означають `static`, `inline` і `_Noreturn`.
 
-Пов'язані нотатки: [C — зміст](C%20—%20зміст.md), [pointers.md](pointers.md), [arrays.md](arrays.md), [function-pointers-and-declarations.md](function-pointers-and-declarations.md), [scope-lifetime-linkage.md](scope-lifetime-linkage.md), [header-files-and-multi-file-programs.md](header-files-and-multi-file-programs.md).
+Пов'язані нотатки: [C — зміст](C%20—%20зміст.md), [07-pointers.md](07-pointers.md), [08-arrays.md](08-arrays.md), [12-function-pointers-and-declarations.md](12-function-pointers-and-declarations.md), [14-scope-lifetime-linkage.md](14-scope-lifetime-linkage.md), [15-header-files-and-multi-file-programs.md](15-header-files-and-multi-file-programs.md).
 
 Під прикладами стоїть блок результатів: `▶` — що програма надрукувала, `⚠ рядок N` — попередження компілятора, `✗ рядок N` — помилка компіляції, `💥` — помилка, яку під час виконання впіймав санітайзер, `↩ код виходу` — ненульовий код завершення.
 
@@ -30,7 +30,7 @@ int max(int, int);
 Навіщо оголошення:
 
 1. викликати функцію до її визначення в тому самому файлі;
-2. викликати функцію, визначену в іншому файлі — оголошення кладуть у заголовок `.h` (див. [header-files-and-multi-file-programs.md](header-files-and-multi-file-programs.md));
+2. викликати функцію, визначену в іншому файлі — оголошення кладуть у заголовок `.h` (див. [15-header-files-and-multi-file-programs.md](15-header-files-and-multi-file-programs.md));
 3. дати компілятору перевірити кількість і типи аргументів.
 
 ```c
@@ -217,7 +217,7 @@ int main(void) {
 ▶ sizeof outside: 16, nums[3] = 8
 ```
 
-Усередині функції `sizeof a` — розмір вказівника (8), і компілятор про це попереджає. Детально — в [arrays.md](arrays.md).
+Усередині функції `sizeof a` — розмір вказівника (8), і компілятор про це попереджає. Детально — в [08-arrays.md](08-arrays.md).
 
 ### 2.2. Структури копіюються цілком
 
@@ -546,9 +546,9 @@ int main(void) {
 
 ## 6. `static`, `inline`, `_Noreturn`
 
-**`static` функція** видна лише у своєму файлі (внутрішнє зв'язування). Усі допоміжні функції модуля, які не входять у його інтерфейс, роблять `static` — це інкапсуляція в C. Детально — в [scope-lifetime-linkage.md](scope-lifetime-linkage.md).
+**`static` функція** видна лише у своєму файлі (внутрішнє зв'язування). Усі допоміжні функції модуля, які не входять у його інтерфейс, роблять `static` — це інкапсуляція в C. Детально — в [14-scope-lifetime-linkage.md](14-scope-lifetime-linkage.md).
 
-**`inline`** — підказка компілятору вставити тіло функції на місце виклику. Сучасні компілятори вирішують це самі; на практиці в C пишуть `static inline` для маленьких функцій у заголовках (див. [header-files-and-multi-file-programs.md](header-files-and-multi-file-programs.md)). Голий `inline` без `static` у C має складні правила і без зовнішнього визначення дає помилку компонування:
+**`inline`** — підказка компілятору вставити тіло функції на місце виклику. Сучасні компілятори вирішують це самі; на практиці в C пишуть `static inline` для маленьких функцій у заголовках (див. [15-header-files-and-multi-file-programs.md](15-header-files-and-multi-file-programs.md)). Голий `inline` без `static` у C має складні правила і без зовнішнього визначення дає помилку компонування:
 
 Файл `main.c`:
 

@@ -2,7 +2,7 @@
 
 Препроцесор — перший етап збірки: він обробляє текст файлу **до** компілятора. Усі рядки, що починаються з `#`, — його директиви: вставити файл (`#include`), визначити макрос (`#define`), увімкнути чи вимкнути шматок коду (`#if`, `#ifdef`). Препроцесор не знає C — він працює з токенами і текстом, і саме тому макроси водночас потужні й небезпечні. Ця нотатка — про всі директиви, об'єктні й функціональні макроси та їхні пастки, оператори `#` і `##`, умовну компіляцію, стражі включення, вбудовані макроси, `assert` і `_Static_assert`, X-макроси і `_Generic`.
 
-Пов'язані нотатки: [C — зміст](C%20—%20зміст.md), [compilation-and-toolchain.md](compilation-and-toolchain.md), [header-files-and-multi-file-programs.md](header-files-and-multi-file-programs.md), [makefiles-and-libraries.md](makefiles-and-libraries.md).
+Пов'язані нотатки: [C — зміст](C%20—%20зміст.md), [02-compilation-and-toolchain.md](02-compilation-and-toolchain.md), [15-header-files-and-multi-file-programs.md](15-header-files-and-multi-file-programs.md), [16-makefiles-and-libraries.md](16-makefiles-and-libraries.md).
 
 Під прикладами стоїть блок результатів: `▶` — що програма надрукувала, `⚠ рядок N` — попередження компілятора, `✗ рядок N` — помилка компіляції, `💥` — помилка, яку під час виконання впіймав санітайзер, `↩ код виходу` — ненульовий код завершення. Для команд shell блок містить їхній вивід.
 
@@ -349,7 +349,7 @@ int main(void) {
 - **платформи** — `__linux__`, `_WIN32`, `__APPLE__`, `__x86_64__`, `__aarch64__`;
 - **версії стандарту і компілятора** — `__STDC_VERSION__`, `__GNUC__`, `__clang__`;
 - **тимчасово вимкнути код** — `#if 0 … #endif` (на відміну від `/* */` вкладається; але незакритий `/*` усередині все одно зламає директиви, бо коментарі прибираються раніше);
-- **стражі включення** (детально в [header-files-and-multi-file-programs.md](header-files-and-multi-file-programs.md)):
+- **стражі включення** (детально в [15-header-files-and-multi-file-programs.md](15-header-files-and-multi-file-programs.md)):
 
 ```c
 #ifndef UTIL_H
