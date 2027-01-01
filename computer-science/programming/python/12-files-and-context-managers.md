@@ -2,7 +2,7 @@
 
 Файл, замок, з'єднання з базою, тимчасова тека — усе, що відкрили, треба закрити, навіть коли посередині сталася помилка. `with` робить це за вас. Разом із ним — `pathlib`, після якого шляхи перестають бути рядками.
 
-Пов'язані нотатки: [04-strings-and-bytes.md](04-strings-and-bytes.md), [11-exceptions.md](11-exceptions.md), [21-dates-and-data-formats.md](21-dates-and-data-formats.md), [31-scripts-and-automation.md](31-scripts-and-automation.md), [[05 Файлові системи]], [[Python — зміст]].
+Пов'язані нотатки: [04-strings-and-bytes.md](04-strings-and-bytes.md), [11-exceptions.md](11-exceptions.md), [21-dates-and-data-formats.md](21-dates-and-data-formats.md), [31-scripts-and-automation.md](31-scripts-and-automation.md), [[16 Файлова система зсередини]], [[Python — зміст]].
 
 ---
 

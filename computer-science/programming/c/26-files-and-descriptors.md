@@ -2,7 +2,7 @@
 
 `FILE *` — зручна обгортка. Під нею — маленьке ціле число, **дескриптор**, і кілька викликів ядра. Через них працює все: файли, канали, сокети, термінал. Знаючи цей рівень, ви напишете `cp`, який не псує даних, коли вимкнули світло.
 
-Пов'язані нотатки: [17-input-output.md](17-input-output.md), [20-error-handling.md](20-error-handling.md), [27-processes-and-pipes.md](27-processes-and-pipes.md), [[05 Файлові системи]], [[06 Ввід-вивід і цикл подій]].
+Пов'язані нотатки: [17-input-output.md](17-input-output.md), [20-error-handling.md](20-error-handling.md), [27-processes-and-pipes.md](27-processes-and-pipes.md), [[16 Файлова система зсередини]], [[19 Ввід-вивід і цикл подій зсередини]].
 
 ---
 

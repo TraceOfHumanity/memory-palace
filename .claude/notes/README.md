@@ -14,6 +14,7 @@
 - [c-notes](c-notes.md) — C language notes in computer-science/programming/c — 35 numbered notes + hub, clang-verified pipeline, DONE 2026-12-31
 - [chemical-elements-notes](chemical-elements-notes.md) — chemistry/elements DONE 2026-12-29 — cards for all 118 elements (structure, properties, discovery) in 11 numbered notes + hub
 - [chemistry-notes](chemistry-notes.md) — Chemistry course DONE 2026-12-25 — chemistry/ 7 folders, 77 numbered notes + hubs, exam section with mock tests
+- [compilers-notes](compilers-notes.md) — Compilers course (computer-science/compilers) — shared IR files, verification on random programs, project to ARM64, what was not run
 - [cpp-notes](cpp-notes.md) — C++ course in computer-science/programming/cpp — 38 numbered notes + hub, 192 tasks, DONE 2026-12-31; compiler support facts and pipeline
 - [docker-notes](docker-notes.md) — Docker course (28 notes + hub) in computer-science/programming/docker; lab pipeline and verified Docker 29 gotchas
 - [english-grammar-notes](english-grammar-notes.md) — DONE 2026-12-22 — English grammar series in languages/English/grammar, 01–23 + hub «Граматика англійської — зміст», logged in covered.md
@@ -43,6 +44,7 @@
 - [node-buffers-and-files-notes](node-buffers-and-files-notes.md) — Node buffers (8 notes) and file system (12 notes) courses, done 2027-01-01; what Node 24 really does on macOS
 - [node-core-notes](node-core-notes.md) — DONE 2026-12-30 — js/node/core-concepts 01–13 + hub «Node.js — зміст», 149 tasks, all examples run on Node 24.12; buffers, streams and file-system are separate courses
 - [node-streams-notes](node-streams-notes.md) — Deep Node streams course (14 notes, 149 tasks) done 2027-01-01 in js/node/core-concepts/streams; first folder course under the depth standard; runner and gotchas
+- [operating-systems-notes](operating-systems-notes.md) — Operating systems course done 2027-01-01 — 22 notes + hub in computer-science/operating-systems, 198 tasks; simulators, what was not run
 - [physics-notes](physics-notes.md) — Plan and progress for covering the whole school physics course in physics/ (started 2026-11-24); hub is "Фізика — зміст.md
 - [physics-professional-pass](physics-professional-pass.md) — Professional pass over physics/ — DONE 2026-12-23, 104 notes in 8 folders, pipeline
 - [physiology-notes](physiology-notes.md) — physiology section done 2026-12-24, audited and extended 2026-12-25 — 70 numbered notes in 15 folders, one hub, covered.md; what belongs in anatomy instead

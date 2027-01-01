@@ -2,7 +2,7 @@
 
 Коли ви пишете `ls | wc -l`, оболонка тричі розмножується, перешиває дескриптори й двічі перевтілюється в інші програми. Усе це — чотири виклики: `fork`, `exec`, `wait`, `pipe`. Дивний на вигляд поділ «спершу скопіюй себе, потім заміни» виявиться найкращою ідеєю Unix.
 
-Пов'язані нотатки: [26-files-and-descriptors.md](26-files-and-descriptors.md), [28-signals.md](28-signals.md), [34-project-shell.md](34-project-shell.md), [[01 Ядро, процеси й системні виклики]], [[02 Планування процесів]].
+Пов'язані нотатки: [26-files-and-descriptors.md](26-files-and-descriptors.md), [28-signals.md](28-signals.md), [34-project-shell.md](34-project-shell.md), [[04 Процеси — створення, життя, смерть]], [[05 Основи планування]].
 
 ---
 

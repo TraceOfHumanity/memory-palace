@@ -2,7 +2,7 @@
 
 Сокет — теж дескриптор: `read`, `write`, `close` працюють, як завжди. Уся новина — як його отримати й що TCP **не** зберігає меж ваших повідомлень. Ця нотатка веде від першого з'єднання до сервера, який в одному потоці обслуговує багатьох.
 
-Пов'язані нотатки: [26-files-and-descriptors.md](26-files-and-descriptors.md), [21-bytes-and-binary-formats.md](21-bytes-and-binary-formats.md), [28-signals.md](28-signals.md), [[06 Ввід-вивід і цикл подій]], [[08 Мережа нижче HTTP]], [[09 Порти, сокети й UDP]], [[10 TCP — з'єднання й надійність]].
+Пов'язані нотатки: [26-files-and-descriptors.md](26-files-and-descriptors.md), [21-bytes-and-binary-formats.md](21-bytes-and-binary-formats.md), [28-signals.md](28-signals.md), [[19 Ввід-вивід і цикл подій зсередини]], [[08 Мережа нижче HTTP]], [[09 Порти, сокети й UDP]], [[10 TCP — з'єднання й надійність]].
 
 ---
 

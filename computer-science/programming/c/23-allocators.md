@@ -2,7 +2,7 @@
 
 `malloc` підходить усім і нікому. Він не знає, що ваші тисяча об'єктів житимуть разом і помруть разом. Скажете йому це — і тисяча `free` перетвориться на одну дію, витоки стануть неможливими, а дані ляжуть поспіль. Тут ви напишете арену, пул і свій маленький `malloc`.
 
-Пов'язані нотатки: [10-dynamic-memory.md](10-dynamic-memory.md), [03-data-types.md](03-data-types.md), [22-generic-data-structures.md](22-generic-data-structures.md), [25-performance.md](25-performance.md), [[04 Пам'ять процесу і алокатори]].
+Пов'язані нотатки: [10-dynamic-memory.md](10-dynamic-memory.md), [03-data-types.md](03-data-types.md), [22-generic-data-structures.md](22-generic-data-structures.md), [25-performance.md](25-performance.md), [[13 Алокатори пам'яті]].
 
 ---
 

@@ -2,7 +2,7 @@
 
 Процеси мають окрему пам'ять і тому не заважають одне одному. Потоки мають **спільну**, і це водночас їхня сила й біда. Дві інструкції, що «очевидно» йдуть поспіль, перемішуються з чужими. Тут — як ділити роботу, як захищати дані й як знайти помилку, що з'являється раз на тиждень.
 
-Пов'язані нотатки: [27-processes-and-pipes.md](27-processes-and-pipes.md), [30-atomics.md](30-atomics.md), [18-undefined-behavior.md](18-undefined-behavior.md), [25-performance.md](25-performance.md), [[02 Планування процесів]].
+Пов'язані нотатки: [27-processes-and-pipes.md](27-processes-and-pipes.md), [30-atomics.md](30-atomics.md), [18-undefined-behavior.md](18-undefined-behavior.md), [25-performance.md](25-performance.md), [[07 Потоки і гонки]].
 
 ---
 
