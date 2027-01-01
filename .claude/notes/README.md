@@ -1,0 +1,64 @@
+# Технічні замітки про курси
+
+Стан, домовленості й технічні пастки кожного курсу. Перед роботою над курсом прочитайте його замітку; шляхи `scratchpad/…` — тимчасові скрипти, яких уже може не бути.
+
+- [algorithms-notes](algorithms-notes.md) — Progress and pipeline for the algorithms notes under computer-science/algorithms (started 2026-11-18)
+- [anatomy-cells-notes](anatomy-cells-notes.md) — DONE 2026-12-15 — biology/anatomy/cells professional pass: 12 numbered notes + hub «Клітина — зміст», logged in covered.md under «## Анатомія»
+- [anatomy-course-completion](anatomy-course-completion.md) — Anatomy course completed to med-school exam level — joints, embryology, topographic, imaging, exam sections plus general hub
+- [anatomy-muscles-notes](anatomy-muscles-notes.md) — DONE 2026-12-17 — biology/anatomy/muscles 01–22 + hub «М'язова система — зміст», logged in covered.md
+- [anatomy-nervous-notes](anatomy-nervous-notes.md) — biology/anatomy/nervous DONE 2026-12-17 — 17 numbered notes + hub «Нервова система — зміст», logged in covered.md
+- [anatomy-organs-notes](anatomy-organs-notes.md) — DONE 2026-12-19: biology/anatomy/organs — 9 systems, 120 numbered notes, a hub per system + «Органи — зміст», logged in covered.md
+- [anatomy-skeleton-notes](anatomy-skeleton-notes.md) — biology/anatomy/skeleton pro pass DONE 2026-12-15 — 16 numbered notes + hub «Скелет — зміст», logged in covered.md
+- [arm64-notes](arm64-notes.md) — ARM64 assembly notes 01–22 + hub, done 2026-12-29; what was not run and macOS assembler gotchas
+- [bash-notes](bash-notes.md) — Bash language series in computer-science/programming/bash (01–15 + hub), DONE 2026-12-20; old Bash.md removed
+- [c-notes](c-notes.md) — C language notes in computer-science/programming/c — 35 numbered notes + hub, clang-verified pipeline, DONE 2026-12-31
+- [chemical-elements-notes](chemical-elements-notes.md) — chemistry/elements DONE 2026-12-29 — cards for all 118 elements (structure, properties, discovery) in 11 numbered notes + hub
+- [chemistry-notes](chemistry-notes.md) — Chemistry course DONE 2026-12-25 — chemistry/ 7 folders, 77 numbered notes + hubs, exam section with mock tests
+- [cpp-notes](cpp-notes.md) — C++ course in computer-science/programming/cpp — 38 numbered notes + hub, 192 tasks, DONE 2026-12-31; compiler support facts and pipeline
+- [docker-notes](docker-notes.md) — Docker course (28 notes + hub) in computer-science/programming/docker; lab pipeline and verified Docker 29 gotchas
+- [english-grammar-notes](english-grammar-notes.md) — DONE 2026-12-22 — English grammar series in languages/English/grammar, 01–23 + hub «Граматика англійської — зміст», logged in covered.md
+- [english-tenses-notes](english-tenses-notes.md) — DONE 2026-12-22 — English tenses series in languages/English/time, 01–22 + hub «Часи англійської — зміст», logged in covered.md «## Англійська мова»
+- [firebase-notes](firebase-notes.md) — DONE 2026-12-22: computer-science/databases/firebase 01–16 + hub «Firebase — зміст», old firebase.md removed; emulator-only verification pipeline and gotchas
+- [git-notes](git-notes.md) — Git course in computer-science/programming/git replacing Git.md — plan, gtool bash pipeline, progress
+- [github-actions-notes](github-actions-notes.md) — GitHub Actions course status, location, verification approach and gotchas
+- [hormone-cards](hormone-cards.md) — biology/physiology/hormones 05–10 DONE 2026-12-29 — a card for each of 90 hormones and local factors, bone hormones first
+- [internet-notes](internet-notes.md) — DONE 2027-01-01 — computer-science/networks/internet 01–23 + hub, 207 tasks; single home for networking theory; LibreSSL/Node gotchas
+- [js-browser-notes](js-browser-notes.md) — DONE 2026-12-30 — js/browser 01–14 + hub «Браузер — зміст», 190 tasks, verified in headless Chromium over raw CDP; url.md and canvas.md kept separate
+- [js-builtins-and-bits-notes](js-builtins-and-bits-notes.md) — DONE 2026-12-12 — console/date/math JS notes + computer-science/architecture 01–08 (gates added 2026-12-20); layout, jtool pipeline, Temporal caveats
+- [js-common-notes](js-common-notes.md) — 2026-12-26 — this.md, callbacks.md, math/04-applied-math.md, variables course 01–03 + hub in computer-science/programming/js/common
+- [js-data-structures](js-data-structures.md) — JS data-structures notes rewrite in computer-science/programming/js/common/data-structures — plan, pipeline (jtool.mjs), progress, covered.md rule
+- [js-functional-and-patterns](js-functional-and-patterns.md) — DONE 2026-12-30 — js/common/functional 01–07 + hub, and 12 missing GoF patterns + hub «Патерни — зміст» in js/patterns, 174 tasks
+- [js-language-internals](js-language-internals.md) — DONE 2026-12-30 — js/language 01–09 + hub «Мова зсередини — зміст», 86 tasks (reading the spec, realms, engine, TC39, metaprogramming, codegen, decorators and DSLs)
+- [js-loops-notes](js-loops-notes.md) — JS loops course status and the list of JS topics suggested next
+- [js-own-tools](js-own-tools.md) — DONE 2026-12-30 — js/own-tools 01–12 + hub «Власні інструменти — зміст» + runnable code/ folder, 99 tasks (Mini language toolchain written from scratch)
+- [js-performance-notes](js-performance-notes.md) — Rework of computer-science/programming/js/performance (started 2026-12-12) — new numbering, file map, natives-syntax pipeline, progress
+- [js-security-notes](js-security-notes.md) — DONE 2026-12-30 — js/security 01–10 + hub «Безпека JavaScript — зміст», 111 tasks, defensive focus; examples run on Node 24.12 and headless Chromium
+- [kubernetes-notes](kubernetes-notes.md) — Kubernetes course — DONE 2026-12-29, 31 notes + hub in computer-science/programming/kubernetes; how it was verified, lab gotchas
+- [math-professional-pass](math-professional-pass.md) — Started 2026-12-23: professional pass over ALL math sections not in covered.md; full topic program with gaps, pipeline, progress
+- [mathematics-notes](mathematics-notes.md) — Plan and progress for completing every math topic in mathematics/ (started 2026-11-23); hub is \"Математика — зміст.md\
+- [mongodb-notes](mongodb-notes.md) — MongoDB notes series DONE 2026-12-23 — computer-science/databases/mongodb 01–20 + hub, old mongodb.md removed; verified gotchas for mongosh, driver 8, Mongoose 9
+- [narrated-video-pipeline](narrated-video-pipeline.md) — Narrated Motion Canvas videos (first — Present Simple, 2026-12-26) — script.md → voice-text.txt → user records in ElevenLabs → tools/narrate.py aligns phrases → scenes cue by phrase
+- [nest-notes](nest-notes.md) — NestJS 12 course in computer-science/programming/js/node/nest — plan of ~27 notes + hub, run-verified pipeline, progress
+- [nginx-notes](nginx-notes.md) — Nginx course — DONE 2026-12-29, 31 notes + hub in computer-science/programming/nginx; how it was verified, version facts, lab gotchas
+- [node-core-notes](node-core-notes.md) — DONE 2026-12-30 — js/node/core-concepts 01–13 + hub «Node.js — зміст», 149 tasks, all examples run on Node 24.12; older buffers/streams/file-system notes kept and linked
+- [node-streams-notes](node-streams-notes.md) — Deep Node streams course (14 notes, 149 tasks) done 2027-01-01 in js/node/core-concepts/streams; first folder course under the depth standard; runner and gotchas
+- [physics-notes](physics-notes.md) — Plan and progress for covering the whole school physics course in physics/ (started 2026-11-24); hub is "Фізика — зміст.md
+- [physics-professional-pass](physics-professional-pass.md) — Professional pass over physics/ — DONE 2026-12-23, 104 notes in 8 folders, pipeline
+- [physiology-notes](physiology-notes.md) — physiology section done 2026-12-24, audited and extended 2026-12-25 — 70 numbered notes in 15 folders, one hub, covered.md; what belongs in anatomy instead
+- [plant-notes](plant-notes.md) — Plant biology course DONE 2026-12-30 — biology/plants 01–43 + hub «Рослини — зміст», covered.md «## Біологія / ### Рослини»
+- [playwright-notes](playwright-notes.md) — DONE 2026-12-22: computer-science/programming/testing/playwright 01–18 + hub «Playwright — зміст», old playwright.md removed, covered.md updated; Playwright 1.66 gotchas
+- [postgresql-notes](postgresql-notes.md) — PostgreSQL notes DONE 2026-12-23 — computer-science/databases/postgresql 01–24 + hub, PG 19 facts and pipeline gotchas
+- [python-notes](python-notes.md) — Python course in computer-science/programming/python — 36 numbered notes + hub, 246 tasks, DONE 2026-12-31; pipeline and version facts
+- [react-hooks](react-hooks.md) — DONE 2026-12-29 — js/react-js/hooks 01–20 + hub «Хуки React — зміст», 337 tasks, React 19.3; old hook notes removed; headless-Chromium pipeline and React gotchas
+- [react-internals-and-rsc](react-internals-and-rsc.md) — React internals (13 notes) and Server Components/Next.js (12 notes) courses done 2027-01-01; runner design, React 19.3 and Next 16.5 facts
+- [regex-notes](regex-notes.md) — DONE 2026-12-12: regex course in computer-science/programming/regex — 13 notes + hub, pipeline (jtool with OUT env)
+- [sqlite-notes](sqlite-notes.md) — SQLite notes series in computer-science/databases/sqlite — 25 notes + hub, done 2026-12-23; conventions and gotchas
+- [terminal-notes](terminal-notes.md) — DONE 2026-12-20 — computer-science/programming/terminal 01–11 + hub «Термінал — зміст»: shell basics to full VPS admin; sandbox verification gotchas
+- [typescript-notes](typescript-notes.md) — TypeScript course notes in computer-science/programming/js/typescript — 25 notes + hub, tsc-verified pipeline, conventions
+- [university-gap-pass](university-gap-pass.md) — Started 2026-12-25 - audit of the whole vault against top-university programs; ordered queue of missing sections and progress
+- [vault-structure](vault-structure.md) — Vault folder layout since 2026-12-25 - everything about computers lives in computer-science/; where to put new CS, database and programming notes
+- [vim-practice](vim-practice.md) — Vim cheatsheet + 10 practice modules (149 tasks) in computer-science/programming/vim, moved from obsidian; vtool pipeline and gotchas
+- [vitest-notes](vitest-notes.md) — DONE 2026-12-21: computer-science/programming/testing/vitest 01–19 + hub «Vitest — зміст»; old vitest.md removed; pipeline and Vitest 5 gotchas
+- [vue-notes](vue-notes.md) — DONE 2026-12-29 — js/vue-js 01–15 general course + composition/ 01–19 + two hubs, Vue 3.5; old 18 notes removed; run-verified in headless Chromium
+- [vue-router-and-pinia](vue-router-and-pinia.md) — Vue Router and Pinia courses (js/vue-js/router, js/vue-js/pinia) — status, runner, version facts and gotchas
+- [webassembly-notes](webassembly-notes.md) — WebAssembly notes 01–22 + hub, done 2026-12-29; pipeline facts and tool gotchas for wasm examples
