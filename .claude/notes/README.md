@@ -25,6 +25,7 @@
 - [git-notes](git-notes.md) — Git course in computer-science/programming/git replacing Git.md — plan, gtool bash pipeline, progress
 - [github-actions-notes](github-actions-notes.md) — GitHub Actions course status, location, verification approach and gotchas
 - [hormone-cards](hormone-cards.md) — biology/physiology/hormones 05–10 DONE 2026-12-29 — a card for each of 90 hormones and local factors, bone hormones first
+- [html-css-notes](html-css-notes.md) — HTML and CSS course 01–24 + hub in computer-science/programming/html-css, done 2027-01-01; measured in headless Chromium, runner design, Chromium facts
 - [internet-notes](internet-notes.md) — DONE 2027-01-01 — computer-science/networks/internet 01–23 + hub, 207 tasks; single home for networking theory; LibreSSL/Node gotchas
 - [js-browser-notes](js-browser-notes.md) — DONE 2026-12-30 — js/browser 01–14 + hub «Браузер — зміст», 190 tasks, verified in headless Chromium over raw CDP; url.md and canvas.md kept separate
 - [js-builtins-and-bits-notes](js-builtins-and-bits-notes.md) — DONE 2026-12-12 — console/date/math JS notes + computer-science/architecture 01–08 (gates added 2026-12-20); layout, jtool pipeline, Temporal caveats
@@ -58,6 +59,7 @@
 - [react-internals-and-rsc](react-internals-and-rsc.md) — React internals (13 notes) and Server Components/Next.js (12 notes) courses done 2027-01-01; runner design, React 19.3 and Next 16.5 facts
 - [regex-notes](regex-notes.md) — DONE 2026-12-12: regex course in computer-science/programming/regex — 13 notes + hub, pipeline (jtool with OUT env)
 - [sqlite-notes](sqlite-notes.md) — SQLite notes series in computer-science/databases/sqlite — 25 notes + hub, done 2026-12-23; conventions and gotchas
+- [system-design-notes](system-design-notes.md) — system design course 01–24 + hub in computer-science/system-design, done 2027-01-01; runnable models, real service project, gotchas
 - [terminal-notes](terminal-notes.md) — DONE 2026-12-20 — computer-science/programming/terminal 01–11 + hub «Термінал — зміст»: shell basics to full VPS admin; sandbox verification gotchas
 - [typescript-notes](typescript-notes.md) — TypeScript course notes in computer-science/programming/js/typescript — 25 notes + hub, tsc-verified pipeline, conventions
 - [university-gap-pass](university-gap-pass.md) — Started 2026-12-25 - audit of the whole vault against top-university programs; ordered queue of missing sections and progress
