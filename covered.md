@@ -1047,6 +1047,43 @@
 - **classes-and-legacy** (2026-12-29): [14-classes-and-legacy.md](computer-science/programming/js/react-js/14-classes-and-legacy.md) — класи, життєвий цикл, як читати й перекладати
 - **ecosystem-and-architecture** (2026-12-29): [15-ecosystem-and-architecture.md](computer-science/programming/js/react-js/15-ecosystem-and-architecture.md) — вибір бібліотек, теки, налагодження, випуск
 
+### React зсередини
+
+- **Статус:** повністю покрито (2027-01-01).
+- **Де:** [computer-science/programming/js/react-js/internals](computer-science/programming/js/react-js/internals/React%20%D0%B7%D1%81%D0%B5%D1%80%D0%B5%D0%B4%D0%B8%D0%BD%D0%B8%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md) — 13 нотаток, зміст і 67 задач.
+
+- **Карта** (2027-01-01): [01-react-internals-map.md](computer-science/programming/js/react-js/internals/01-react-internals-map.md) — три шари, елемент і волокно, шлях одного оновлення, звідки взялася така будова.
+- **Свій React** (2027-01-01): [02-build-your-own-react.md](computer-science/programming/js/react-js/internals/02-build-your-own-react.md) — 150 рядків: волокна, робота шматками, ключі, `useState`, `useEffect`.
+- **Дерево волокон** (2027-01-01): [03-react-fiber-tree.md](computer-science/programming/js/react-js/internals/03-react-fiber-tree.md) — два дерева, вниз і вгору, пропуск гілок, прапорці, ціна обходу.
+- **Планувальник** (2027-01-01): [04-react-scheduler.md](computer-science/programming/js/react-js/internals/04-react-scheduler.md) — порції по 5 мс, строки, `MessageChannel`, кооперативне планування.
+- **Лейни** (2027-01-01): [05-react-lanes.md](computer-science/programming/js/react-js/internals/05-react-lanes.md) — пріоритет як множина бітів, пропущені оновлення, переривання, зчеплення.
+- **Узгодження** (2027-01-01): [06-react-reconciliation.md](computer-science/programming/js/react-js/internals/06-react-reconciliation.md) — два припущення, два проходи списком, що буває, коли `key` бреше.
+- **Хуки зсередини** (2027-01-01): [07-react-hooks-internals.md](computer-science/programming/js/react-js/internals/07-react-hooks-internals.md) — список комірок, черги, швидкий шлях, замикання як знімки.
+- **Фіксація** (2027-01-01): [08-react-commit-phase.md](computer-science/programming/js/react-js/internals/08-react-commit-phase.md) — чотири кроки, порядок ефектів, `ref`, чому суцільна.
+- **`Suspense`** (2027-01-01): [09-react-suspense-internals.md](computer-science/programming/js/react-js/internals/09-react-suspense-internals.md) — кинути й повторити, позначки промісів, переходи, хто володіє промісом.
+- **Події** (2027-01-01): [10-react-event-system.md](computer-science/programming/js/react-js/internals/10-react-event-system.md) — делегування на корені, синтетичні події, пріоритети, портали.
+- **Конкурентний рендер** (2027-01-01): [11-react-concurrent-rendering.md](computer-science/programming/js/react-js/internals/11-react-concurrent-rendering.md) — розриви, зовнішні сховища, чистота, `StrictMode`.
+- **Власний рендерер** (2027-01-01): [12-custom-react-renderer.md](computer-science/programming/js/react-js/internals/12-custom-react-renderer.md) — опис господаря, термінал, малюнок, тести без DOM.
+- **React Compiler** (2027-01-01): [13-react-compiler.md](computer-science/programming/js/react-js/internals/13-react-compiler.md) — комірки, області, відмови, уведення в проєкт.
+
+### Серверні компоненти й Next.js
+
+- **Статус:** повністю покрито (2027-01-01).
+- **Де:** [computer-science/programming/js/react-js/server-components](computer-science/programming/js/react-js/server-components/%D0%A1%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%BD%D1%96%20%D0%BA%D0%BE%D0%BC%D0%BF%D0%BE%D0%BD%D0%B5%D0%BD%D1%82%D0%B8%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md) — 12 нотаток, зміст і 73 задач.
+
+- **Модель** (2027-01-01): [01-rsc-model.md](computer-science/programming/js/react-js/server-components/01-rsc-model.md) — RSC, SSR і гідратація — три різні речі; що їде в браузер.
+- **Flight** (2027-01-01): [02-flight-protocol.md](computer-science/programming/js/react-js/server-components/02-flight-protocol.md) — рядки, посилання, потік, помилки, вага, межа довіри.
+- **Власний каркас** (2027-01-01): [03-mini-rsc-framework.md](computer-science/programming/js/react-js/server-components/03-mini-rsc-framework.md) — завантажувач модулів, два шари, маршрутизатор, HTTP-сервер.
+- **Межа сервер — клієнт** (2027-01-01): [04-client-server-boundary.md](computer-science/programming/js/react-js/server-components/04-client-server-boundary.md) — `"use client"` як двері, серверне всередині клієнтського, витоки даних.
+- **Серверні функції** (2027-01-01): [05-server-functions.md](computer-science/programming/js/react-js/server-components/05-server-functions.md) — віддалений виклик, зв'язані аргументи, права, ідемпотентність, форми без JavaScript.
+- **Потік і гідратація** (2027-01-01): [06-streaming-ssr-and-hydration.md](computer-science/programming/js/react-js/server-components/06-streaming-ssr-and-hydration.md) — оболонка, статуси, вибіркова гідратація, розбіжності.
+- **Дані** (2027-01-01): [07-rsc-data-fetching.md](computer-science/programming/js/react-js/server-components/07-rsc-data-fetching.md) — водоспади, `cache`, попередній старт, пачки, проміс клієнтові.
+- **Next.js: маршрути** (2027-01-01): [08-next-app-router.md](computer-science/programming/js/react-js/server-components/08-next-app-router.md) — сегменти як дерево, переходи, адреса як стан, `proxy.js`.
+- **Next.js: кеш** (2027-01-01): [09-next-caching.md](computer-science/programming/js/react-js/server-components/09-next-caching.md) — `"use cache"`, строки, мітки, часткова оболонка, кілька серверів.
+- **Next.js: зміни й права** (2027-01-01): [10-next-mutations-and-auth.md](computer-science/programming/js/react-js/server-components/10-next-mutations-and-auth.md) — один рейс, шар доступу до даних, сесія, перевірка по HTTP.
+- **Перевірка й пошук вад** (2027-01-01): [11-rsc-testing-and-debugging.md](computer-science/programming/js/react-js/server-components/11-rsc-testing-and-debugging.md) — що чим перевіряти, поділ навпіл, коли RSC не потрібні.
+- **Проєкт: блог із коментарями** (2027-01-01): [12-rsc-project-blog.md](computer-science/programming/js/react-js/server-components/12-rsc-project-blog.md) — оболонка з кешу, потік, дії, права, RSS, десять тестів.
+
 ### Хуки React
 
 Курс у `computer-science/programming/js/react-js/hooks/`: 20 нотаток і [зміст](computer-science/programming/js/react-js/hooks/%D0%A5%D1%83%D0%BA%D0%B8%20React%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md), 337 задач із відповідями.
