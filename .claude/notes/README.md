@@ -40,7 +40,8 @@
 - [narrated-video-pipeline](narrated-video-pipeline.md) — Narrated Motion Canvas videos (first — Present Simple, 2026-12-26) — script.md → voice-text.txt → user records in ElevenLabs → tools/narrate.py aligns phrases → scenes cue by phrase
 - [nest-notes](nest-notes.md) — NestJS 12 course in computer-science/programming/js/node/nest — plan of ~27 notes + hub, run-verified pipeline, progress
 - [nginx-notes](nginx-notes.md) — Nginx course — DONE 2026-12-29, 31 notes + hub in computer-science/programming/nginx; how it was verified, version facts, lab gotchas
-- [node-core-notes](node-core-notes.md) — DONE 2026-12-30 — js/node/core-concepts 01–13 + hub «Node.js — зміст», 149 tasks, all examples run on Node 24.12; older buffers/streams/file-system notes kept and linked
+- [node-buffers-and-files-notes](node-buffers-and-files-notes.md) — Node buffers (8 notes) and file system (12 notes) courses, done 2027-01-01; what Node 24 really does on macOS
+- [node-core-notes](node-core-notes.md) — DONE 2026-12-30 — js/node/core-concepts 01–13 + hub «Node.js — зміст», 149 tasks, all examples run on Node 24.12; buffers, streams and file-system are separate courses
 - [node-streams-notes](node-streams-notes.md) — Deep Node streams course (14 notes, 149 tasks) done 2027-01-01 in js/node/core-concepts/streams; first folder course under the depth standard; runner and gotchas
 - [physics-notes](physics-notes.md) — Plan and progress for covering the whole school physics course in physics/ (started 2026-11-24); hub is "Фізика — зміст.md
 - [physics-professional-pass](physics-professional-pass.md) — Professional pass over physics/ — DONE 2026-12-23, 104 notes in 8 folders, pipeline

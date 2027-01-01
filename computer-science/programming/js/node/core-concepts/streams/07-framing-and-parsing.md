@@ -2,7 +2,7 @@
 
 Відправили три повідомлення — прийшло два шматки: перше з половиною другого і решта. Ніхто не помилився: потік обіцяє **порядок і цілість байтів**, а про повідомлення не знає нічого. Навчити його — задача споживача, і зветься вона поділом на кадри (framing). За нею стоять усі протоколи й формати файлів, а способів лише чотири.
 
-Пов'язані нотатки: [02-readable-streams.md](02-readable-streams.md), [05-duplex-and-transform.md](05-duplex-and-transform.md), [buffer.md](../buffers/buffer.md), [14-streams-project-log-analyzer.md](14-streams-project-log-analyzer.md), [[Потоки Node.js — зміст]].
+Пов'язані нотатки: [02-readable-streams.md](02-readable-streams.md), [05-duplex-and-transform.md](05-duplex-and-transform.md), [01-bytes-and-buffers.md](../buffers/01-bytes-and-buffers.md), [14-streams-project-log-analyzer.md](14-streams-project-log-analyzer.md), [[Потоки Node.js — зміст]].
 
 ---
 

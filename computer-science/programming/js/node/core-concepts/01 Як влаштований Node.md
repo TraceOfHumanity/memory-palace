@@ -2,7 +2,7 @@
 
 Один потік обслуговує десять тисяч з'єднань, а один невдалий `JSON.parse` зупиняє їх усі. Обидві половини цього речення — про ту саму будову. Зрозумійте її, і стане видно, що в Node швидко, що повільно й чому `setTimeout(f, 0)` не означає «зараз».
 
-Пов'язані нотатки: [асинхронність](../../common/asynchronous/asynchronous.md), [[07.1-event-loop-and-async]], [[02 EventEmitter]], [[05 Потоки-воркери]], [файлова система](file-system/01-overview.md), [модулі](../../common/modules.md).
+Пов'язані нотатки: [асинхронність](../../common/asynchronous/asynchronous.md), [[07.1-event-loop-and-async]], [[02 EventEmitter]], [[05 Потоки-воркери]], [файлова система](file-system/01-files-and-the-kernel.md), [модулі](../../common/modules.md).
 
 ---
 

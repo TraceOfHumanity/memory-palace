@@ -2,7 +2,7 @@
 
 Конвеєр переробляє 40 МБ/с, а диск уміє 3 ГБ/с. Де решта? Порадою «збільшіть `highWaterMark`» справу вирішують рідко. Щоб знайти, треба знати, **за що платять**: за кожен байт, за кожен шматок, за кожне копіювання — і хто з ланок найповільніший.
 
-Пов'язані нотатки: [03-writable-streams.md](03-writable-streams.md), [08-async-iteration-and-helpers.md](08-async-iteration-and-helpers.md), [buffer.md](../buffers/buffer.md), [[01-measuring-and-profiling]], [[Потоки Node.js — зміст]].
+Пов'язані нотатки: [03-writable-streams.md](03-writable-streams.md), [08-async-iteration-and-helpers.md](08-async-iteration-and-helpers.md), [01-bytes-and-buffers.md](../buffers/01-bytes-and-buffers.md), [[01-measuring-and-profiling]], [[Потоки Node.js — зміст]].
 
 ---
 

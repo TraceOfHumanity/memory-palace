@@ -2,7 +2,7 @@
 
 Треба перерахувати рядки у файлі на 50 гігабайтів на машині з двома гігабайтами пам'яті. Або віддати відео тисячі глядачів водночас. Або показати перший результат пошуку, не чекаючи мільйонного. Усі три задачі мають одну відповідь: **не тримати все — обробляти те, що зараз проходить повз**. Потік у Node.js — це і є ця відповідь, оформлена в код.
 
-Пов'язані нотатки: [[Потоки Node.js — зміст]], [[02 EventEmitter]], [buffer.md](../buffers/buffer.md), [02-reading-and-writing-files.md](../file-system/02-reading-and-writing-files.md), [asynchronous.md](../../../common/asynchronous/asynchronous.md).
+Пов'язані нотатки: [[Потоки Node.js — зміст]], [[02 EventEmitter]], [01-bytes-and-buffers.md](../buffers/01-bytes-and-buffers.md), [02-reading-and-writing-files.md](../file-system/02-reading-and-writing-files.md), [asynchronous.md](../../../common/asynchronous/asynchronous.md).
 
 ---
 

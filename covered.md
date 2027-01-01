@@ -1094,6 +1094,38 @@
 - **Перевірка й пошук вад** (2027-01-01): [13-testing-and-debugging-streams.md](computer-science/programming/js/node/core-concepts/streams/13-testing-and-debugging-streams.md) — усі розрізи, зламати кожну ланку, діагноз зависання, витоки.
 - **Проєкт: аналізатор журналів** (2027-01-01): [14-streams-project-log-analyzer.md](computer-science/programming/js/node/core-concepts/streams/14-streams-project-log-analyzer.md) — сталий підсумок, Місра — Гріс, гістограма, CLI, вісім тестів.
 
+### Буфери Node.js
+
+- **Статус:** повністю покрито (2027-01-01).
+- **Де:** [computer-science/programming/js/node/core-concepts/buffers](computer-science/programming/js/node/core-concepts/buffers/%D0%91%D1%83%D1%84%D0%B5%D1%80%D0%B8%20Node.js%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md) — 8 нотаток, зміст, 72 задач.
+
+- **Байти й буфери** (2027-01-01): [01-bytes-and-buffers.md](computer-science/programming/js/node/core-concepts/buffers/01-bytes-and-buffers.md) — біт, байт, шістнадцяткове, `Buffer` і `Uint8Array`, створення, порівняння.
+- **Пам'ять буфера** (2027-01-01): [02-buffer-memory-and-pool.md](computer-science/programming/js/node/core-concepts/buffers/02-buffer-memory-and-pool.md) — `ArrayBuffer`, вигляди, спільний запас, `subarray` чи копія, витоки.
+- **Кодування тексту** (2027-01-01): [03-text-encodings.md](computer-science/programming/js/node/core-concepts/buffers/03-text-encodings.md) — Юнікод, UTF-8 по бітах, UTF-16, base64, розрізані літери, нормалізація.
+- **Числа в байтах** (2027-01-01): [04-numbers-in-bytes.md](computer-science/programming/js/node/core-concepts/buffers/04-numbers-in-bytes.md) — порядок байтів, доповняльний код, дробові, varint, прапорці.
+- **Дії й швидкість** (2027-01-01): [05-buffer-operations-and-speed.md](computer-science/programming/js/node/core-concepts/buffers/05-buffer-operations-and-speed.md) — пошук, склеювання, копії, порівняння за сталий час, вимірювання.
+- **Двійкові формати** (2027-01-01): [06-binary-formats.md](computer-science/programming/js/node/core-concepts/buffers/06-binary-formats.md) — заголовок, довжина й сума, TLV, розбір чужого без довіри.
+- **Буфери поза Node** (2027-01-01): [07-buffers-blobs-and-workers.md](computer-science/programming/js/node/core-concepts/buffers/07-buffers-blobs-and-workers.md) — `Blob`, `File`, `fetch`, передавання воркеру, спільна пам'ять.
+- **Проєкт: архів tar** (2027-01-01): [08-buffer-project-tar-archive.md](computer-science/programming/js/node/core-concepts/buffers/08-buffer-project-tar-archive.md) — формат, запис і читання потоком, безпечне розпакування, тести.
+
+### Файлова система Node.js
+
+- **Статус:** повністю покрито (2027-01-01).
+- **Де:** [computer-science/programming/js/node/core-concepts/file-system](computer-science/programming/js/node/core-concepts/file-system/%D0%A4%D0%B0%D0%B9%D0%BB%D0%BE%D0%B2%D0%B0%20%D1%81%D0%B8%D1%81%D1%82%D0%B5%D0%BC%D0%B0%20Node.js%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md) — 12 нотаток, зміст, 108 задач.
+
+- **Файл очима ядра** (2027-01-01): [01-files-and-the-kernel.md](computer-science/programming/js/node/core-concepts/file-system/01-files-and-the-kernel.md) — inode, ім'я й дескриптор, кеш сторінок, що робить `read`, три світи `fs`.
+- **Читання й запис** (2027-01-01): [02-reading-and-writing-files.md](computer-science/programming/js/node/core-concepts/file-system/02-reading-and-writing-files.md) — цілком чи частинами, прапорці, JSON, дописування, черга записів.
+- **Дескриптори** (2027-01-01): [03-file-descriptors.md](computer-science/programming/js/node/core-concepts/file-system/03-file-descriptors.md) — `FileHandle`, `using`, читання з місця, неповні читання, витік, `EMFILE`.
+- **Шляхи** (2027-01-01): [04-paths.md](computer-science/programming/js/node/core-concepts/file-system/04-paths.md) — від чого рахувати, `join` і `resolve`, `file:`, регістр і Юнікод, захист від виходу назовні.
+- **Метадані й права** (2027-01-01): [05-metadata-and-permissions.md](computer-science/programming/js/node/core-concepts/file-system/05-metadata-and-permissions.md) — `stat`, чотири часи, «чи змінився», дев'ять бітів, `umask`, `access`.
+- **Теки й дерева** (2027-01-01): [06-directories-and-trees.md](computer-science/programming/js/node/core-concepts/file-system/06-directories-and-trees.md) — обхід, що переживе збої, `glob`, `cp`, безпечне видалення, обмежена паралельність.
+- **Посилання й перейменування** (2027-01-01): [07-links-and-renames.md](computer-science/programming/js/node/core-concepts/file-system/07-links-and-renames.md) — жорсткі й символічні, неподільний `rename`, `EXDEV`, миттєве перемикання версій.
+- **Надійний запис** (2027-01-01): [08-safe-writes.md](computer-science/programming/js/node/core-concepts/file-system/08-safe-writes.md) — чернетка і `fsync`, журнал із сумами, груповий коміт, замок, версії.
+- **Стеження** (2027-01-01): [09-watching-files.md](computer-science/programming/js/node/core-concepts/file-system/09-watching-files.md) — чому подія не факт, тиша, порівняння станів, атомарне збереження.
+- **Великі файли й швидкість** (2027-01-01): [10-large-files-and-speed.md](computer-science/programming/js/node/core-concepts/file-system/10-large-files-and-speed.md) — ціна подорожі, розмір шматка, покажчик, зовнішнє сортування, клони.
+- **Помилки й тести** (2027-01-01): [11-file-errors-and-testing.md](computer-science/programming/js/node/core-concepts/file-system/11-file-errors-and-testing.md) — коди, що повторювати, прибирання, тимчасові теки, `--permission`.
+- **Проєкт: резервні копії** (2027-01-01): [12-file-system-project-backup.md](computer-science/programming/js/node/core-concepts/file-system/12-file-system-project-backup.md) — сховище за хешем, знімки, відновлення, чистка, шість тестів.
+
 ### React зсередини
 
 - **Статус:** повністю покрито (2027-01-01).

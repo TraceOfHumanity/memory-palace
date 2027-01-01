@@ -1,279 +1,392 @@
-# Node.js: читання та запис файлів
+# Прочитати й записати файл цілком
 
-Приклади нижче використовують `fs/promises` — рекомендований стиль для нового коду (детальне порівняння стилів API — у нотатці «Модуль `fs`: загальний огляд»). Усередині один спільний `async` потік виконання, де кожен крок дочекується (`await`) попереднього, тому порядок операцій повністю детермінований.
+Дев'ять із десяти звернень до файлів — «прочитай налаштування», «збережи результат», «допиши рядок». Здавалося б, три функції. Але саме тут гублять дані: `writeFile` на мить робить файл **порожнім**, два одночасні збереження стирають одне одного, а прапорець в одну літеру вирішує, чи вціліє старий вміст.
+
+Пов'язані нотатки: [01-files-and-the-kernel.md](01-files-and-the-kernel.md), [03-text-encodings.md](../buffers/03-text-encodings.md), [08-safe-writes.md](08-safe-writes.md), [[Файлова система Node.js — зміст]].
+
+---
+
+## 1. Прочитати
 
 ```js
-const fs = require("fs/promises");
-const os = require("os");
-const path = require("path");
-const demoFilePath = path.join(os.tmpdir(), "fs-read-write-demo.txt");
+import { readFile, writeFile } from "node:fs/promises";
+
+await writeFile("a.txt", "кіт\n");
+console.log(await readFile("a.txt"));
+console.log(JSON.stringify(await readFile("a.txt", "utf8")));
+console.log(await readFile("nope.txt", "utf8").catch(({ code, syscall, path }) => ({ code, syscall, path })));
 ```
 
-## 1. `writeFile()` — створити або повністю перезаписати файл
-
-Якщо файлу немає, `writeFile()` створює його. Якщо файл уже є, його вміст повністю **замінюється** (не дописується) новим:
-
-```js
-await fs.writeFile(demoFilePath, "First line");
-console.log(await fs.readFile(demoFilePath, "utf-8")); // First line
-
-await fs.writeFile(demoFilePath, "Some other content");
-console.log(await fs.readFile(demoFilePath, "utf-8")); // Some other content — "First line" зник повністю!
+```text
+<Buffer d0 ba d1 96 d1 82 0a>
+"кіт\n"
+{ code: 'ENOENT', syscall: 'open', path: 'nope.txt' }
 ```
 
-Другий виклик `writeFile()` не додав текст, а замінив увесь вміст файлу.
+Без кодування — `Buffer`, з кодуванням — рядок. Рядок беруть, лише коли вміст — текст.
 
-## 2. `readFile()` з кодуванням і без: рядок чи `Buffer`
+Кінець рядка `\n` — частина вмісту. `"42\n" === "42"` — ні, тож числа й ключі з файлів чистять `.trim()`.
 
-Без аргументу `encoding` `readFile()` повертає `Buffer` (сирі байти, детально — нотатка про Buffer), а не рядок:
+## 2. Записати: чотири літери, що вирішують усе
 
 ```js
-const rawBuffer = await fs.readFile(demoFilePath);
-console.log(Buffer.isBuffer(rawBuffer)); // true
-console.log(rawBuffer);
-// <Buffer 53 6f 6d 65 20 6f 74 68 65 72 20 63 6f 6e 74 65 6e 74>
+import { writeFile, appendFile, readFile } from "node:fs/promises";
+
+const show = async (title) => console.log(title.padEnd(12), JSON.stringify(await readFile("f.txt", "utf8")));
+await writeFile("f.txt", "long old content");
+await writeFile("f.txt", "new");
+await show("writeFile");
+await appendFile("f.txt", "+more");
+await show("appendFile");
+await writeFile("f.txt", "XY", { flag: "r+" });
+await show("flag r+");
+console.log(await writeFile("f.txt", "!", { flag: "wx" }).catch(({ code }) => code));
+console.log(await writeFile("absent.txt", "!", { flag: "r+" }).catch(({ code }) => code));
 ```
 
-Кожна пара шістнадцяткових цифр — один байт UTF-8-представлення рядка «Some other content». Для символів поза ASCII (наприклад, `é` у слові «café») один символ може займати кілька байтів:
-
-```js
-console.log(Buffer.byteLength("café"), "café".length); // 5 4 — символів 4, байтів 5
+```text
+writeFile    "new"
+appendFile   "new+more"
+flag r+      "XYw+more"
+EEXIST
+ENOENT
 ```
 
-З аргументом `"utf-8"` (чи іншим кодуванням) `readFile()` повертає рядок:
+| Прапорець | Є файл | Немає файлу | Для чого |
+|---|---|---|---|
+| `w` (типовий у `writeFile`) | **стерти**, писати | створити | замінити цілком |
+| `a` (`appendFile`) | писати в кінець | створити | журнал |
+| `wx`, `ax` | помилка `EEXIST` | створити | «лише якщо ще нема» |
+| `r+` | писати **поверх** з початку | помилка `ENOENT` | правити на місці |
+| `a+`, `w+` | те саме + читання | створити | рідко |
+
+`x` — дуже корисна літера. «Перевірити, чи є, а тоді створити» — дві дії, між якими втрутиться хтось інший. `wx` робить це **однією**, її виконує ядро.
+
+## 3. Момент порожнечі
+
+`writeFile` — це «відкрити й обрізати до нуля», потім «писати». Хто читає посередині, бачить порожній або половину:
 
 ```js
-const textContent = await fs.readFile(demoFilePath, "utf-8");
-console.log(typeof textContent); // "string"
-console.log(textContent);         // Some other content
-```
+import { writeFile, readFile } from "node:fs/promises";
 
-Це важливо для бінарних файлів (картинки, PDF тощо): якщо вказати `"utf-8"` для файлу, що не є текстом, результатом стане пошкоджений, нечитабельний «рядок». Для бінарних даних завжди читайте без `encoding`, як `Buffer`, і обробляйте як байти.
-
-## 3. `appendFile()` — додати в кінець, не замінюючи наявний вміст
-
-```js
-await fs.writeFile(demoFilePath, "Line 1\n"); // спочатку «з нуля»
-await fs.appendFile(demoFilePath, "Line 2\n"); // додає, не стираючи «Line 1»
-await fs.appendFile(demoFilePath, "Line 3\n");
-console.log(await fs.readFile(demoFilePath, "utf-8"));
-// Line 1
-// Line 2
-// Line 3
-```
-
-## 4. Різниця між `writeFile()` та `appendFile()` — класична плутанина
-
-`writeFile()` за замовчуванням відкриває файл із прапорцем `"w"` (write): він обрізає наявний вміст до нуля перед записом. `appendFile()` використовує прапорець `"a"` (append): він завжди пише в кінець, не чіпаючи наявне. Повний перелік прапорців (`r`/`w`/`a`/`r+`/`w+`/`a+`/`wx`/`ax` тощо) — у нотатці про файлові дескриптори.
-
-Часта помилка — очікувати, що повторний `writeFile()` «допише» дані. Насправді він знищує все, що було раніше:
-
-```js
-await fs.writeFile(demoFilePath, "only this line");
-console.log(await fs.readFile(demoFilePath, "utf-8")); // only this line — "Line 1/2/3" зникли безслідно
-```
-
-## 5. Великі файли: чому `readFile()`/`writeFile()` не завжди підходять
-
-`readFile()` завантажує весь файл цілком у пам'ять — для файлу на кілька гігабайт це може вичерпати доступну пам'ять процесу Node.js ще до того, як файл узагалі вдасться обробити. Для великих файлів (чи файлів невідомого розміру) потрібні **потоки** (streams): читання частинами (chunks), без утримання всього файлу в пам'яті одночасно (детально — нотатки в теці `streams`).
-
-## 6. Опції `writeFile()`: `flag`, `mode`
-
-`{ flag: "wx" }` створює файл лише якщо його ще не існує; інакше — помилка `EEXIST`, а не мовчазний перезапис:
-
-```js
-try {
-  await fs.writeFile(demoFilePath, "attempt to overwrite", { flag: "wx" });
-} catch (err) {
-  console.log("Expected error:", err.code); // "EEXIST" — файл уже існує
+const big = JSON.stringify({ items: Array.from({ length: 200000 }, (_, i) => i) });
+await writeFile("state.json", big);
+const seen = { whole: 0, broken: 0 };
+let writing = true;
+const writer = (async () => {
+  for (let i = 0; i < 40; i++) await writeFile("state.json", big);
+  writing = false;
+})();
+while (writing) {
+  const text = await readFile("state.json", "utf8");
+  if (text.length === big.length) seen.whole++;
+  else seen.broken++;
 }
-
-const freshPath = path.join(os.tmpdir(), "fs-read-write-fresh.txt");
-await fs.rm(freshPath, { force: true }); // прибираємо «хвости» з попередніх запусків
-await fs.writeFile(freshPath, "new file", { flag: "wx" }); // файлу ще не було — ok
-console.log(await fs.readFile(freshPath, "utf-8")); // new file
+await writer;
+console.log("someone saw a broken file:", seen.broken > 0);
 ```
 
-## 7. Часткове читання й запис через файловий дескриптор
+```text
+someone saw a broken file: true
+```
 
-`readFile()`/`writeFile()` завжди працюють з усім файлом цілком. Якщо потрібно прочитати чи записати лише конкретний шматок (наприклад, відновити перерване завантаження чи змінити байти посеред великого файлу), потрібен `fs.open()` і робота з об'єктом `FileHandle` напряму — це тема окремої нотатки про файлові дескриптори.
-
-## Прибирання
-
-Демонстраційні файли — тимчасові, у `os.tmpdir()`, тому наприкінці їх варто видалити:
+Якщо впаде сама програма — половина лишиться **назавжди**. Саме так «налаштування скинулися» після збою. Ліки прості й обов'язкові для всього цінного: записати поруч і перейменувати.
 
 ```js
-await fs.rm(demoFilePath, { force: true });
-await fs.rm(freshPath, { force: true });
+import { writeFile, rename, readFile } from "node:fs/promises";
+
+const save = async (path, data) => {
+  const draft = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  await writeFile(draft, data, { flag: "wx" });
+  await rename(draft, path);
+};
+await save("state.json", "one");
+await save("state.json", "two");
+console.log(await readFile("state.json", "utf8"));
 ```
 
-## Підсумок
+```text
+two
+```
 
-- `writeFile()` створює файл або повністю замінює його вміст — повторний виклик стирає все, що було раніше.
-- `appendFile()` завжди дописує в кінець, не чіпаючи наявний вміст — це головна, найчастіше плутана різниця з `writeFile()`.
-- `readFile()` без `encoding` повертає `Buffer` (сирі байти); з `encoding` (`"utf-8"` тощо) — рядок; для бінарних файлів завжди читайте без `encoding`.
-- `readFile()`/`writeFile()` завантажують увесь файл у пам'ять цілком — для великих файлів потрібні потоки.
-- Опція `{ flag: "wx" }` дає безпечне «створити, лише якщо ще не існує» замість тихого перезапису.
-- Для часткового читання чи запису (не всього файлу цілком) потрібен `fs.open()` і `FileHandle`.
+Чому це працює й чого ще бракує — [08-safe-writes.md](08-safe-writes.md).
+
+## 4. JSON: прочитати надійно
+
+`json.mjs`
+
+```js
+import { readFile } from "node:fs/promises";
+
+export const readJson = async (path, fallback) => {
+  let text;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT" && fallback !== undefined) return fallback;
+    throw error;
+  }
+  try {
+    return JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch (cause) {
+    throw new SyntaxError(`${path} is not valid JSON (${text.length} characters)`, { cause });
+  }
+};
+```
+
+```js
+import { writeFile } from "node:fs/promises";
+import { readJson } from "./json.mjs";
+
+await writeFile("good.json", '\uFEFF{"port":80}');
+await writeFile("bad.json", '{"port":');
+console.log(await readJson("good.json"), await readJson("none.json", {}));
+for (const path of ["bad.json", "none.json"]) console.log(await readJson(path).catch(({ name, message, cause }) => `${name}: ${message.slice(0, 50)} / ${cause?.message ?? "-"}`));
+```
+
+```text
+{ port: 80 } {}
+SyntaxError: bad.json is not valid JSON (8 characters) / Unexpected end of JSON input
+Error: ENOENT: no such file or directory, open 'none.json / -
+```
+
+Тут свідомо розрізнено: «файлу немає» — буває, є типове значення; «файл зіпсовано» — **помилка**. Хто ловить усе одним `catch { return {} }`, той після збою мовчки почне з порожнього — і за мить збереже порожнє поверх справжнього.
+
+## 5. Дописувати
+
+```js
+import { appendFile, readFile } from "node:fs/promises";
+
+await Promise.all(Array.from({ length: 200 }, (_, i) => appendFile("log.txt", `${JSON.stringify({ event: i })}\n`)));
+const lines = (await readFile("log.txt", "utf8")).trimEnd().split("\n").map((line) => JSON.parse(line).event);
+console.log(lines.length, "lines, in order:", lines.every((event, i) => event === i), "| all present:", new Set(lines).size);
+```
+
+```text
+200 lines, in order: false | all present: 200
+```
+
+Жоден запис не загубився: режим `a` щоразу ставить у **теперішній** кінець, це робить ядро. Та **порядок** не гарантовано: чотири потоки змагаються. Кому потрібен порядок — пише по одному або тримає один відкритий файл чи потік ([03-writable-streams.md](../streams/03-writable-streams.md)).
+
+Відкривати файл на кожен рядок — дорого: три виклики замість одного.
+
+## 6. Прочитав — змінив — записав
+
+Найчастіша втрата даних у маленьких серверах:
+
+```js
+import { readFile, writeFile } from "node:fs/promises";
+
+await writeFile("visits.txt", "0");
+const visit = async () => {
+  const count = Number(await readFile("visits.txt", "utf8"));
+  await writeFile("visits.txt", String(count + 1));
+};
+await Promise.all(Array.from({ length: 50 }, visit));
+console.log("lost updates:", Number(await readFile("visits.txt", "utf8")) < 50);
+
+let last = Promise.resolve();
+const inTurn = (work) => (last = last.then(work, work));
+await writeFile("visits.txt", "0");
+await Promise.all(Array.from({ length: 50 }, () => inTurn(visit)));
+console.log("in turn:", await readFile("visits.txt", "utf8"));
+```
+
+```text
+lost updates: true
+in turn: 50
+```
+
+Двоє прочитали 5, обидва записали 6. Асинхронність не захищає: між `await` устигає інший запит. Черга з одного рядка лікує це **в межах процесу**. Кілька процесів — уже замок або база ([08-safe-writes.md](08-safe-writes.md)).
+
+## 7. Коли «цілком» — погано
+
+`readFile` тримає весь файл у пам'яті, та ще й рядок — окремо. Грубе правило:
+
+| Розмір | Як |
+|---|---|
+| до кількох мегабайтів | `readFile` |
+| сотні мегабайтів, невідомий, чужий | потік |
+| потрібен шматок | дескриптор і позиція |
+
+Чужий файл невідомого розміру перевіряють **до** читання:
+
+```js
+import { open, writeFile } from "node:fs/promises";
+
+const readLimited = async (path, limit) => {
+  await using file = await open(path);
+  const { size } = await file.stat();
+  if (size > limit) throw new RangeError(`${path}: ${size} bytes, the limit is ${limit}`);
+  return file.readFile("utf8");
+};
+await writeFile("upload", "x".repeat(5000));
+console.log((await readLimited("upload", 10000)).length, await readLimited("upload", 1000).catch(({ message }) => message));
+```
+
+```text
+5000 upload: 5000 bytes, the limit is 1000
+```
+
+Розмір питають у **відкритого** файлу, а не за іменем: інакше його могли підмінити між питанням і читанням.
+
+Читання можна й скасувати: `readFile(path, { signal })`.
+
+## Ключовий приклад: налаштування скидаються раз на місяць
+
+Програма зберігає `settings.json` при кожній зміні. Зрідка після перезапуску — типові значення.
+
+**Спосіб 1 — запитати, коли файл неповний.** Між обрізанням і кінцем запису. Вимкнули саме тоді — лишився порожній.
+
+**Спосіб 2 — прочитати обробку помилок.** `catch { return defaults }` ховає порожній файл, а найближче збереження закріплює втрату.
+
+**Спосіб 3 — відтворити, убивши процес.**
+
+`careless.mjs`
+
+```js
+import { openSync, writeSync } from "node:fs";
+
+const fd = openSync("settings.json", "w");
+writeSync(fd, '{"theme":"da');
+process.kill(process.pid, "SIGKILL");
+```
+
+```js
+import { spawnSync } from "node:child_process";
+import { writeFileSync, readFileSync } from "node:fs";
+
+writeFileSync("settings.json", '{"theme":"dark","size":14}');
+const { signal } = spawnSync(process.execPath, ["careless.mjs"]);
+console.log(signal, readFileSync("settings.json", "utf8"));
+```
+
+```text
+SIGKILL {"theme":"da
+```
+
+Дві вади разом дали третю. Потрібні обидві зміни: запис через чернетку **і** гучна помилка на зіпсованому файлі.
+
+**Урок:** заміна вмісту — не одна дія. Думайте, що побачить той, хто прийде посередині.
+
+## Кілька способів зрозуміти
+
+- **Дошка в класі.** `writeFile` спершу витирає, тоді пише. Хто глянув між ними, бачить порожньо.
+- **Книга скарг** — `a`: пишуть завжди після останнього запису, хоч скільки людей у черзі.
+- **Двоє редагують роздруківку.** Обидва взяли копію, обидва здали свою. Лишиться остання.
+
+## Передбачте
+
+1. `writeFile("a", 42)`.
+
+*Міркування:* `ERR_INVALID_ARG_TYPE`: число не є байтами. `String(42)`.
+
+2. `writeFile("no/such/dir/a.txt", "x")`.
+
+*Міркування:* `ENOENT` — немає каталогу. Файл він створить, каталоги — ні.
+
+3. `writeFile("f", "XY", { flag: "r+" })` на файлі `abcdef`.
+
+*Міркування:* `XYcdef`: пише поверх, не обрізає.
+
+## Типові помилки
+
+| Помилка | Наслідок |
+|---|---|
+| `if (!exists) writeFile` | двоє створили, один затер |
+| `catch { return {} }` | зіпсований файл стає порожнім |
+| паралельні «прочитав-змінив-записав» | утрачені зміни |
+| паралельний `appendFile` і надія на порядок | рядки переплутано |
+| `+ "\n"` забуто | усі записи в одному рядку |
+
+## Шпаргалка
+
+- `w` стирає · `a` в кінець · `r+` поверх · `x` лише новий.
+- Цінне — чернетка + `rename`.
+- Немає ≠ зіпсований.
+- Зміни одного файлу — по черзі.
 
 ## Задачі для закріплення
 
-21 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в Node.js 24; `fs` — `node:fs`, `fsp` — `node:fs/promises`, `dir` — порожня тимчасова директорія, `path`, `os`, `stream`, `events` — відповідні `node:`-модулі.
-
 ### Рівень 1. Основи
 
-**1.** Що поверне `writeFile` для нового файлу та чи перезаписує існуючий?
+**1.** Чим записати, щоб наявний файл точно не затерти?
 
-```node
-(async () => { const f = path.join(dir, 'a.txt'); await fsp.writeFile(f, 'first'); await fsp.writeFile(f, 'second'); return await fsp.readFile(f, 'utf8'); })()
+**2.** Що повертає `readFile("photo.jpg")`?
+
+**3.** Чому `"5\n" * 1` працює, а `"yes\n" === "yes"` — ні?
+
+### Рівень 2. Розуміння
+
+**4.** Чому в досліді з `appendFile` порядок порушено, хоч викликали по черзі?
+
+**5.** Чи допоможе `inTurn`, якщо сервер працює у чотирьох процесах?
+
+**6.** Чому чернетку кладуть у ту саму теку, а не в `/tmp`?
+
+### Рівень 3. Застосування
+
+**7.** Зробіть `once(name)`: виконує роботу лише той, хто перший створив мітку.
+
+```js
+import { writeFile } from "node:fs/promises";
+
+const first = (name) => writeFile(name, String(process.pid), { flag: "wx" }).then(() => true, (error) => {
+  if (error.code === "EEXIST") return false;
+  throw error;
+});
+console.log(await Promise.all([1, 2, 3, 4].map(() => first("migrated"))).then((list) => list.filter(Boolean).length));
 ```
 
-**2.** Що дасть `appendFile`?
+**8.** Зробіть чергу збережень, що пропускає проміжні версії.
 
-```node
-(async () => { const f = path.join(dir, 'a.txt'); await fsp.writeFile(f, 'a'); await fsp.appendFile(f, 'b'); await fsp.appendFile(f, 'c'); return await fsp.readFile(f, 'utf8'); })()
+```js
+import { writeFile, readFile } from "node:fs/promises";
+
+const createSaver = (path) => {
+  let [next, running, writes] = [undefined, null, 0];
+  const loop = async () => {
+    while (next !== undefined) {
+      const text = next;
+      next = undefined;
+      writes++;
+      await writeFile(path, text);
+    }
+    running = null;
+  };
+  return { save: (text) => ((next = text), (running ??= loop())), writes: () => writes };
+};
+const saver = createSaver("doc.txt");
+await Promise.all(Array.from({ length: 100 }, (_, i) => saver.save(`version ${i}`)));
+console.log(await readFile("doc.txt", "utf8"), "| writes:", saver.writes());
 ```
 
-**3.** Чи створить `appendFile` файл, якого немає?
+**9.** Прочитайте `.env`-подібний файл: коментарі, лапки, порожні рядки.
 
-```node
-(async () => { const f = path.join(dir, 'new.txt'); await fsp.appendFile(f, 'x'); return [fs.existsSync(f), await fsp.readFile(f, 'utf8')]; })()
-```
+```js
+import { writeFile, readFile } from "node:fs/promises";
+import { parseEnv } from "node:util";
 
-**4.** Що поверне `readFile` без кодування для UTF-8 кирилиці та з кодуванням?
-
-```node
-(async () => { const f = path.join(dir, 'u.txt'); await fsp.writeFile(f, 'Привіт'); const b = await fsp.readFile(f); const s = await fsp.readFile(f, 'utf8'); return [b.length, s.length, s]; })()
-```
-
-**5.** Що запишеться, якщо передати об'єкт у `writeFile`?
-
-```node
-(async () => { try { await fsp.writeFile(path.join(dir, 'o.txt'), { a: 1 }); } catch (e) { return [e.name, e.code]; } })()
-```
-
-**6.** Що запишеться, якщо передати число?
-
-```node
-(async () => { try { await fsp.writeFile(path.join(dir, 'n.txt'), 123); } catch (e) { return e.code; } })()
-```
-
-### Рівень 2. Деталі й поведінка
-
-**7.** Як записати `Buffer` та `Uint8Array`?
-
-```node
-(async () => { const f = path.join(dir, 'b.bin'); await fsp.writeFile(f, new Uint8Array([104, 105])); return (await fsp.readFile(f)).toString(); })()
-```
-
-**8.** Що дає опція `flag: 'wx'` для існуючого файлу?
-
-```node
-(async () => { const f = path.join(dir, 'x.txt'); await fsp.writeFile(f, '1'); try { await fsp.writeFile(f, '2', { flag: 'wx' }); } catch (e) { return [e.code, await fsp.readFile(f, 'utf8')]; } })()
-```
-
-**9.** Що дає `flag: 'a'`?
-
-```node
-(async () => { const f = path.join(dir, 'x.txt'); await fsp.writeFile(f, '1'); await fsp.writeFile(f, '2', { flag: 'a' }); return await fsp.readFile(f, 'utf8'); })()
-```
-
-**10.** Що поверне `mode` для нового файлу (права)?
-
-```node
-(async () => { const f = path.join(dir, 'm.txt'); await fsp.writeFile(f, 'x', { mode: 0o600 }); return ((await fsp.stat(f)).mode & 0o777).toString(8); })()
-```
-
-**11.** Що станеться при запису у неіснуючу директорію?
-
-```node
-(async () => { try { await fsp.writeFile(path.join(dir, 'no', 'x.txt'), 'a'); } catch (e) { return e.code; } })()
-```
-
-**12.** Як записати вміст у вкладену директорію, що ще не існує?
-
-```node
-(async () => { const p = path.join(dir, 'a', 'b'); await fsp.mkdir(p, { recursive: true }); await fsp.writeFile(path.join(p, 'f.txt'), 'deep'); return await fsp.readFile(path.join(p, 'f.txt'), 'utf8'); })()
-```
-
-### Рівень 3. Нюанси та пастки
-
-**13.** Що поверне запис багаторядкового тексту та поділ на рядки?
-
-```node
-(async () => { const f = path.join(dir, 'l.txt'); await fsp.writeFile(f, ['a', 'b', 'c'].join('\n') + '\n'); return (await fsp.readFile(f, 'utf8')).split('\n'); })()
-```
-
-**14.** Що відбудеться з `readFile`, якщо файл — це директорія?
-
-```node
-(async () => { try { await fsp.readFile(dir); } catch (e) { return e.code; } })()
-```
-
-**15.** Чи атомарний `writeFile`? Що побачить читач під час перезапису порожнього файлу? (просто довжина після)
-
-```node
-(async () => { const f = path.join(dir, 'z.txt'); await fsp.writeFile(f, 'x'.repeat(1000)); await fsp.writeFile(f, ''); return (await fsp.readFile(f)).length; })()
-```
-
-**16.** Як прочитати лише перші 5 байтів через відкритий файл?
-
-```node
-(async () => { const f = path.join(dir, 'p.txt'); await fsp.writeFile(f, '0123456789'); const h = await fsp.open(f); const { bytesRead, buffer } = await h.read(Buffer.alloc(5), 0, 5, 0); await h.close(); return [bytesRead, buffer.toString()]; })()
-```
-
-**17.** Як записати з заданої позиції без обрізання файлу?
-
-```node
-(async () => { const f = path.join(dir, 'p.txt'); await fsp.writeFile(f, '0123456789'); const h = await fsp.open(f, 'r+'); await h.write('AB', 3); await h.close(); return await fsp.readFile(f, 'utf8'); })()
-```
-
-**18.** Як зчитати великий файл по частинах (скільки чанків дасть файл 100 КБ зі стандартним highWaterMark)?
-
-```node
-(async () => { const f = path.join(dir, 'big.bin'); await fsp.writeFile(f, Buffer.alloc(100 * 1024)); let n = 0; for await (const c of fs.createReadStream(f)) n++; return n; })()
-```
-
-### Рівень 4. Практика
-
-**19.** Що поверне `fsp.copyFile` та `rename`?
-
-```node
-(async () => { const a = path.join(dir, 'a'), b = path.join(dir, 'b'), c = path.join(dir, 'c'); await fsp.writeFile(a, 'data'); await fsp.copyFile(a, b); await fsp.rename(b, c); return [fs.existsSync(a), fs.existsSync(b), await fsp.readFile(c, 'utf8')]; })()
-```
-
-**20.** Що поверне `fsp.truncate`?
-
-```node
-(async () => { const f = path.join(dir, 't'); await fsp.writeFile(f, 'abcdef'); await fsp.truncate(f, 3); return await fsp.readFile(f, 'utf8'); })()
-```
-
-**21.** Як безпечно оновити файл через тимчасовий файл і `rename`?
-
-```node
-(async () => { const f = path.join(dir, 'conf.json'); await fsp.writeFile(f, '{"v":1}'); const tmp = f + '.tmp'; await fsp.writeFile(tmp, '{"v":2}'); await fsp.rename(tmp, f); return [JSON.parse(await fsp.readFile(f, 'utf8')), fs.existsSync(tmp)]; })()
+await writeFile("app.env", '# settings\nPORT=80\n\nNAME="My app # 1"\nEMPTY=\n');
+console.log({ ...parseEnv(await readFile("app.env", "utf8")) });
 ```
 
 ### Відповіді
 
-1. `'second'`
-2. `'abc'`
-3. `[true, 'x']`
-4. `[12, 6, 'Привіт']`
-5. `['TypeError', 'ERR_INVALID_ARG_TYPE']`
-6. `'ERR_INVALID_ARG_TYPE'`
-7. `'hi'`
-8. `['EEXIST', '1']`
-9. `'12'`
-10. `'600'`
-11. `'ENOENT'`
-12. `'deep'`
-13. `['a', 'b', 'c', '']`
-14. `'EISDIR'`
-15. `0`
-16. `[5, '01234']`
-17. `'012AB56789'`
-18. `2`
-19. `[true, false, 'data']`
-20. `'abc'`
-21. `[{ v: 2 }, false]`
+1. `{ flag: "wx" }`, і обробити `EEXIST`.
+
+2. `Buffer`.
+
+3. Перетворення на число ігнорує пробіли з країв, порівняння рядків — ні.
+
+4. Кожен виклик — окремі `open`, `write`, `close` у запасі потоків; хто швидший, той і перший.
+
+5. Ні: черга живе в пам'яті одного процесу.
+
+6. `rename` між різними файловими системами неможливий (`EXDEV`).
+
+7. `1` — рівно один. Рішення приймає ядро, тож це працює й між процесами.
+
+8. `version 99 | writes: 2` — пишеться перша й остання. Для автозбереження проміжні версії нікому не потрібні.
+
+9. `{ EMPTY: '', NAME: 'My app # 1', PORT: '80' }` — у Node розбирач уже є. Усі значення — рядки: `"80"`, не 80.

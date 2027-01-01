@@ -11,4 +11,4 @@ DONE 2027-01-01: computer-science/programming/js/node/core-concepts/streams 01â€
 
 **Pipeline:** Node only, no packages: nb.mjs runs ```js run, ```js file NAME and ```run blocks in temp folders, files stay available through the whole note.
 
-**Sibling notes still short by the same standard:** file-system 01â€“05 and buffers/buffer.md.
+**Siblings:** buffers and file-system became deep courses too, see [[node-buffers-and-files-notes]].
