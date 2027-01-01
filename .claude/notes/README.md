@@ -16,6 +16,7 @@
 - [chemistry-notes](chemistry-notes.md) — Chemistry course DONE 2026-12-25 — chemistry/ 7 folders, 77 numbered notes + hubs, exam section with mock tests
 - [compilers-notes](compilers-notes.md) — Compilers course (computer-science/compilers) — shared IR files, verification on random programs, project to ARM64, what was not run
 - [cpp-notes](cpp-notes.md) — C++ course in computer-science/programming/cpp — 38 numbered notes + hub, 192 tasks, DONE 2026-12-31; compiler support facts and pipeline
+- [database-theory-notes](database-theory-notes.md) — database theory course 01–23 + hub in computer-science/databases/theory, done 2027-01-01; runner, shared files, gotchas
 - [docker-notes](docker-notes.md) — Docker course (28 notes + hub) in computer-science/programming/docker; lab pipeline and verified Docker 29 gotchas
 - [english-grammar-notes](english-grammar-notes.md) — DONE 2026-12-22 — English grammar series in languages/English/grammar, 01–23 + hub «Граматика англійської — зміст», logged in covered.md
 - [english-tenses-notes](english-tenses-notes.md) — DONE 2026-12-22 — English tenses series in languages/English/time, 01–22 + hub «Часи англійської — зміст», logged in covered.md «## Англійська мова»
