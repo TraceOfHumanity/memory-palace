@@ -2,7 +2,7 @@
 
 Ядро Vue — компоненти й реактивність. Довкола — офіційні маршрутизатор, сховище, каркас, інструменти. Рішень менше, ніж у React, та лишаються ті самі питання: що взяти, де що лежить, як перевіряти й куди дивитися, коли зламалося.
 
-Пов'язані нотатки: [09-vue-router.md](09-vue-router.md), [10-pinia.md](10-pinia.md), [15-ecosystem-and-architecture.md](../react-js/15-ecosystem-and-architecture.md).
+Пов'язані нотатки: [[Vue Router — зміст]], [[Pinia — зміст]], [15-ecosystem-and-architecture.md](../react-js/15-ecosystem-and-architecture.md).
 
 ## 1. Типовий набір
 

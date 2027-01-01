@@ -1131,7 +1131,7 @@
 
 ### Vue
 
-Курс у `computer-science/programming/js/vue-js/`: 15 нотаток і [зміст](computer-science/programming/js/vue-js/Vue%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md), 139 задач із відповідями.
+Курс у `computer-science/programming/js/vue-js/`: 13 нотаток і [зміст](computer-science/programming/js/vue-js/Vue%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md), 120 задач із відповідями.
 
 - **що таке Vue** (2026-12-29): [01-what-is-vue.md](computer-science/programming/js/vue-js/01-what-is-vue.md) — застосунок, компонент, `.vue`, збирач
 - **шаблони** (2026-12-29): [02-vue-templates.md](computer-science/programming/js/vue-js/02-vue-templates.md) — вставки, директиви, `v-if`, `v-for`, `key`, класи
@@ -1141,13 +1141,47 @@
 - **події та форми** (2026-12-29): [06-forms-and-events.md](computer-science/programming/js/vue-js/06-forms-and-events.md) — модифікатори, кожне поле, перевірка, надсилання
 - **вбудовані компоненти** (2026-12-29): [07-built-in-components.md](computer-science/programming/js/vue-js/07-built-in-components.md) — `Transition`, `KeepAlive`, `Teleport`, `Suspense`
 - **директиви й додатки** (2026-12-29): [08-directives-and-plugins.md](computer-science/programming/js/vue-js/08-directives-and-plugins.md) — дія над вузлом, `app.use`, налаштування
-- **Vue Router** (2026-12-29): [09-vue-router.md](computer-science/programming/js/vue-js/09-vue-router.md) — параметри, вкладеність, вартові, адреса як стан
-- **Pinia** (2026-12-29): [10-pinia.md](computer-science/programming/js/vue-js/10-pinia.md) — сховище, дії, додатки, тести, що в ньому тримати
 - **сервер** (2026-12-29): [11-vue-ssr.md](computer-science/programming/js/vue-js/11-vue-ssr.md) — HTML, гідратація, передача стану, Nuxt
 - **швидкість** (2026-12-29): [12-vue-performance.md](computer-science/programming/js/vue-js/12-vue-performance.md) — виміряти, вузли, сталі пропси, `v-memo`
 - **TypeScript** (2026-12-29): [13-vue-typescript.md](computer-science/programming/js/vue-js/13-vue-typescript.md) — пропси, події, загальні компоненти, composables
 - **Options API і Vue 2** (2026-12-29): [14-options-api-and-vue-2.md](computer-science/programming/js/vue-js/14-options-api-and-vue-2.md) — читати, перекладати, переходити
 - **екосистема** (2026-12-29): [15-vue-ecosystem.md](computer-science/programming/js/vue-js/15-vue-ecosystem.md) — набір, теки, тести, повідомлення, безпека
+
+### Vue Router
+
+- **Статус:** повністю покрито (2027-01-01).
+- **Де:** [computer-science/programming/js/vue-js/router](computer-science/programming/js/vue-js/router/Vue%20Router%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md) — 12 нотаток, зміст і 109 задач.
+
+- **Ідея** (2027-01-01): [01-vue-router-idea.md](computer-science/programming/js/vue-js/router/01-vue-router-idea.md) — що робить браузер і що забирає застосунок, адреса → збіг → вигляд, види історії.
+- **Збіг адреси** (2027-01-01): [02-route-matching.md](computer-science/programming/js/vue-js/router/02-route-matching.md) — параметри, вирази, повтори, бали, псевдоніми, мова в адресі, «не знайдено».
+- **Вигляди й посилання** (2027-01-01): [03-views-and-links.md](computer-science/programming/js/vue-js/router/03-views-and-links.md) — вкладеність, іменовані вигляди, пропси, `RouterLink` зсередини, вікно поверх тла.
+- **Шлях переходу** (2027-01-01): [04-navigation-pipeline.md](computer-science/programming/js/vue-js/router/04-navigation-pipeline.md) — порядок вартових, скасування, невдачі й помилки, гонитва переходів.
+- **Зміна параметра й дані** (2027-01-01): [05-param-changes-and-data-loading.md](computer-science/programming/js/vue-js/router/05-param-changes-and-data-loading.md) — той самий компонент, п'ять способів завантажити, гонитва відповідей.
+- **Адреса як стан** (2027-01-01): [06-url-state.md](computer-science/programming/js/vue-js/router/06-url-state.md) — фільтри, розбір і перевірка, `push` чи `replace`, чи є куди «назад».
+- **Вхід і права** (2027-01-01): [07-auth-and-access.md](computer-science/programming/js/vue-js/router/07-auth-and-access.md) — сесія на старті, повернення після входу, чому вартовий — не захист.
+- **Ліниві сторінки, прокрутка, фокус** (2027-01-01): [08-lazy-scroll-focus.md](computer-science/programming/js/vue-js/router/08-lazy-scroll-focus.md) — частини коду, застарілі файли після випуску, доступність, витоки.
+- **Типи й маршрути з файлів** (2027-01-01): [09-typed-and-file-routes.md](computer-science/programming/js/vue-js/router/09-typed-and-file-routes.md) — `vue-router/vite`, `definePage`, типові назви, завантажувачі даних.
+- **Збудувати самому** (2027-01-01): [10-build-your-own-router.md](computer-science/programming/js/vue-js/router/10-build-your-own-router.md) — зіставлення, історія, конвеєр, `RouterView` — порівняння зі справжнім.
+- **Тести й сервер** (2027-01-01): [11-vue-router-testing-and-server.md](computer-science/programming/js/vue-js/router/11-vue-router-testing-and-server.md) — історія в пам'яті, тести вартових, рендер на сервері, налаштування сервера.
+- **Проєкт: каталог** (2027-01-01): [12-vue-router-project.md](computer-science/programming/js/vue-js/router/12-vue-router-project.md) — фільтри в адресі, вікно товару, вхід, випуск, перевірка історій.
+
+### Pinia
+
+- **Статус:** повністю покрито (2027-01-01).
+- **Де:** [computer-science/programming/js/vue-js/pinia](computer-science/programming/js/vue-js/pinia/Pinia%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md) — 12 нотаток, зміст і 108 задач.
+
+- **Ідея** (2027-01-01): [01-pinia-idea.md](computer-science/programming/js/vue-js/pinia/01-pinia-idea.md) — яку проблему розв'язує, чому не змінна модуля, звідки взялася, коли не потрібна.
+- **Стан** (2027-01-01): [02-pinia-state.md](computer-science/programming/js/vue-js/pinia/02-pinia-state.md) — чотири способи змінити, `$patch`, `$subscribe`, скидання, одне дерево.
+- **Геттери й дії** (2027-01-01): [03-pinia-getters-and-actions.md](computer-science/programming/js/vue-js/pinia/03-pinia-getters-and-actions.md) — кеш, аргументи, `this`, гонитва, помилки, `$onAction`.
+- **Сховища-функції** (2027-01-01): [04-setup-stores.md](computer-science/programming/js/vue-js/pinia/04-setup-stores.md) — що стає станом, область дії, `inject`, поза компонентом, `$dispose`.
+- **Кілька сховищ** (2027-01-01): [05-stores-together.md](computer-science/programming/js/vue-js/pinia/05-stores-together.md) — напрям залежностей, кола, нормалізація, вихід людини, події сервера.
+- **Дані сервера** (2027-01-01): [06-pinia-async-and-server-state.md](computer-science/programming/js/vue-js/pinia/06-pinia-async-and-server-state.md) — ключ, свіжість, спільний запит, оптимістичні зміни, Pinia Colada.
+- **Додатки** (2027-01-01): [07-pinia-plugins.md](computer-science/programming/js/vue-js/pinia/07-pinia-plugins.md) — збереження з версіями, вкладки, нагляд за діями.
+- **Сервер** (2027-01-01): [08-pinia-ssr.md](computer-science/programming/js/vue-js/pinia/08-pinia-ssr.md) — чужий стан, передача й екранування, `skipHydrate`, витоки.
+- **Типи й тести** (2027-01-01): [09-pinia-typescript-and-testing.md](computer-science/programming/js/vue-js/pinia/09-pinia-typescript-and-testing.md) — виведення, розширення, `createTestingPinia`, випадкові перевірки.
+- **Швидкість і будова** (2027-01-01): [10-pinia-performance-and-architecture.md](computer-science/programming/js/vue-js/pinia/10-pinia-performance-and-architecture.md) — хто перемалюється, вибраний рядок, папки за змістом, пошук причин.
+- **Збудувати самому** (2027-01-01): [11-build-your-own-pinia.md](computer-science/programming/js/vue-js/pinia/11-build-your-own-pinia.md) — корінь, дерево, дії, підписки — звірка з оригіналом.
+- **Проєкт: кошик** (2027-01-01): [12-pinia-project.md](computer-science/programming/js/vue-js/pinia/12-pinia-project.md) — гість і вхід, швидкі натискання, погана мережа, замовлення.
 
 ### Composition API (хуки Vue)
 

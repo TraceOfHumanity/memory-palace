@@ -2,7 +2,7 @@
 
 Тема, мова, сеанс, «чия це форма» потрібні десяткам компонентів на різній глибині. Передавати пропсом крізь усіх, кому байдуже, — нудно. Предок **надає**, будь-який нащадок **бере**.
 
-Пов'язані нотатки: [13-props-and-emits.md](13-props-and-emits.md), [19-composables.md](19-composables.md), [10-pinia.md](../10-pinia.md).
+Пов'язані нотатки: [13-props-and-emits.md](13-props-and-emits.md), [19-composables.md](19-composables.md), [01-pinia-idea.md](../pinia/01-pinia-idea.md).
 
 ## 1. Надати й узяти
 

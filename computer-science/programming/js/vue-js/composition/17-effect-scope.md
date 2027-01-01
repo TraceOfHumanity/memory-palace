@@ -2,7 +2,7 @@
 
 Спостерігачі й `computed` компонента зникають разом із ним. А якщо реактивний код живе **поза** компонентом — у сховищі, у спільному composable, у бібліотеці? Там прибрати нікому. `effectScope` збирає все створене в коробку, яку можна закрити одним рухом.
 
-Пов'язані нотатки: [06-watch-effect.md](06-watch-effect.md), [19-composables.md](19-composables.md), [10-pinia.md](../10-pinia.md).
+Пов'язані нотатки: [06-watch-effect.md](06-watch-effect.md), [19-composables.md](19-composables.md), [04-setup-stores.md](../pinia/04-setup-stores.md).
 
 ## 1. Коробка
 
