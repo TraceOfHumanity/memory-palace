@@ -29,7 +29,7 @@ Node — це JavaScript, який може відкрити порт, запу�
 | Тема | Нотатки |
 |---|---|
 | Буфери | [байти, кодування, `Buffer`](buffers/buffer.md) |
-| Потоки | [огляд](streams/01-overview.md), далі до [Duplex і Transform](streams/05-duplex-and-transform.md) |
+| Потоки | окремий курс на 14 нотаток: [[Потоки Node.js — зміст]] |
 | Файлова система | [огляд](file-system/01-overview.md), далі до [стеження за файлами](file-system/05-watching-files.md) |
 
 Найкраще читати їх після [[02 EventEmitter]]: потоки побудовано на подіях.

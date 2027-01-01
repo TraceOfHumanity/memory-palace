@@ -2,7 +2,7 @@
 
 JSON не вміє промісів, дат, `Map`, посилань на компоненти й порціями не ходить. React має власний формат — **Flight**. Читати його очима доводиться рідко, але тоді без нього ніяк: «чому сторінка важить мегабайт» і «чи не витекло щось зайве» видно саме тут.
 
-Пов'язані нотатки: [01-rsc-model.md](01-rsc-model.md), [04-client-server-boundary.md](04-client-server-boundary.md), [01-overview.md](../../node/core-concepts/streams/01-overview.md), [[Серверні компоненти — зміст]].
+Пов'язані нотатки: [01-rsc-model.md](01-rsc-model.md), [04-client-server-boundary.md](04-client-server-boundary.md), [01-streams-overview.md](../../node/core-concepts/streams/01-streams-overview.md), [[Серверні компоненти — зміст]].
 
 ---
 

@@ -1047,6 +1047,26 @@
 - **classes-and-legacy** (2026-12-29): [14-classes-and-legacy.md](computer-science/programming/js/react-js/14-classes-and-legacy.md) — класи, життєвий цикл, як читати й перекладати
 - **ecosystem-and-architecture** (2026-12-29): [15-ecosystem-and-architecture.md](computer-science/programming/js/react-js/15-ecosystem-and-architecture.md) — вибір бібліотек, теки, налагодження, випуск
 
+### Потоки Node.js
+
+- **Статус:** повністю покрито (2027-01-01).
+- **Де:** [computer-science/programming/js/node/core-concepts/streams](computer-science/programming/js/node/core-concepts/streams/%D0%9F%D0%BE%D1%82%D0%BE%D0%BA%D0%B8%20Node.js%20%E2%80%94%20%D0%B7%D0%BC%D1%96%D1%81%D1%82.md) — 14 нотаток, зміст і 149 задач.
+
+- **Ідея** (2027-01-01): [01-streams-overview.md](computer-science/programming/js/node/core-concepts/streams/01-streams-overview.md) — навіщо потоки, штовхати чи тягти, шлях одного шматка, чотири види.
+- **Readable** (2027-01-01): [02-readable-streams.md](computer-science/programming/js/node/core-concepts/streams/02-readable-streams.md) — буфер і мітка, три стани, `read(n)`, `setEncoding`, власне джерело.
+- **Writable** (2027-01-01): [03-writable-streams.md](computer-science/programming/js/node/core-concepts/streams/03-writable-streams.md) — черга, `false` і `drain`, `finish` і `close`, `cork`, власний приймач.
+- **`pipe` і `pipeline`** (2027-01-01): [04-piping-and-backpressure.md](computer-science/programming/js/node/core-concepts/streams/04-piping-and-backpressure.md) — протитиск крізь увесь ланцюг і мережу, помилки, розгалуження, чернетка й `rename`.
+- **Duplex і Transform** (2027-01-01): [05-duplex-and-transform.md](computer-science/programming/js/node/core-concepts/streams/05-duplex-and-transform.md) — дві половини, `done` і `flush`, стан між шматками, `compose`.
+- **Життя потоку** (2027-01-01): [06-stream-lifecycle-and-errors.md](computer-science/programming/js/node/core-concepts/streams/06-stream-lifecycle-and-errors.md) — машина станів, `destroy`, `finished`, скасування, термін бездіяльності, повтори.
+- **Кадри й розбір** (2027-01-01): [07-framing-and-parsing.md](computer-science/programming/js/node/core-concepts/streams/07-framing-and-parsing.md) — рядки, NDJSON, CSV, довжина попереду, великий JSON.
+- **Потоки як ітератори** (2027-01-01): [08-async-iteration-and-helpers.md](computer-science/programming/js/node/core-concepts/streams/08-async-iteration-and-helpers.md) — генератори-ланки, обмежена паралельність, злиття, пачки.
+- **Веб-потоки** (2027-01-01): [09-web-streams.md](computer-science/programming/js/node/core-concepts/streams/09-web-streams.md) — `ReadableStream`, замок, `pipeTo`, `tee`, переходи між світами.
+- **Збудувати самому** (2027-01-01): [10-build-your-own-streams.md](computer-science/programming/js/node/core-concepts/streams/10-build-your-own-streams.md) — мініатюрні `Readable`, `Writable`, `Transform`, `pipeline`.
+- **Швидкість і пам'ять** (2027-01-01): [11-stream-performance.md](computer-science/programming/js/node/core-concepts/streams/11-stream-performance.md) — ціна байта й шматка, вузьке місце, приховані копії, `arrayBuffers`.
+- **Потоки в роботі** (2027-01-01): [12-streams-in-practice.md](computer-science/programming/js/node/core-concepts/streams/12-streams-in-practice.md) — завантаження, `Range`, експорт, SSE, командний рядок, чужі програми.
+- **Перевірка й пошук вад** (2027-01-01): [13-testing-and-debugging-streams.md](computer-science/programming/js/node/core-concepts/streams/13-testing-and-debugging-streams.md) — усі розрізи, зламати кожну ланку, діагноз зависання, витоки.
+- **Проєкт: аналізатор журналів** (2027-01-01): [14-streams-project-log-analyzer.md](computer-science/programming/js/node/core-concepts/streams/14-streams-project-log-analyzer.md) — сталий підсумок, Місра — Гріс, гістограма, CLI, вісім тестів.
+
 ### React зсередини
 
 - **Статус:** повністю покрито (2027-01-01).

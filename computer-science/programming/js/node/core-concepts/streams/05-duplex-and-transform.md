@@ -1,320 +1,585 @@
-# Streams: Duplex і Transform
+# Duplex і Transform
 
-Приклади цієї нотатки — одна `async`-функція `main()`.
+Посередині конвеєра стоїть те, що водночас приймає й віддає. Якщо ці дві половини живуть окремо — це `Duplex`: телефон, сокет. Якщо друга народжується з першої — `Transform`: архіватор, шифр, розбирач. Різниця в один абзац документації, а наслідків на цілу нотатку: два буфери, два кінці, дві помилки й питання «чому перетворення зависло».
+
+Пов'язані нотатки: [04-piping-and-backpressure.md](04-piping-and-backpressure.md), [07-framing-and-parsing.md](07-framing-and-parsing.md), [08-async-iteration-and-helpers.md](08-async-iteration-and-helpers.md), [08 Мережа нижче HTTP](../08%20Мережа%20нижче%20HTTP.md), [[Потоки Node.js — зміст]].
+
+---
+
+## 1. Два потоки в одному об'єкті
+
+`Duplex` — це `Readable` і `Writable`, що ділять один об'єкт, і майже нічого більше. У нього **два** буфери, **дві** мітки, **два** кінці:
+
+| Половина читання | Половина запису |
+|---|---|
+| `readableHighWaterMark` | `writableHighWaterMark` |
+| `push`, `read`, `data` | `write`, `_write`, `drain` |
+| `end` | `finish` |
+| `readableObjectMode` | `writableObjectMode` |
+
+Кінець однієї половини не означає кінця другої. Клієнт сказав «я все» (`end()`) і ще читає відповідь — звичайна річ для TCP, і зветься вона напівзакритим з'єднанням. Опція `allowHalfOpen: false` цю свободу забирає: скінчилося читання — закриється й запис.
 
 ```js
-const { Duplex, Transform } = require("stream");
-const { pipeline } = require("stream/promises");
-const fs = require("fs");
-const fsPromises = require("fs/promises");
-const os = require("os");
-const path = require("path");
+import { createConnection, createServer } from "node:net";
 
-async function main() {
+const log = [];
+const server = createServer({ allowHalfOpen: true }, async (socket) => {
+  let question = "";
+  for await (const chunk of socket.iterator({ destroyOnReturn: false })) question += chunk;
+  log.push(`server: client finished asking: ${question}`);
+  socket.end(`answer to ${question}`);
+});
+await new Promise((done) => server.listen(0, done));
+const client = createConnection({ port: server.address().port });
+client.end("2+2");
+client.on("finish", () => log.push("client: my half is closed"));
+let answer = "";
+for await (const chunk of client) answer += chunk;
+log.push(`client: still could read: ${answer}`);
+console.log(log.join("\n"));
+server.close();
 ```
 
-## 1. Duplex — Readable і Writable одночасно, але незалежно
-
-Duplex має обидва інтерфейси, але це **два незалежні канали**: записане на вхід саме по собі не з'являється на виході (на відміну від Transform, розділ 2). Класичний приклад — TCP-сокет: ти пишеш запит серверу і читаєш відповідь, але це два різні потоки байтів.
-
-Щоб створити власний Duplex, реалізують обидві половини:
-
-- `_write(chunk, encoding, callback)` — що робити з записаними даними;
-- `_read(size)` — як віддавати дані читачеві (через `this.push(chunk)`, а `this.push(null)` — «даних більше не буде»).
-
-Нижче — «модель сервера»: вхідний канал збирає отримані команди, а вихідний незалежно віддає власну послідовність повідомлень:
-
-```js
-  class FakeServerConnection extends Duplex {
-    constructor(options) {
-      super({ ...options, readableObjectMode: true }); // кожне повідомлення — окремий chunk (пояснення нижче)
-      this.received = []; // вхідний канал — сюди йде те, що записали
-      this.outgoing = ["welcome", "status: ok", "bye"]; // вихідний канал — власні дані «сервера»
-    }
-    _write(chunk, encoding, callback) {
-      this.received.push(chunk.toString());
-      callback(); // підтверджуємо: готові приймати наступний chunk
-    }
-    _read() {
-      const next = this.outgoing.shift();
-      this.push(next === undefined ? null : next); // null — кінець вихідного каналу
-    }
-  }
-
-  const connection = new FakeServerConnection();
-  connection.write("GET /status");
-  connection.write("QUIT");
-  connection.end();
-
-  const readFromConnection = [];
-  for await (const chunk of connection) {
-    readFromConnection.push(chunk.toString());
-  }
-  console.log("read:", readFromConnection); // read: [ 'welcome', 'status: ok', 'bye' ]
-  console.log("written:", connection.received); // written: [ 'GET /status', 'QUIT' ]
+```text
+client: my half is closed
+server: client finished asking: 2+2
+client: still could read: answer to 2+2
 ```
 
-Записане (`GET /status`, `QUIT`) і прочитане (`welcome`, …) не пов'язані — це і є суть Duplex.
+## 2. Навіщо писати власний `Duplex`
 
-Навіщо `readableObjectMode: true`: у звичайному (байтовому) режимі Readable — це потік байтів без меж між повідомленнями, і сусідні `push()` можуть склеїтися в один chunk. Без цієї опції приклад виводить `[ 'welcome', 'status: okbye' ]`. В `objectMode` кожен `push()` — окремий chunk. У реальних протоколах (TCP) межі повідомлень задають самі — роздільником чи довжиною в заголовку.
-
-> [!warning] Пастка з попередньої версії прикладу
-> Раніше тут був Duplex, який у `_read` віддавав записані chunk'и, а коли їх не було — одразу викликав `push(null)`. Він працював лише тому, що всі `write()` відбулися **до** початку читання. Якщо ж читач підключиться раніше, `_read` побачить порожній буфер, завершить потік, і записане пізніше загубиться (перевірено: результат — порожній масив). Правило: `push(null)` означає «кінець назавжди», а не «зараз немає даних». Якщо даних поки немає — просто нічого не пуш, а коли з'являться — виклич `push()` пізніше. Якщо ж вихід має залежати від входу — це вже Transform.
-
-## 2. Transform — Duplex, де вхід стає виходом
-
-Transform — Duplex з ключовою відмінністю: те, що записано на вхід, після обробки з'являється на виході. Реалізують один метод `_transform(chunk, encoding, callback)`, у якому викликають `this.push(result)` (або передають результат другим аргументом: `callback(null, result)`). Так працюють `zlib.createGzip()` і `crypto.createCipheriv()` — дані проходять наскрізь, змінюючись по дорозі. (Практичний приклад шифрування колись був у `node/streams/encrypt-decrypt/`; він лишився лише в git-історії.)
+Рідко. Переважно — щоб **обгорнути** справжній двобічний канал: сокет, послідовний порт, дочірній процес. Найчастіше досить `Duplex.from({ readable, writable })`: зшити дві готові половини.
 
 ```js
-  class UppercaseTransform extends Transform {
-    _transform(chunk, encoding, callback) {
-      this.push(chunk.toString().toUpperCase()); // те, що push() тут, з'явиться на виході
-      callback(); // обов'язково — сигнал «готовий до наступного chunk'а» (розділ 4)
-    }
-  }
+import { spawn } from "node:child_process";
+import { Duplex, Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
-  const upperTransform = new UppercaseTransform();
-  upperTransform.write("hello, ");
-  upperTransform.write("this is a transform stream");
-  upperTransform.end();
-
-  let upperResult = "";
-  for await (const chunk of upperTransform) {
-    upperResult += chunk;
-  }
-  console.log("Transform result:", upperResult); // Transform result: HELLO, THIS IS A TRANSFORM STREAM
+const program = (command, ...args) => {
+  const child = spawn(command, args, { stdio: ["pipe", "pipe", "inherit"] });
+  return Duplex.from({ readable: child.stdout, writable: child.stdin });
+};
+const result = await pipeline(Readable.from(["pear\n", "apple\n", "pear\n", "fig\n"]), program("sort"), program("uniq", "-c"), async (output) => {
+  let text = "";
+  for await (const chunk of output) text += chunk;
+  return text.trim().split("\n").map((line) => line.trim());
+});
+console.log(result);
 ```
 
-Для простих випадків клас не потрібен — достатньо опцій конструктора:
-
-```js
-  const trimTransform = new Transform({
-    transform(chunk, encoding, callback) {
-      callback(null, chunk.toString().trim()); // другий аргумент callback — те саме, що push()
-    },
-  });
-  trimTransform.end("   padded text   ");
-  for await (const chunk of trimTransform) {
-    console.log(`trimmed: "${chunk}"`); // trimmed: "padded text"
-  }
+```text
+[ '1 apple', '1 fig', '2 pear' ]
 ```
 
-## 3. Transform у pipeline() — реальне застосування
+Програми Unix стали ланками нашого конвеєра: `sort` і `uniq` працюють в окремих процесах, протитиск іде крізь труби операційної системи.
 
-Transform природно вбудовується в `pipeline()` між Readable і Writable ([04-piping-and-backpressure.md](04-piping-and-backpressure.md)) — це головна причина, чому він існує як окремий тип.
+## 3. Transform: один шматок усередину, скільки завгодно назовні
 
-Приклад — розвернути кожен рядок файлу. Chunk'и не збігаються з рядками, тож потрібен той самий `leftover`, що й у [02-readable-streams.md](02-readable-streams.md), розділ 3, плюс `_flush` — метод, який викликається **один раз**, коли вхідні дані закінчилися, щоб доопрацювати залишок:
+Реалізують `_transform(chunk, encoding, done)` і, за потреби, `_flush(done)` — дописати наприкінці.
 
 ```js
-  const srcPath = path.join(os.tmpdir(), "streams-transform-src.txt");
-  const destPath = path.join(os.tmpdir(), "streams-transform-dest.txt");
-  await fsPromises.writeFile(srcPath, "line one\nline two\nline three"); // останній рядок без \n
+import { Transform } from "node:stream";
 
-  class ReverseLineTransform extends Transform {
-    constructor(options) {
-      super(options);
-      this.leftover = ""; // неповний рядок з попереднього chunk'а
-    }
-    _transform(chunk, encoding, callback) {
-      const lines = (this.leftover + chunk.toString()).split("\n");
-      this.leftover = lines.pop(); // остання, можливо неповна частина — «на потім»
-      for (const line of lines) {
-        this.push([...line].reverse().join("") + "\n"); // розворот рядка (прийом — String.md)
-      }
-      callback();
-    }
-    _flush(callback) {
-      if (this.leftover) {
-        this.push([...this.leftover].reverse().join("")); // без _flush останній рядок загубився б
-      }
-      callback();
-    }
-  }
+const feed = async (transform, chunks) => {
+  for (const chunk of chunks) transform.write(chunk);
+  transform.end();
+  return transform.toArray();
+};
+const object = (transform, flush) => new Transform({ objectMode: true, transform, flush });
 
-  await pipeline(
-    fs.createReadStream(srcPath, { encoding: "utf-8", highWaterMark: 5 }), // малий буфер — рядки гарантовано розрізані
-    new ReverseLineTransform(),
-    fs.createWriteStream(destPath),
-  );
-
-  console.log(await fsPromises.readFile(destPath, "utf-8"));
-  // eno enil
-  // owt enil
-  // eerht enil
+console.log("one to one: ", await feed(object((x, _, done) => done(null, x * 2)), [1, 2, 3]));
+console.log("one to many:", await feed(object(function (x, _, done) { for (let i = 0; i < x; i++) this.push(x); done(); }), [1, 2, 3]));
+console.log("filter:     ", await feed(object((x, _, done) => (x % 2 ? done(null, x) : done())), [1, 2, 3]));
+const sum = () => {
+  let total = 0;
+  return object((x, _, done) => ((total += x), done()), (done) => done(null, total));
+};
+console.log("many to one:", await feed(sum(), [1, 2, 3]));
 ```
 
-(Розворот рядка через `[...line]` — [String.md](../../../common/data-structures/String/String.md).)
+```text
+one to one:  [ 2, 4, 6 ]
+one to many: [ 1, 2, 2, 3, 3, 3 ]
+filter:      [ 1, 3 ]
+many to one: [ 6 ]
+```
 
-## 4. Чому callback() у _transform обов'язковий
+Чотири форми — і всі перетворення складаються з них. `done(null, value)` — скорочення для `push(value); done()`.
 
-Transform подає наступний chunk у `_transform` лише **після** того, як попередній виклик викликав `callback()` — це вбудований backpressure ([03-writable-streams.md](03-writable-streams.md), розділ 2). Якщо забути `callback()`, потік не впаде з помилкою — він просто **зависне** назавжди, чекаючи сигналу, що ніколи не прийде:
+## 4. Чому `done` обов'язковий і що він означає
+
+`done()` каже: «із цим шматком я закінчив, давай наступний». Не «я видав результат», а саме «готовий приймати». Із цього випливає все інше:
+
+- **Фільтр** викликає `done()` без значення. Забули — конвеєр стоїть на першому ж відкинутому шматку.
+- **Асинхронна робота** — `done` після неї. Порядок збережено: одночасно обробляється один шматок.
+- **Паралельна обробка** через звичайний `Transform` неможлива: саме `done` і є межею. Потрібне інше ([08-async-iteration-and-helpers.md](08-async-iteration-and-helpers.md)).
+
+Є й підступне: `done` викликано, але **вихід** не читають. `Transform` притримає виклик `_transform`, доки місце на виході не з'явиться, — і зупиниться вхід. Це правильний протитиск, але виглядає як зависання:
 
 ```js
-  const forgetfulTransform = new Transform({
-    transform(chunk, encoding, callback) {
-      this.push(chunk); // callback() забули
-    },
-  });
-  forgetfulTransform.write("first");
-  forgetfulTransform.write("second");
-  forgetfulTransform.end();
-  const stalled = await Promise.race([
-    new Promise((resolve) => forgetfulTransform.on("finish", () => resolve("finished"))),
-    new Promise((resolve) => setTimeout(() => resolve("still waiting after 100ms"), 100)),
-  ]);
-  console.log(stalled); // still waiting after 100ms — "finish" не настане ніколи
-  forgetfulTransform.destroy();
+import { once } from "node:events";
+import { PassThrough } from "node:stream";
 
-  await fsPromises.rm(srcPath, { force: true }); // прибирання
-  await fsPromises.rm(destPath, { force: true });
+const pass = new PassThrough({ highWaterMark: 10 });
+let accepted = 0;
+while (pass.write("x")) accepted++;
+const drained = await Promise.race([once(pass, "drain").then(() => "drained"), new Promise((done) => setTimeout(done, 50, "stuck"))]);
+console.log({ accepted, drained, waitingOutside: pass.readableLength, waitingInside: pass.writableLength });
+pass.resume();
+await once(pass, "drain");
+console.log("somebody reads: drained");
+```
+
+```text
+{
+  accepted: 18,
+  drained: 'stuck',
+  waitingOutside: 10,
+  waitingInside: 10
 }
-
-main().catch((err) => console.error("Demo failed:", err));
+somebody reads: drained
 ```
 
-Помилку з `_transform` повідомляють через `callback(err)` — тоді `pipeline()` знищить увесь ланцюжок і відхилить свій Promise.
+Запам'ятайте симптом: «`pipeline` не завершується, помилок немає» — шукайте `Transform`, виходу якого ніхто не читає, або `done`, якого не викликали.
 
-## Шпаргалка: чотири типи й що реалізувати
+## 5. `_flush` і стан між шматками
 
-| Тип | Реалізувати | Зв'язок входу й виходу |
+Перетворення з пам'яттю — найцікавіші. Між шматками живе хвіст, сума, словник, стан шифру. Три місця, де з ним помиляються:
+
+1. **Забути `_flush`** — останній рядок без `\n`, останню пачку, кінцівку gzip.
+2. **Створити стан поза фабрикою** — один на всі потоки: два клієнти змішали хвости.
+3. **Дозволити йому рости.** Рядок без кінця від зловмисника — хвіст на гігабайти. Потрібна межа.
+
+```js
+import { Transform } from "node:stream";
+
+const splitLines = ({ maxLength = 1000 } = {}) => {
+  let tail = "";
+  return new Transform({
+    readableObjectMode: true,
+    construct(done) {
+      this.setDefaultEncoding("utf8");
+      done();
+    },
+    decodeStrings: false,
+    transform(chunk, _, done) {
+      const lines = (tail + chunk).split("\n");
+      tail = lines.pop();
+      if (tail.length > maxLength) return done(new Error(`line is longer than ${maxLength}`));
+      for (const line of lines) this.push(line);
+      done();
+    },
+    flush(done) {
+      if (tail) this.push(tail);
+      done();
+    },
+  });
+};
+const run = async (options, ...chunks) => {
+  const lines = splitLines(options);
+  for (const chunk of chunks) lines.write(chunk);
+  lines.end();
+  return lines.toArray().catch((error) => error.message);
+};
+console.log(await run({}, "one\ntw", "o\nthr", "ee"));
+console.log(await run({ maxLength: 10 }, "x".repeat(8), "x".repeat(8)));
+```
+
+```text
+[ 'one', 'two', 'three' ]
+line is longer than 10
+```
+
+`readableObjectMode: true` за байтового входу — найпоширеніша форма розбирача: усередину текст, назовні готові рядки. Без цього прапорця сусідні рядки злилися б знову в байти. (Для байтового входу з кирилицею ще потрібен `StringDecoder`: [07-framing-and-parsing.md](07-framing-and-parsing.md).)
+
+## 6. Помилка в перетворенні
+
+`done(error)` знищує потік і випускає `error`. Виняток, кинутий **синхронно** всередині `_transform`, — гірший: він вилітає крізь `write()` до того, хто писав, а не стає подією. Тому ризиковане — у `try`:
+
+```js
+transform(line, _, done) {
+  let value;
+  try {
+    value = JSON.parse(line);
+  } catch (cause) {
+    return done(new Error(`bad line: ${line.slice(0, 50)}`, { cause }));
+  }
+  done(null, value);
+}
+```
+
+Чому не `try { done(null, JSON.parse(line)) } catch (e) { done(e) }`? Бо `done` запускає подальший код; якщо впаде **він**, ви викличете `done` удруге — `ERR_MULTIPLE_CALLBACK`.
+
+Інше питання — чи має один поганий рядок валити все. Часто краще: порахувати, записати до окремого файлу й іти далі, а падати, коли поганих більше за певну частку.
+
+## 7. Готові перетворення
+
+| Модуль | Потоки |
+|---|---|
+| `node:zlib` | `createGzip`, `createGunzip`, `createBrotliCompress`, `createZstdCompress` |
+| `node:crypto` | `createCipheriv`, `createDecipheriv`, `createHash`, `createHmac` |
+| `node:stream` | `PassThrough` |
+
+`PassThrough` нічого не робить — і цим корисний: точка спостереження (порахувати байти, виміряти час), розгалуження, місце, куди можна писати, поки справжній приймач ще не готовий.
+
+Порядок у ланцюгу має значення: **спершу стиснути, потім шифрувати**. Шифр робить дані випадковими на вигляд, і стискати стане нічого. (Виняток — коли зловмисник може підмішати власний текст поряд із секретом: тоді розмір стисненого видає вміст, і стиснення вимикають.)
+
+```js
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { Readable } from "node:stream";
+import { createGunzip, createGzip } from "node:zlib";
+
+const key = randomBytes(32);
+const iv = randomBytes(16);
+const cipher = () => createCipheriv("aes-256-ctr", key, iv);
+const size = async (...steps) => Buffer.concat(await steps.reduce((stream, step) => stream.pipe(step), Readable.from(["some text ".repeat(5000)], { objectMode: false })).toArray());
+const right = await size(createGzip(), cipher());
+const wrong = await size(cipher(), createGzip());
+console.log("gzip then encrypt under 1 kB:", right.length < 1000, "| encrypt then gzip over 50 kB:", wrong.length > 50_000);
+const back = Buffer.concat(await Readable.from([right], { objectMode: false }).pipe(createDecipheriv("aes-256-ctr", key, iv)).pipe(createGunzip()).toArray());
+console.log("restored:", back.length, back.subarray(0, 9).toString());
+```
+
+```text
+gzip then encrypt under 1 kB: true | encrypt then gzip over 50 kB: true
+restored: 50000 some text
+```
+
+## 8. Зібрати кілька в один: `compose`
+
+Ланцюг із трьох кроків хочеться назвати одним іменем і вживати як одну ланку. `stream.compose(a, b, c)` повертає `Duplex`: пишете в нього — потрапляє в `a`, читаєте — з `c`. Помилка всередині стане помилкою складеного.
+
+```js
+import { Readable, compose } from "node:stream";
+
+const words = async function* (source) {
+  for await (const chunk of source) yield* String(chunk).split(" ");
+};
+const long = async function* (source) {
+  for await (const word of source) if (word.length > 4) yield word;
+};
+const upper = async function* (source) {
+  for await (const word of source) yield word.toUpperCase();
+};
+const longWords = () => compose(words, long, upper);
+console.log(await Readable.from(["a stream flows", "under the bridge"]).pipe(longWords()).toArray());
+```
+
+```text
+[ 'STREAM', 'FLOWS', 'UNDER', 'BRIDGE' ]
+```
+
+## 9. Пастка: `for await` закриває обидві половини
+
+У першому розділі сервер читав запитання через `socket.iterator({ destroyOnReturn: false })`, а не просто `for await (… of socket)`. Чому? Бо ітератор, закінчивши, **знищує весь об'єкт** — а разом із читанням і запис, якого ще не було.
+
+```js
+import { once } from "node:events";
+import { createConnection, createServer } from "node:net";
+
+const ask = async (read) => {
+  const server = createServer({ allowHalfOpen: true }, async (socket) => {
+    for await (const _ of read(socket));
+    if (!socket.destroyed) socket.end("answer");
+  });
+  server.listen(0);
+  await once(server, "listening");
+  const client = createConnection({ port: server.address().port });
+  client.end("question");
+  const answer = (await client.toArray()).join("");
+  server.close();
+  return answer || "nothing";
+};
+console.log("for await of socket:    ", await ask((socket) => socket));
+console.log("destroyOnReturn: false: ", await ask((socket) => socket.iterator({ destroyOnReturn: false })));
+```
+
+```text
+for await of socket:     nothing
+destroyOnReturn: false:  answer
+```
+
+Для файлу ця поведінка бажана: прочитали — закрили. Для двобічного каналу — ні. Із HTTP такої біди немає: там `request` і `response` — **різні** об'єкти, хоча сокет під ними один.
+
+## 10. Дві мітки й вибір режиму
+
+Половини Transform налаштовують окремо, і це має сенс, бо одиниці різні: на вході байти, на виході об'єкти.
+
+```js
+new Transform({
+  writableHighWaterMark: 256 * 1024,
+  readableObjectMode: true,
+  readableHighWaterMark: 100,
+  transform,
+});
+```
+
+Як міркувати про вихідну мітку: скільки готових результатів готові тримати, поки приймач зайнятий? Розбирач, що з одного шматка робить тисячу рядків, перевищить будь-яку мітку — **усередині одного** `_transform` його ніхто не спинить. Протитиск діє між викликами. Тому справжня стеля пам'яті — не мітка, а «найбільше, що може народитися з одного шматка». Якщо це багато (розпакування «бомби»: кілобайт стає гігабайтом), перетворення треба писати генератором: кожен `yield` чекає на споживача.
+
+```js
+import { Readable, Transform, Writable, compose } from "node:stream";
+import { pipeline } from "node:stream/promises";
+
+const run = async (makeExpand) => {
+  let made = 0;
+  let taken = 0;
+  let ahead = 0;
+  const slow = new Writable({
+    objectMode: true,
+    write(x, _, done) {
+      taken++;
+      ahead = Math.max(ahead, made - taken);
+      setImmediate(done);
+    },
+  });
+  await pipeline(Readable.from([1000]), makeExpand(() => made++), slow);
+  return ahead;
+};
+const asTransform = (count) =>
+  new Transform({
+    objectMode: true,
+    transform(n, _, done) {
+      for (let i = 0; i < n; i++) this.push(count());
+      done();
+    },
+  });
+const asGenerator = (count) =>
+  async function* (source) {
+    for await (const n of source) for (let i = 0; i < n; i++) yield count();
+  };
+console.log("Transform ran ahead by about 1000:", (await run(asTransform)) > 900);
+console.log("generator ran ahead by under 50:  ", (await run(asGenerator)) < 50);
+```
+
+```text
+Transform ran ahead by about 1000: true
+generator ran ahead by under 50:   true
+```
+
+## Ключовий приклад: замінити слово в потоці
+
+Замінити кожне `cat` на `dog`. Підступ: слово може лягти на межу шматків — `ca` + `t`.
+
+**Спосіб 1 — `replaceAll` у кожному шматку.** Межу пропустить.
+
+**Спосіб 2 — тримати хвіст** довжиною `слово − 1`: коротший не може містити цілого збігу, довший не потрібен.
+
+**Спосіб 3 — по рядках**, якщо формат рядковий: межа рядка природна, а слово через неї не переходить.
+
+```js
+import { Transform } from "node:stream";
+
+const naive = () => new Transform({ transform: (chunk, _, done) => done(null, String(chunk).replaceAll("cat", "dog")) });
+const replace = (from, to) => {
+  let tail = "";
+  return new Transform({
+    transform(chunk, _, done) {
+      const parts = (tail + chunk).split(from);
+      const last = parts.pop();
+      const keep = Math.min(from.length - 1, last.length);
+      tail = last.slice(last.length - keep);
+      done(null, [...parts, last.slice(0, last.length - keep)].join(to));
+    },
+    flush(done) {
+      done(null, tail);
+    },
+  });
+};
+const run = async (transform, text, size) => {
+  for (let i = 0; i < text.length; i += size) transform.write(text.slice(i, i + size));
+  transform.end();
+  return Buffer.concat(await transform.toArray()).toString();
+};
+const text = "cat, concatenate, caca-cat!";
+console.log(await run(naive(), text, 4));
+const results = new Set();
+for (let size = 1; size <= text.length; size++) results.add(await run(replace("cat", "dog"), text, size));
+console.log([...results], results.size === 1 && [...results][0] === text.replaceAll("cat", "dog"));
+```
+
+```text
+dog, condogenate, caca-cat!
+[ 'dog, condogenate, caca-dog!' ] true
+```
+
+Останній рядок — найважливіший **спосіб перевірки** потокового коду: пропустити той самий вхід шматками **кожного** розміру й вимагати однакового результату.
+
+**Урок:** потокове перетворення правильне, якщо результат не залежить від того, де порізали.
+
+## Кілька способів зрозуміти
+
+- **Duplex — двосмугова дорога**, Transform — об'їзд через автомийку: заїхав брудний, виїхав чистий, той самий.
+- **Перекладач-синхроніст** — Transform зі станом: мусить притримати початок речення, доки не почує дієслова, і договорити, коли промовець замовк (`flush`).
+- **Функція над послідовністю.** Transform — це `map`, `filter`, `flatMap`, `reduce`, розтягнуті в часі.
+
+## Передбачте
+
+1. `done(null, null)`.
+
+*Міркування:* `null` — кінець читання. Об'єктний потік не може передати `null` як значення.
+
+2. `push` після `push(null)`.
+
+*Міркування:* `ERR_STREAM_PUSH_AFTER_EOF`.
+
+3. Gzip зробив із 64 КіБ шматок на 200 байтів. Хто тепер повільний?
+
+*Міркування:* за байтами приймач отримує в 300 разів менше: вузьке місце — процесор у gzip.
+
+4. `Transform`, що збирає **все** й віддає в `flush`.
+
+*Міркування:* законно (сортування, підсумок), але потоковість утрачено: пам'ять знову = дані.
+
+## Типові помилки
+
+| Помилка | Наслідок | Як правильно |
 |---|---|---|
-| Readable | `_read(size)` | — (лише вихід) |
-| Writable | `_write(chunk, enc, cb)` (+ `_final(cb)`) | — (лише вхід) |
-| Duplex | `_read` + `_write` | незалежні канали |
-| Transform | `_transform(chunk, enc, cb)` (+ `_flush(cb)`) | вихід = перетворений вхід |
+| Фільтр без `done()` | зависання | `done()` завжди |
+| Хвіст без `flush` | утрачено останнє | `flush` |
+| Спільний стан | змішані клієнти | фабрика |
+| `done` двічі | `ERR_MULTIPLE_CALLBACK` | `return done(…)` |
+| Один `Transform` двом конвеєрам | `write after end` | новий щоразу |
 
-## Підсумок
+## Шпаргалка
 
-- Duplex — одночасно Readable і Writable, але як два незалежні канали (TCP-сокет): записане не з'являється на виході автоматично.
-- `push(null)` у `_read` означає «кінець назавжди»; порожній буфер — не привід завершувати потік.
-- Transform — Duplex, де вхід через `_transform` + `push()` (або `callback(null, data)`) стає виходом; так побудовані `zlib` і `crypto`-потоки.
-- Для простих трансформацій клас не потрібен — `new Transform({ transform() {...} })` або async-генератор у `pipeline()`.
-- `_flush(callback)` викликається один раз наприкінці — місце доопрацювати залишок (та сама проблема розрізаних chunk'ів, що й у Readable).
-- `callback()` у `_transform` обов'язковий: без нього потік не падає, а тихо зависає; помилку передають як `callback(err)`.
-- Transform природно вставляється в середину `pipeline()` — тому це найпоширеніший на практиці тип власного потоку.
+- Duplex: два буфери, два кінці. Transform: вхід → вихід.
+- `done()` = «готовий до наступного».
+- `readableObjectMode` для розбирачів.
+- Перевірка: усі розміри шматка → один результат.
 
 ## Задачі для закріплення
 
-17 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в Node.js 24; `fs` — `node:fs`, `fsp` — `node:fs/promises`, `dir` — порожня тимчасова директорія, `path`, `os`, `stream`, `events` — відповідні `node:`-модулі.
-
 ### Рівень 1. Основи
 
-**1.** Простий `Transform`: верхній регістр.
+**1.** Наведіть по прикладу `Duplex` і `Transform` і поясніть різницю одним реченням.
 
-```node
-(async () => { const up = new Transform({ transform(c, e, cb) { cb(null, c.toString().toUpperCase()); } }); const out = []; for await (const c of Readable.from(['ab', 'cd']).pipe(up)) out.push(c.toString()); return out; })()
+**2.** Скільки буферів у `Transform`?
+
+**3.** Що виведе?
+
+```js
+import { Transform } from "node:stream";
+
+const pairs = new Transform({
+  objectMode: true,
+  transform(x, _, done) {
+    if (this.held === undefined) this.held = x;
+    else {
+      this.push([this.held, x]);
+      this.held = undefined;
+    }
+    done();
+  },
+  flush(done) {
+    done(null, this.held === undefined ? undefined : [this.held]);
+  },
+});
+for (const x of [1, 2, 3, 4, 5]) pairs.write(x);
+pairs.end();
+console.log(await pairs.toArray());
 ```
 
-**2.** Що станеться, якщо не викликати `callback()` у `_transform`?
+**4.** Навіщо `PassThrough`, якщо він нічого не робить?
 
-```node
-(async () => { let calls = 0; const t = new Transform({ transform(c, e, cb) { calls++; } }); t.write('a'); t.write('b'); t.end(); await new Promise(r => setTimeout(r, 30)); return [calls, t.writableFinished]; })()
+### Рівень 2. Розуміння
+
+**5.** Чому фільтр, що забув `done()` для відкинутих, працює на тестах, де нічого не відкидають?
+
+**6.** Чому шифрують після стиснення, а не навпаки?
+
+**7.** `throw` усередині `_transform` — куди потрапить помилка?
+
+```js
+import { Transform } from "node:stream";
+
+const bad = new Transform({ transform() { throw new Error("oops"); } });
+bad.on("error", (error) => console.log("event:", error.message));
+try {
+  bad.write("x");
+} catch (error) {
+  console.log("thrown at the writer:", error.message);
+}
 ```
 
-**3.** Що дає `this.push` у `transform` для розбиття одного чанка на кілька?
+**8.** Чому один екземпляр `Transform` не можна вжити у двох послідовних `pipeline`?
 
-```node
-(async () => { const split = new Transform({ transform(c, e, cb) { for (const ch of c.toString()) this.push(ch); cb(); } }); const out = []; for await (const c of Readable.from(['abc']).pipe(split)) out.push(c.toString()); return out; })()
+### Рівень 3. Застосування
+
+**9.** Напишіть перетворення, що пропускає не більш як `limit` байтів, а далі падає.
+
+```js
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+
+const atMost = (limit) => {
+  let bytes = 0;
+  return new Transform({
+    transform(chunk, _, done) {
+      bytes += chunk.length;
+      done(bytes > limit ? Object.assign(new Error(`more than ${limit} bytes`), { code: "TOO_LARGE" }) : null, chunk);
+    },
+  });
+};
+const size = async (stream) => Buffer.concat(await Array.fromAsync(stream)).length;
+const source = (n) => Readable.from(Array.from({ length: n }, () => Buffer.alloc(100)));
+console.log(await pipeline(source(3), atMost(500), size));
+console.log(await pipeline(source(9), atMost(500), size).catch((error) => error.code));
 ```
 
-**4.** Що робить `flush` (завершальний чанк)?
+**10.** Зробіть `throttle(bytesPerSecond)`.
 
-```node
-(async () => { const t = new Transform({ transform(c, e, cb) { cb(null, c); }, flush(cb) { this.push('!END'); cb(); } }); const out = []; for await (const c of Readable.from(['a']).pipe(t)) out.push(c.toString()); return out; })()
+```js
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+
+const throttle = (bytesPerSecond) => {
+  const start = performance.now();
+  let bytes = 0;
+  return new Transform({
+    transform(chunk, _, done) {
+      bytes += chunk.length;
+      const due = start + (bytes / bytesPerSecond) * 1000;
+      setTimeout(done, Math.max(0, due - performance.now()), null, chunk);
+    },
+  });
+};
+const start = performance.now();
+await pipeline(Readable.from(Array.from({ length: 10 }, () => Buffer.alloc(1000))), throttle(50_000), async (source) => {
+  for await (const _ of source);
+});
+const ms = performance.now() - start;
+console.log("10 kB at 50 kB/s took about 200 ms:", ms > 190 && ms < 300);
 ```
 
-**5.** Лічильник рядків через Transform із flush.
-
-```node
-(async () => { let rest = '', n = 0; const t = new Transform({ transform(c, e, cb) { rest += c; const p = rest.split('\n'); rest = p.pop(); n += p.length; cb(); }, flush(cb) { if (rest) n++; cb(null, String(n)); } }); const out = []; for await (const c of Readable.from(['a\nb', '\nc\nd']).pipe(t)) out.push(c.toString()); return out; })()
-```
-
-### Рівень 2. Деталі й поведінка
-
-**6.** Transform в `objectMode`: парсинг JSON-рядків.
-
-```node
-(async () => { const t = new Transform({ readableObjectMode: true, transform(c, e, cb) { try { cb(null, JSON.parse(c)); } catch (err) { cb(err); } } }); const out = []; for await (const o of Readable.from(['{"a":1}', '{"a":2}']).pipe(t)) out.push(o.a); return out; })()
-```
-
-**7.** Що станеться, якщо `callback(err)` у `transform`?
-
-```node
-(async () => { const t = new Transform({ transform(c, e, cb) { cb(new Error('bad')); } }); const p = events.once(t, 'error'); t.write('x'); const [e] = await p; return [e.message, t.destroyed]; })()
-```
-
-**8.** `PassThrough`: передає дані без змін.
-
-```node
-(async () => { const p = new PassThrough(); p.end('same'); let s = ''; for await (const c of p) s += c; return s; })()
-```
-
-**9.** Duplex: незалежні вхід і вихід.
-
-```node
-(async () => { const log = []; const d = new Duplex({ read() { this.push('from-read'); this.push(null); }, write(c, e, cb) { log.push(c.toString()); cb(); } }); d.write('to-write'); d.end(); let out = ''; for await (const c of d) out += c; await new Promise(r => setTimeout(r, 10)); return [out, log]; })()
-```
-
-**10.** Чи залежить вихід Duplex від входу?
-
-```node
-(async () => { const d = new Duplex({ read() { this.push('A'); this.push(null); }, write(c, e, cb) { cb(); } }); d.end('ignored'); let o = ''; for await (const c of d) o += c; return o; })()
-```
-
-### Рівень 3. Нюанси та пастки
-
-**11.** Сокет TCP — приклад Duplex: ехо-сервер через `pipe`.
-
-```node
-(async () => { const net = process.getBuiltinModule('node:net'); const srv = net.createServer((s) => s.pipe(s)); await new Promise(r => srv.listen(0, r)); const c = net.connect(srv.address().port); c.end('ping'); let out = ''; for await (const d of c) out += d; srv.close(); return out; })()
-```
-
-**12.** Transform, що фільтрує рядки за підрядком.
-
-```node
-(async () => { const f = new Transform({ objectMode: true, transform(c, e, cb) { const s = c.toString(); cb(null, s.includes('err') ? s : null); } }); const out = []; for await (const c of Readable.from(['info a', 'err b', 'ok', 'err c']).pipe(f)) out.push(c.toString()); return out; })()
-```
-
-**13.** Transform: накопичення суми чисел потоку та видача у `flush`.
-
-```node
-(async () => { let sum = 0; const t = new Transform({ readableObjectMode: true, writableObjectMode: true, transform(n, e, cb) { sum += n; cb(); }, flush(cb) { cb(null, sum); } }); const out = []; for await (const s of Readable.from([1, 2, 3, 4]).pipe(t)) out.push(s); return out; })()
-```
-
-**14.** Ланцюжок двох Transform у `pipeline` із гз-стисненням та розпакуванням — чи збігаються дані?
-
-```node
-(async () => { const zlib = process.getBuiltinModule('node:zlib'); const chunks = []; await sp.pipeline(Readable.from(['hello ', 'world']), zlib.createGzip(), zlib.createGunzip(), new Writable({ write(c, e, cb) { chunks.push(c.toString()); cb(); } })); return chunks.join(''); })()
-```
-
-**15.** Transform із затримкою та backpressure: чи зберігається порядок?
-
-```node
-(async () => { const t = new Transform({ transform(c, e, cb) { setTimeout(() => cb(null, c), Math.random() * 5); } }); const out = []; for await (const c of Readable.from(['1', '2', '3', '4']).pipe(t)) out.push(c.toString()); return out; })()
-```
-
-### Рівень 4. Практика
-
-**16.** Які методи реалізують для кожного типу потоку?
-
-**17.** Чому `callback()` у `_transform` обов'язковий?
+**11.** Чому розпакування `gzip` від користувача без межі небезпечне, хоча вхід обмежено 1 МБ?
 
 ### Відповіді
 
-1. `['ABCD']`
-2. `[1, false]`
-3. `['abc']`
-4. `['a!END']`
-5. `['4']`
-6. `[1, 2]`
-7. `['bad', true]`
-8. `'same'`
-9. `['from-read', ['to-write']]`
-10. `'A'`
-11. `'ping'`
-12. `['err b', 'err c']`
-13. `[10]`
-14. `'hello world'`
-15. `['1', '2', '3', '4']`
-16. Readable — `_read` (або `read` в опціях); Writable — `_write` (`_writev`, `_final`); Duplex — обидва; Transform — `_transform` (і `_flush`)
-17. Він сигналізує, що поточний чанк оброблено; без нього потік не візьме наступний чанк і зависне
+1. Сокет і gzip: у `Duplex` прочитане не залежить від записаного, у `Transform` — зроблене з нього.
+
+2. Два: на вхід і на вихід, кожен зі своєю міткою. Тому ланка додає до пам'яті конвеєра обидва.
+
+3. `[ [ 1, 2 ], [ 3, 4 ], [ 5 ] ]` — без `flush` п'ятірка зникла б.
+
+4. Виміряти, розгалузити, дати місце, куди писати, поки приймач не готовий, і перетворити «пишуть» на «читають».
+
+5. `done` викликається лише на гілці «пропустити». Перший відкинутий шматок зупинить конвеєр назавжди, без помилки.
+
+6. Стиснення живе з повторів, а шифр їх прибирає. Виняток — коли розмір стисненого може видати секрет.
+
+7. `thrown at the writer: oops` — до того, хто писав, а не в подію. Тому `try/catch` і `done(error)`.
+
+8. Після першого він закінчений і знищений. Тримайте фабрику — функцію, що створює новий.
+
+9. Вивід:
+
+   ```text
+   300
+   TOO_LARGE
+   ```
+
+   Рахує **до** передавання далі, тож зайве не пройде. Потрібне для кожного завантаження від користувача.
+
+10. `10 kB at 50 kB/s took about 200 ms: true` — рахує від спільного початку, а не «пауза на шматок», тому похибки таймера не накопичуються. Протитиск зробить решту: джерело сповільниться саме.
+
+11. Мегабайт стисненого може стати гігабайтом. Межу ставлять **після** розпакування: `pipeline(req, createGunzip(), atMost(limit), …)`.
