@@ -1,12 +1,16 @@
 # Mediator — патерн «посередник»
 
+У небі над аеропортом двадцять літаків. Якби кожен пілот домовлявся з кожним, вийшло б 190 розмов, і ніхто не бачив би картини цілком. Тому пілоти говорять лише з диспетчером, а він вирішує, хто сідає першим. Складність не зникла — вона **зібрана в одному місці**, де її видно. Mediator робить те саме з частинами програми.
+
+Пов'язані нотатки: [observer](observer.md), [facade](facade.md), [command](command.md), [state](state.md), [[18 Саги, outbox та ідемпотентність]], [[Патерни — зміст]].
+
+---
+
 ## 1. Що таке Mediator
 
 Mediator — поведінковий патерн: частини не звертаються одна до одної напряму, а повідомляють **посередника**, і вже він вирішує, що має статися далі. Правила взаємодії збираються в одному місці.
 
-Коли корисно: форма, де поля впливають одне на одне; кімната чату; кілька віджетів на сторінці; літаки й диспетчер.
-
-Пов'язані нотатки: [observer](observer.md), [facade](facade.md), [command](command.md), [state](state.md), [[Патерни — зміст]].
+Ключове слово — **взаємодії**. У кожної частини є своя робота (поле тримає текст, літак летить), і є правила, які не належать жодній із них окремо: «якщо змінилася країна, місто треба вибрати наново». Куди записати таке правило? У полі країни йому не місце: країна не мусить знати про місто. У полі міста — теж. Це правило **про двох**, і посередник — дім для таких правил.
 
 ## 2. Проблема: кожен знає кожного
 
@@ -25,6 +29,24 @@ console.log([3, 5, 10, 20].map((n) => `${n} parts: ${links(n)} links direct, ${n
 ```
 
 Поле «Країна» очищає «Місто», «Місто» вмикає «Доставку», «Доставка» перераховує «Суму», а «Сума» вмикає кнопку. Жодне поле не можна використати окремо, а відповісти «що станеться, коли змінити країну?» можна, лише прочитавши всі п'ять.
+
+Число зв'язків — не найгірше. Гірше те, що реакції **чіпляються** одна за одну: змінили країну, вона змінила місто, місто змінило доставку. А якщо доставка колись змінить країну («самовивіз лише в Україні»), вийде коло:
+
+```js
+const a = { value: 0, set(v) { this.value = v; if (b.value !== v) b.set(v + 1); } };
+const b = { value: 0, set(v) { this.value = v; if (a.value !== v) a.set(v + 1); } };
+try {
+  a.set(1);
+} catch (e) {
+  console.log(e.name);
+}
+```
+
+```text
+RangeError
+```
+
+Кожен окремо поводиться розумно («якщо сусід інший, вирівняй його»), разом вони не спиняться ніколи. Помилки немає в жодній із частин — вона **між** ними, тому її й шукають годинами.
 
 ## 3. Реалізація: форма
 
@@ -77,7 +99,44 @@ false false
 
 У React ту саму роль грає **спільний батько**: діти кличуть `onChange`, а він тримає стан і вирішує («підняти стан»).
 
-## 4. Кімната чату
+Порядок тут гарантований: спершу правило поля, потім одне перерахування кнопки. Поля не сповіщають одне одного, тож ланцюга реакцій немає, і кола не буде.
+
+## 4. Дві форми посередника: правила й перерахування
+
+У `createCheckoutForm` працюють два різні механізми, і їх корисно бачити окремо.
+
+**Реакція на зміну**: «коли країна змінилася, очисти місто». Записують, *що зробити*. Легко забути одну з причин: місто треба чистити ще й тоді, коли змінили мову.
+
+**Перерахування**: «кнопка ввімкнена, якщо все заповнено». Записують, *яким має бути підсумок*, і рахують його наново після будь-якої зміни. Забути причину неможливо, бо причин не перелічують.
+
+Звідси порада: **усе, що можна вивести з інших даних, виводьте**, а реакції лишайте для того, що вивести не можна. Та сама форма, переписана майже без реакцій:
+
+```js
+const cities = { UA: ["Kyiv", "Lviv"], PL: ["Krakow"] };
+const view = ({ country, city, agree }) => {
+  const options = cities[country] ?? [];
+  const chosen = options.includes(city) ? city : "";
+  return { options, city: chosen, canSubmit: Boolean(chosen && agree) };
+};
+const createForm = (onChange) => {
+  let data = { country: "", city: "", agree: false };
+  return { set(patch) { data = { ...data, ...patch }; onChange(view(data)); } };
+};
+const form = createForm((v) => console.log(v));
+form.set({ country: "UA" });
+form.set({ city: "Lviv", agree: true });
+form.set({ country: "PL" });
+```
+
+```text
+{ options: [ 'Kyiv', 'Lviv' ], city: '', canSubmit: false }
+{ options: [ 'Kyiv', 'Lviv' ], city: 'Lviv', canSubmit: true }
+{ options: [ 'Krakow' ], city: '', canSubmit: false }
+```
+
+Рядка «очисти місто» немає зовсім: Львова немає серед польських міст, тож він просто не дійсний. Повернете `UA` — вибір повернеться. Це та сама думка, що стоїть за React: стан у спільного батька, решта — функція від нього.
+
+## 5. Кімната чату
 
 ```js
 class Room {
@@ -86,7 +145,12 @@ class Room {
     if (this.#members.has(user.name)) throw new Error("name is taken");
     this.#members.set(user.name, user);
     return {
-      say: (text) => this.#deliver(user, [...this.#members.values()].filter((m) => m !== user), text),
+      say: (text) =>
+        this.#deliver(
+          user,
+          [...this.#members.values()].filter((m) => m !== user),
+          text,
+        ),
       whisper: (to, text) => this.#deliver(user, [this.#members.get(to)].filter(Boolean), text),
       leave: () => this.#members.delete(user.name),
     };
@@ -96,7 +160,11 @@ class Room {
     return to.length;
   }
 }
-const user = (name, blocked) => ({ name, blocked, receive: (from, text) => console.log(`${name} ← ${from}: ${text}`) });
+const user = (name, blocked) => ({
+  name,
+  blocked,
+  receive: (from, text) => console.log(`${name} ← ${from}: ${text}`),
+});
 const room = new Room();
 const ann = room.join(user("Ann"));
 room.join(user("Bo", new Set(["Eve"])));
@@ -115,7 +183,9 @@ Bo ← Ann: secret
 
 Блокування, історія, межа частоти — усе додається в кімнаті, а учасники лишаються простими. І жоден не має посилання на іншого.
 
-## 5. Шина команд
+Зауважте, що `join` повертає **обмежений** об'єкт: сказати, шепнути, вийти. Учасник не отримує всієї кімнати й не може вигнати іншого. Посередник — зручне місце й для таких меж.
+
+## 6. Шина команд
 
 На сервері посередником звуть об'єкт, що зводить команду з **одним** обробником і накладає спільне:
 
@@ -154,7 +224,9 @@ unauthorized
 
 Ціна: за викликом `bus.send({ type })` не перейти до визначення одним клацанням. У невеликому проєкті звичайний імпорт функції кращий.
 
-## 6. Mediator, Observer, Facade
+Проміжні шари (`log`, `auth`) — це [chain of responsibility](chain-of-responsibility.md), а сама команда — [command](command.md). Посередник тут найпростіший: він лише знаходить адресата. Чому тоді не прямий виклик? Бо шина дає **одну точку**, крізь яку проходить усе: журнал, права, транзакція, повтор. Якщо спільного немає, шина — зайвий поворот.
+
+## 7. Mediator, Observer, Facade
 
 | | Хто знає про кого | Хто вирішує |
 |---|---|---|
@@ -164,7 +236,59 @@ unauthorized
 
 Коли реакції **незалежні** (лист, статистика) — події. Коли це **узгоджений процес** із порядком і умовами — посередник: інакше сценарій розсипається по підписниках, і ніде не видно його цілим. Ті самі два підходи між сервісами звуть **хореографією** й **оркестрацією**.
 
-## 7. Небезпека: він знає все
+## 8. Процес у часі: оркестратор
+
+Найкорисніший посередник у серверному коді веде **процес**, що триває хвилини або дні: оплатили → зарезервували → відправили. Події приходять із різних боків, іноді не по порядку, іноді двічі, а програма може перезапуститися посередині. Отже, стан процесу має бути явним і записаним:
+
+```js
+const createProcess = (store, send) => {
+  const rules = {
+    new: { orderPlaced: (p, e) => [{ ...p, step: "awaitingPayment", sum: e.sum }, [["charge", e.sum]]] },
+    awaitingPayment: {
+      paid: (p) => [{ ...p, step: "awaitingStock" }, [["reserve"]]],
+      paymentFailed: (p) => [{ ...p, step: "cancelled" }, [["notify", "payment failed"]]],
+    },
+    awaitingStock: {
+      reserved: (p) => [{ ...p, step: "done" }, [["ship"]]],
+      outOfStock: (p) => [{ ...p, step: "cancelled" }, [["refund", p.sum], ["notify", "out of stock"]]],
+    },
+    done: {},
+    cancelled: {},
+  };
+  return (event) => {
+    const process = store.get(event.order) ?? { step: "new" };
+    const rule = rules[process.step][event.type];
+    if (!rule) return `${event.type} ignored in ${process.step}`;
+    const [next, commands] = rule(process, event);
+    store.set(event.order, next);
+    commands.forEach((c) => send(event.order, ...c));
+    return next.step;
+  };
+};
+const sent = [];
+const handle = createProcess(new Map(), (order, ...c) => sent.push(c.join(" ")));
+for (const e of [
+  { order: 1, type: "orderPlaced", sum: 500 },
+  { order: 1, type: "paid" },
+  { order: 1, type: "paid" },
+  { order: 1, type: "outOfStock" },
+]) console.log(handle(e));
+console.log(sent);
+```
+
+```text
+awaitingPayment
+awaitingStock
+paid ignored in awaitingStock
+cancelled
+[ 'charge 500', 'reserve', 'refund 500', 'notify out of stock' ]
+```
+
+Повторне `paid` не зарезервувало товар удруге: у стані `awaitingStock` такої події немає. Це посередник, складений зі [state](state.md) і [command](command.md). Одне не показано: запис стану й відправлення команд мають бути **неподільні**, інакше падіння між ними загубить команду; для цього є outbox.
+
+Порівняйте з хореографією, де склад сам слухає «оплачено», а доставка — «зарезервовано». Додати нового слухача там легше, але відповіді на питання «де зараз замовлення 1 і що буде далі?» не має ніхто.
+
+## 9. Небезпека: він знає все
 
 Складність не зникає, а переїжджає. Щоб посередник не став звалищем:
 
@@ -172,7 +296,148 @@ unauthorized
 - координація в ньому, розрахунки — у чистих функціях;
 - частини надсилають **що сталося** (`countryChanged`), а не що робити (`clearCity`).
 
-## Підсумок
+## Ключовий приклад: два фільтри й список
+
+Є вибір категорії, поле пошуку, список товарів і лічильник. Зміна категорії скидає пошук.
+
+```js
+const goods = [
+  { name: "green tea", kind: "drink" },
+  { name: "black tea", kind: "drink" },
+  { name: "tea pot", kind: "dish" },
+];
+```
+
+**Спосіб 1. Частини знають одна одну.**
+
+```js
+const list = {
+  show(kind, text) {
+    this.rows = goods.filter((g) => g.kind === kind && g.name.includes(text)).map((g) => g.name);
+    counter.set(this.rows.length);
+  },
+};
+const counter = {
+  set(n) {
+    this.text = `found ${n}`;
+  },
+};
+const search = {
+  text: "",
+  set(t) {
+    this.text = t;
+    list.show(category.kind, t);
+  },
+};
+const category = {
+  kind: "drink",
+  set(k) {
+    this.kind = k;
+    search.text = "";
+    list.show(k, "");
+  },
+};
+search.set("green");
+console.log(list.rows, counter.text);
+category.set("dish");
+console.log(list.rows, counter.text);
+```
+
+```text
+[ 'green tea' ] found 1
+[ 'tea pot' ] found 1
+```
+
+Працює, але `list` не можна показати без `counter`, а `category` знає і про пошук, і про список.
+
+**Спосіб 2. Події між частинами.**
+
+```js
+const listeners = {};
+const on = (type, f) => (listeners[type] ??= []).push(f);
+const emit = (type, data) => (listeners[type] ?? []).forEach((f) => f(data));
+const state = { kind: "drink", text: "" };
+let shown = 0;
+const render = () => {
+  shown++;
+  return goods
+    .filter((g) => g.kind === state.kind && g.name.includes(state.text))
+    .map((g) => g.name);
+};
+on("category", (k) => {
+  state.kind = k;
+  emit("search", "");
+});
+on("search", (t) => {
+  state.text = t;
+});
+on("category", render);
+on("search", render);
+emit("category", "dish");
+console.log("renders:", shown, render());
+```
+
+```text
+renders: 2 [ 'tea pot' ]
+```
+
+Прямих посилань немає, але список намальовано двічі: категорія спричинила `search`, а далі свою. Хто за ким — видно лише, якщо прочитати всі підписки.
+
+**Спосіб 3. Посередник.**
+
+```js
+const createCatalog = (render) => {
+  let state = { kind: "drink", text: "" };
+  const update = (patch) => {
+    state = { ...state, ...patch };
+    const rows = goods.filter((g) => g.kind === state.kind && g.name.includes(state.text)).map((g) => g.name);
+    render({ rows, counter: `found ${rows.length}`, search: state.text });
+  };
+  return { categoryChanged: (kind) => update({ kind, text: "" }), searchChanged: (text) => update({ text }) };
+};
+const catalog = createCatalog((view) => console.log(view));
+catalog.searchChanged("green");
+catalog.categoryChanged("dish");
+```
+
+```text
+{ rows: [ 'green tea' ], counter: 'found 1', search: 'green' }
+{ rows: [ 'tea pot' ], counter: 'found 1', search: '' }
+```
+
+**Урок:** правило «категорія скидає пошук» у першому способі сховане в `category`, у другому — розсипане, у третьому — один рядок. Посередник потрібен тоді, коли є **правила про кількох**; якщо їх немає, досить подій.
+
+## Кілька способів зрозуміти
+
+- **Зірка замість павутини.** Ті самі вершини, `n` ребер замість `n(n − 1) / 2`.
+- **Диригент.** Музиканти грають самі, але темп і вступ — його.
+- **Дім для правил про двох.** Якщо правило не належить жодній частині, воно належить їхньому посередникові.
+- **Функція «подія → що далі».** Без класів посередник — редюсер зі списком дій.
+
+## Передбачте
+
+**1.** До форми з прикладу додають четверте поле, яке впливає лише на кнопку. Скільки рядків зміниться в `field`?
+
+*Міркування:* жодного. Додасться ім'я в переліку й умова в `update`. Саме це й купують патерном.
+
+**2.** Посередник у відповідь на `cityChanged` кличе `fields.city.set("")`, а `set` сповіщає посередника. Що станеться?
+
+*Міркування:* нова подія з того самого поля, і посередник знову викличе `set` — нескінченна рекурсія. Тому у формі вище він присвоює `value` напряму, минаючи сповіщення.
+
+**3.** Оркестратор отримав `reserved` раніше, ніж `paid` (мережа переставила). Що зробить код вище?
+
+*Міркування:* проігнорує `reserved`, а після `paid` попросить склад **ще раз** і чекатиме. Якщо склад відповідає на повтор тим самим, процес дійде кінця; якщо ні — застрягне. Потрібні межа часу й ідемпотентний склад.
+
+## Типові помилки
+
+- **Один посередник на весь застосунок.**
+- **Частини, що командують**: `mediator.clearCity()` замість «країну змінено». Тоді рішення знов у частині.
+- **Розрахунки всередині** замість чистих функцій поруч.
+- **Посередник для двох частин**, одна з яких просто кличе другу.
+- **Стан процесу лише в пам'яті**: після перезапуску половина замовлень зависла.
+- **Сповіщення на кожну внутрішню зміну** — повторне малювання і кола.
+
+## Шпаргалка
 
 - Зв'язки «кожен із кожним» стають «кожен із посередником».
 - Частини прості й придатні деінде; правила — в одному місці.
@@ -317,9 +582,24 @@ console.log(a.v, b.v, depth);
    };
    const log = [];
    const order = saga([
-     { name: "pay", run: async () => ({ payment: "p1" }), undo: async (c) => log.push(`refund ${c.payment}`) },
-     { name: "reserve", run: async () => ({ reserve: "r1" }), undo: async (c) => log.push(`release ${c.reserve}`) },
-     { name: "ship", run: async (c) => { if (c.city === "Mars") throw new Error("no route"); return { track: "t1" }; }, undo: async () => {} },
+     {
+       name: "pay",
+       run: async () => ({ payment: "p1" }),
+       undo: async (c) => log.push(`refund ${c.payment}`),
+     },
+     {
+       name: "reserve",
+       run: async () => ({ reserve: "r1" }),
+       undo: async (c) => log.push(`release ${c.reserve}`),
+     },
+     {
+       name: "ship",
+       run: async (c) => {
+         if (c.city === "Mars") throw new Error("no route");
+         return { track: "t1" };
+       },
+       undo: async () => {},
+     },
    ]);
    console.log(await order({ city: "Kyiv" }));
    console.log(await order({ city: "Mars" }), log);

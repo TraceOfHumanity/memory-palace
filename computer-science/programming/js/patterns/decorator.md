@@ -1,26 +1,30 @@
-# Decorator — патерн «додати поведінку, обгорнувши об'єкт»
+# Decorator — патерн «та сама річ, але вміє більше»
+
+Є функція, що питає курс валют. Треба, щоб вона запам'ятовувала відповідь. А ще повторювала запит при збої. А ще писала в журнал. Можна дописати все це всередину, і за тиждень три рядки корисного коду потонуть у тридцяти допоміжних. Decorator лишає функцію недоторканою й **обгортає** її: шар кешу, шар повторів, шар журналу. Зовні — та сама функція.
+
+Пов'язані нотатки: [proxy](proxy.md), [chain of responsibility](chain-of-responsibility.md), [composite](composite.md), [adapter](adapter.md), [[05 Композиція і функції вищого порядку]], [[06-composition]], [[09 Декоратори й мови всередині мови]], [[Патерни — зміст]].
+
+---
 
 ## 1. Що таке Decorator
 
-Decorator — структурний патерн: динамічно додає об'єкту нову поведінку, обгортаючи його в інший об'єкт із тим самим інтерфейсом. Обгортка виконує власну логіку до/після виклику вкладеного об'єкта. Обгортки можна нашаровувати: декоратор над декоратором.
+Decorator — структурний патерн: об'єкт обгортають іншим, **із тим самим викликом**, який додає щось до, після або замість, а решту передає всередину.
 
-Навіщо: розширити поведінку без наслідування (не плодити підкласи «CoffeeWithMilkAndSugar…»); додавати/прибирати можливості під час роботи програми; дотримання Open/Closed: клас не змінюється, поведінка розширюється; комбінувати незалежні «шари» (логування + кеш + повтор).
+Сила — у словах «той самий виклик». Якщо обгортка зовні така, як обгорнуте, то її теж можна обгорнути. І ще раз. Шари складаються як завгодно, і ніхто, крім того, хто складав, про них не знає. Втратили однаковість — утратили патерн: вийшов [adapter](adapter.md).
 
-У JS існують три різні речі під назвою «decorator»: 1) патерн Decorator (цей файл, розділи 2–5); 2) функції-декоратори — обгортки функцій (розділ 6); 3) синтаксис `@decorator` для класів (розділ 7), яким користується Nest.
+Одним словом звуть три речі, і корисно їх не плутати:
 
-## 2. Проблема: комбінаторний вибух підкласів
+| | Що це |
+|---|---|
+| патерн | об'єкт в об'єкті з тією самою угодою |
+| функція-декоратор | функція «функція → функція» |
+| запис `@name` | синтаксис, що застосовує функцію до класу чи методу |
+
+## 2. Навіщо не спадкування
+
+Кава буває з молоком, цукром, сиропом. Спадкування потребувало б класу на кожне поєднання: для `n` добавок — 2ⁿ. Крім того, «подвійний цукор» не записати зовсім, а змінити поєднання під час роботи неможливо. Обгортки додаються, а не множаться:
 
 ```js
-// ❌ Кава з молоком, кава з цукром, кава з молоком і цукром, латте з
-// сиропом... Кожна комбінація — новий клас: 2ⁿ підкласів для n добавок.
-// class CoffeeWithMilk extends Coffee {}
-// class CoffeeWithMilkAndSugar extends CoffeeWithMilk {}  // і так далі
-```
-
-## 3. Класична реалізація: обгортка з тим самим інтерфейсом
-
-```js
-// спільний інтерфейс (duck typing): cost() і description()
 class Coffee {
   cost() {
     return 50;
@@ -30,7 +34,6 @@ class Coffee {
   }
 }
 
-// базовий декоратор: тримає обгорнутий об'єкт і за замовчуванням делегує
 class CoffeeDecorator {
   constructor(coffee) {
     this.coffee = coffee;
@@ -71,38 +74,85 @@ class Syrup extends CoffeeDecorator {
 }
 
 let order = new Coffee();
-console.log(order.description(), order.cost()); // Coffee 50
+console.log(order.description(), order.cost());
 
 order = new Milk(order);
 order = new Sugar(order);
 order = new Syrup(order);
-console.log(order.description(), order.cost()); // Coffee + milk + sugar + syrup 80
+console.log(order.description(), order.cost());
 
-// довільна комбінація без нових класів; можна навіть подвійно:
 const doubleSugar = new Sugar(new Sugar(new Coffee()));
-console.log(doubleSugar.description(), doubleSugar.cost()); // Coffee + sugar + sugar 60
+console.log(doubleSugar.description(), doubleSugar.cost());
 ```
 
-Клієнт працює з `order` так само, як із `Coffee` — інтерфейс той самий.
+```text
+Coffee 50
+Coffee + milk + sugar + syrup 80
+Coffee + sugar + sugar 60
+```
 
-## 4. Порядок декораторів має значення
+Простежте за викликом `order.cost()` у кінці: `Syrup` кличе `super.cost()`, той питає обгорнутий `Sugar`, той — `Milk`, той — `Coffee`. Відповідь 50 іде назад і дорогою росте: 60, 65, 80. Обгортка не копіює внутрішнє, а **питає** його щоразу.
 
-Кожен шар виконується «зсередини назовні»: зовнішній декоратор бачить результат внутрішнього. Якщо операції не комутативні — порядок змінює результат:
+`CoffeeDecorator`, що просто передає все далі, — не дрібниця. Якщо в об'єкта двадцять методів, кожен шар мусить пропустити ті дев'ятнадцять, які його не цікавлять. Забудеш один — шар стане стіною. Тому декоратори люблять **вузькі** угоди, а найвужча з можливих — одна функція.
+
+## 3. Порядок шарів
 
 ```js
 class Discount extends CoffeeDecorator {
   cost() {
-    return super.cost() * 0.5; // знижка 50% на все, що всередині
+    return super.cost() * 0.5;
   }
 }
 
-console.log(new Discount(new Milk(new Coffee())).cost()); // (50 + 10) * 0.5 = 30
-console.log(new Milk(new Discount(new Coffee())).cost()); // 50 * 0.5 + 10 = 35
+console.log(new Discount(new Milk(new Coffee())).cost());
+console.log(new Milk(new Discount(new Coffee())).cost());
 ```
 
-## 5. Декоратор як обгортка об'єкта з поведінкою: потоки даних
+```text
+30
+35
+```
 
-Класичний реальний приклад: обгортки над «джерелом даних».
+Знижка на все й знижка лише на каву — різні правила. Порядок — частина змісту, і в серйозних випадках його виводять із питання «що має бачити цей шар?»:
+
+```js
+const withCache = (f) => {
+  const seen = new Map();
+  return async (x) => {
+    if (!seen.has(x)) seen.set(x, await f(x));
+    return seen.get(x);
+  };
+};
+const withLog = (log) => (f) => async (x) => {
+  const r = await f(x);
+  log.push(`${x}→${r}`);
+  return r;
+};
+const load = async (x) => x * 10;
+for (const [name, build] of [
+  ["log outside cache", (log) => withLog(log)(withCache(load))],
+  ["cache outside log", (log) => withCache(withLog(log)(load))],
+]) {
+  const log = [];
+  const f = build(log);
+  await f(1);
+  await f(1);
+  console.log(name, log);
+}
+```
+
+```text
+log outside cache [ '1→10', '1→10' ]
+cache outside log [ '1→10' ]
+```
+
+Журнал зовні рахує, **скільки разів питали**. Журнал усередині — **скільки разів справді ходили**. Обидва питання добрі, але це різні питання. Ще приклади:
+
+- повтор зовні межі часу — межа на **кожну** спробу; навпаки — межа на всі разом;
+- кеш зовні перевірки прав — витік: відповідь адміністратора дістанеться гостеві;
+- повтор зовні транзакції — правильно; всередині — повторюватимуть у вже зіпсованій транзакції.
+
+## 4. Обгортка над об'єктом
 
 ```js
 class PlainStorage {
@@ -133,7 +183,7 @@ class EncryptedStorage {
   constructor(inner) {
     this.inner = inner;
   }
-  // "шифрування" — обернення рядка, лише для демонстрації
+
   #scramble = (s) => [...s].reverse().join("");
   write(key, value) {
     this.inner.write(key, this.#scramble(value));
@@ -144,15 +194,21 @@ class EncryptedStorage {
 }
 
 const storage = new LoggingStorage(new EncryptedStorage(new PlainStorage()));
-storage.write("token", "abc123"); //   [log] write token
-console.log(storage.read("token")); //   [log] read token → abc123
+storage.write("token", "abc123");
+console.log(storage.read("token"));
 ```
 
-Дані у `PlainStorage` зберігаються зашифрованими; лог і шифрування незалежні й складаються довільно (як `node:zlib` + crypto streams: `node/core-concepts/streams/05-duplex-and-transform.md`).
+```text
+  [log] write token
+  [log] read token
+abc123
+```
 
-## 6. Функції-декоратори (higher-order functions)
+Шари незалежні: сховище не знає, що його шифрують, а журнал — що пише про зашифроване. (Обертання рядка тут лише замість справжнього шифру.) Кожен робить одну річ, і кожен можна перевірити окремо з простою підробкою всередині.
 
-У JS функції — значення, тому найприродніший декоратор — функція, яка приймає функцію й повертає нову з додатковою поведінкою (замикання — `common/closures.md`).
+## 5. Функції-декоратори
+
+У JavaScript обгортають здебільшого функції:
 
 ```js
 const withLogging = (fn) => (...args) => {
@@ -189,12 +245,7 @@ function add(a, b) {
 
 const decoratedAdd = withLogging(withTiming(add));
 decoratedAdd(2, 3);
-//   call (2, 3)        ← ім'я порожнє: withTiming повернув анонімну стрілку
-//   add took <5 ms
-//   result: 5
-// (withLogging бачить обгортку withTiming, а не add — див. пастку з name нижче)
 
-// композиція кількох декораторів:
 const compose = (...decorators) => (fn) => decorators.reduceRight((acc, d) => d(acc), fn);
 
 let attempts = 0;
@@ -206,25 +257,24 @@ function flaky() {
 
 const reliable = compose(withLogging, withRetry(3))(flaky);
 console.log(reliable());
-//   call ()                          — withLogging зовнішній: спрацював один раз
-//   attempt 1 failed: temporary failure
-//   attempt 2 failed: temporary failure
-//   result: success
-// success
-// (compose(A, B)(fn) = A(B(fn)): retry вкладений всередину логування)
 ```
 
-Пастка: `name` і властивості. Обгортка — інша функція: `fn.name` стає `""` або назвою внутрішньої стрілки, зникає `fn.length`, властивості оригіналу. Виправлення — скопіювати потрібне:
-
-```js
-const preserve = (wrapper, original) => Object.defineProperty(wrapper, "name", { value: original.name });
-
-console.log(add.name); // add
-console.log(withLogging(add).name); // "" — втрачено (анонімна стрілка)
-console.log(preserve(withLogging(add), add).name); // add
+```text
+  call (2, 3)
+  add took <5 ms
+  result: 5
+  call ()
+  attempt 1 failed: temporary failure
+  attempt 2 failed: temporary failure
+  result: success
+success
 ```
 
-Пастка: `this`. Стрілка-обгортка не зберігає `this` виклику. Для методів використовуйте `function` + `fn.apply(this, args)` (`common/this.md`):
+Три правила доброї обгортки, кожне з ціною за порушення.
+
+**Передати все.** `(...args)` і `return`. Забутий `return` перетворить `add(2, 3)` на `undefined`.
+
+**Зберегти `this`.** Якщо обгортають метод, потрібні `function` і `fn.apply(this, args)`:
 
 ```js
 function withLoggingMethod(fn) {
@@ -240,39 +290,132 @@ const counter = {
     return ++this.value;
   }),
 };
-console.log(counter.inc()); // method inc → 11
+console.log(counter.inc());
 ```
-
-Пастка: `async`. Обгортка async-функції має чекати результат:
-
-```js
-const withAsyncTiming = (fn) => async (...args) => {
-  const result = await fn(...args); // без await час замірявся б до завершення
-  console.log("  async completed");
-  return result;
-};
-withAsyncTiming(async (x) => x * 2)(21).then((v) => console.log(v)); // async completed → 42
-// (детально async — common/asynchronous/asynchronous.md)
-```
-
-## 7. Синтаксис @decorator (TC39 / TypeScript)
-
-Синтаксичний цукор, що застосовує функцію-декоратор до класу чи його членів. В Node без транспіляції не працює — нижче показано, що саме відбувається «під капотом»:
 
 ```text
-@Log
-class Service {
-  @Cache
-  load() { … }
-}
-
-еквівалентно:
-  class Service { load() { … } }
-  Service.prototype.load = Cache(Service.prototype.load);   // (спрощено)
-  Service = Log(Service);
+  method inc
+11
 ```
 
-Ручний «метод-декоратор» без спеціального синтаксису:
+Стрілка тут узяла б `this` місця, де її написано, і `this.value` зламалося б.
+
+**Не збрехати про час.** Якщо функція повертає проміс, «після» настає не тоді, коли вона повернулася:
+
+```js
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const events = [];
+const around =
+  (f) =>
+  (...args) => {
+    events.push("start");
+    try {
+      return f(...args);
+    } finally {
+      events.push("end");
+    }
+  };
+const aroundAsync =
+  (f) =>
+  async (...args) => {
+    events.push("start");
+    try {
+      return await f(...args);
+    } finally {
+      events.push("end");
+    }
+  };
+const work = async () => {
+  await sleep(5);
+  events.push("work");
+};
+await around(work)();
+await aroundAsync(work)();
+console.log(events.join(" "));
+```
+
+```text
+start end work start work end
+```
+
+Перша обгортка «скінчилася» до роботи. Вона не виміряє часу й не зловить помилки. Але `aroundAsync` на синхронній функції теж зрадить угоду: вона поверне проміс замість значення. Універсальна обгортка мусить дивитися на результат — або чесно казати, для яких функцій вона.
+
+Ще обгортка губить `name` і `length`. Це шкодить повідомленням про помилки й бібліотекам, що дивляться на число параметрів (Express відрізняє обробник помилок саме так):
+
+```js
+const preserve = (wrapper, original) => Object.defineProperty(wrapper, "name", { value: original.name });
+
+console.log(add.name);
+console.log(withLogging(add).name);
+console.log(preserve(withLogging(add), add).name);
+```
+
+```text
+add
+
+add
+```
+
+## 6. Зсередини корисного декоратора
+
+Візьмімо кеш і доведімо його від іграшки до робочого. У простого варіанта чотири вади: росте без межі, не старіє, пам'ятає помилки й пускає десять однакових запитів, доки перший не відповів.
+
+```js
+const memoize = (
+  f,
+  { key = JSON.stringify, ttl = Infinity, max = Infinity, now = Date.now } = {},
+) => {
+  const entries = new Map();
+  const wrapped = function (...args) {
+    const k = key(args);
+    const hit = entries.get(k);
+    if (hit && now() - hit.at < ttl) {
+      entries.delete(k);
+      entries.set(k, hit);
+      return hit.value;
+    }
+    const value = f.apply(this, args);
+    entries.delete(k);
+    entries.set(k, { value, at: now() });
+    if (typeof value?.then === "function")
+      value.then(null, () => {
+        if (entries.get(k)?.value === value) entries.delete(k);
+      });
+    if (entries.size > max) entries.delete(entries.keys().next().value);
+    return value;
+  };
+  wrapped.forget = (...args) => entries.delete(key(args));
+  return Object.defineProperty(wrapped, "name", { value: f.name });
+};
+let time = 0;
+let calls = 0;
+const rate = memoize(
+  async (code) => {
+    calls++;
+    if (code === "BAD") throw new Error("no such code");
+    return `${code} #${calls}`;
+  },
+  { ttl: 100, max: 2, now: () => time },
+);
+console.log(await Promise.all([rate("USD"), rate("USD")]), calls);
+await rate("BAD").catch(() => {});
+await rate("BAD").catch(() => {});
+console.log("failures are not remembered:", calls);
+time = 200;
+console.log(await rate("USD"), rate.name);
+```
+
+```text
+[ 'USD #1', 'USD #1' ] 1
+failures are not remembered: 3
+USD #4
+```
+
+Зверніть увагу: у `Map` лежить **проміс**, тож другий запит приєднався до першого; порядок у `Map` служить чергою «хто найдавніше потрібен». І одна межа, якої обгортка не знає: чи можна взагалі кешувати цю функцію. Якщо вона залежить від чогось, крім аргументів, або щось змінює, — ні.
+
+## 7. Запис `@decorator`
+
+Синтаксис лише застосовує функцію до частини класу в мить його створення. Ось те саме руками:
 
 ```js
 function Log(target, key) {
@@ -288,139 +431,371 @@ class Service {
     return `data ${id}`;
   }
 }
-Log(Service.prototype, "load"); // те, що зробив би @Log
-console.log(new Service().load(7)); //   @Log load(7) → data 7
+Log(Service.prototype, "load");
+console.log(new Service().load(7));
 ```
 
-У NestJS декоратори (`@Controller`, `@Injectable`, `@Get`, `@UseGuards`) здебільшого реєструють метадані (`reflect-metadata`), а не обгортають виклики — детально `node/nest/02-controllers.md`, `node/nest/04-modules.md`. TypeScript-декоратори: legacy (`experimentalDecorators`, Nest) і нові стандартні (TS 5+ / пропозиція TC39, станом на грудень 2026 — стадія 2.7) мають різні сигнатури.
+```text
+  @Log load(7)
+data 7
+```
 
-## 8. Decorator vs Proxy vs Inheritance vs Composite
+Є **дві несумісні** версії. Стара (`experimentalDecorators` у TypeScript) — та, яку знають Nest, Angular і TypeORM: функція отримує `(target, key, descriptor)`. Нова, стандартна, отримує `(value, context)`; її TypeScript уміє з версії 5.0. Сам JavaScript у Node цього запису ще не виконує, потрібен компілятор. Подробиці — в [[09 Декоратори й мови всередині мови]].
 
-- Decorator vs Наслідування: наслідування статичне (на етапі опису класу), декоратор — динамічний (комбінація в runtime), без вибуху підкласів.
-- Decorator vs Proxy ([proxy.md](proxy.md)): технічно схожі; Proxy керує доступом і зазвичай сам створює/тримає реальний об'єкт, Decorator додає поведінку до вже наданого клієнтом об'єкта.
-- Decorator vs Composite ([composite.md](composite.md)): обгортка одного об'єкта проти агрегації багатьох.
-- Middleware (Express/Nest/Koa) — по суті ланцюжок декораторів запиту.
+Тонкість: у Nest більшість декораторів **нічого не обгортають**. `@Get("/users")` лише записує біля методу позначку, а каркас потім її читає. Запис той самий, патерн інший.
 
-## 9. Пастки патерна
+## 8. Ціна обгорток
 
-1. Багато дрібних обгорток → складний стек викликів і налагодження.
-2. Порядок шарів впливає на результат (розділ 4) — документуйте.
-3. Ідентичність: `decorated !== original`; `instanceof` для обгортки з іншого класу не спрацює.
+- **Стек викликів**: п'ять шарів — п'ять зайвих рядків у кожній помилці, і всі звуться однаково, якщо не зберегти імен.
+- **Тотожність**: `wrapped !== original`. Відписатися, передавши оригінал, не вдасться; `instanceof` не впізнає.
+- **Внутрішні виклики не бачать шарів.** Якщо `service.a()` кличе `this.b()`, а обгорнуто `b`, виклик піде повз обгортку:
 
 ```js
-console.log(new Milk(new Coffee()) instanceof Coffee); // false
+const service = { a() { return `a(${this.b()})`; }, b() { return "b"; } };
+const decorated = { a: () => service.a(), b: () => `[${service.b()}]` };
+console.log(decorated.b(), decorated.a());
 ```
 
-4. Видалити конкретний шар зі середини ланцюжка важко — обгортки «вшиті» одна в одну.
-5. Для двох-трьох варіантів простіше параметр чи спрощена функція; не створюйте декоратори «про запас».
+```text
+[b] a(b)
+```
 
-## Підсумок
+  На цьому спотикаються всі, хто ставить `@Transactional` чи кеш на метод і кличе його зсередини того самого класу.
+- **Прибрати шар із середини неможливо.** Складайте з переліку, а не міняйте складене.
 
-- Decorator обгортає об'єкт іншим із тим самим інтерфейсом і додає поведінку до/після виклику; обгортки можна нашаровувати.
-- Замінює наслідування там, де комбінацій забагато: додаємо можливості в runtime без 2ⁿ підкласів (Open/Closed).
-- Порядок декораторів важливий: шари виконуються зсередини назовні.
-- У JS найприродніша форма — функції вищого порядку: `withLogging(fn)`, `withRetry(3)(fn)`, `compose(...)`; пастки: втрата `name`/`length`, `this` (використовуйте `function` + `apply`), `async` (потрібен `await`).
-- Синтаксис `@decorator` — цукор для застосування таких функцій до класів/методів; у Nest переважно реєструє метадані.
-- Відмінності: Proxy контролює доступ, Decorator додає поведінку, Composite агрегує багатьох, Adapter змінює інтерфейс.
-- Пастки: складне налагодження глибоких стеків обгорток, залежність від порядку, зникає `instanceof`, важко прибрати шар зсередини.
+## 9. Схожі патерни
+
+| | Виклик | Намір | Хто складає |
+|---|---|---|---|
+| **Decorator** | той самий | додати поведінку | той, хто користується, скільки завгодно шарів |
+| [Proxy](proxy.md) | той самий | керувати доступом | зазвичай сам автор, один шар |
+| [Adapter](adapter.md) | інший | сумісність | один |
+| [Composite](composite.md) | той самий | зібрати багатьох | дерево |
+| [Chain of responsibility](chain-of-responsibility.md) | той самий | шари списком, можуть обірвати | список |
+
+Код декоратора й проксі часто не відрізнити. Різниця — у відповіді на питання «навіщо».
+
+## Ключовий приклад: запит, який інколи не вдається
+
+`getRate` падає приблизно раз на три рази. Треба три спроби, пам'ять на відповідь і журнал.
+
+```js
+let tries = 0;
+const fetchRate = async (code) => {
+  tries++;
+  if (tries < 3) throw new Error("network");
+  return { code, rate: 41.5 };
+};
+```
+
+**Спосіб 1. Усе в одній функції.**
+
+```js
+const cache = new Map();
+const getRate = async (code) => {
+  if (cache.has(code)) { console.log("cached"); return cache.get(code); }
+  for (let i = 1; ; i++) {
+    try {
+      const r = await fetchRate(code);
+      cache.set(code, r);
+      return r;
+    } catch (e) {
+      console.log(`try ${i}: ${e.message}`);
+      if (i === 3) throw e;
+    }
+  }
+};
+await getRate("USD");
+await getRate("USD");
+```
+
+```text
+try 1: network
+try 2: network
+cached
+```
+
+Працює. Для наступної функції весь цей каркас перепишуть знову, і там забудуть `throw`.
+
+**Спосіб 2. Вкладені обгортки.**
+
+```js
+const withRetry = (times, onFail = () => {}) => (f) => async (...args) => {
+  for (let i = 1; ; i++) {
+    try {
+      return await f(...args);
+    } catch (e) {
+      onFail(i, e);
+      if (i >= times) throw e;
+    }
+  }
+};
+const withCache = (f) => {
+  const seen = new Map();
+  return (key) => {
+    if (!seen.has(key)) seen.set(key, f(key).catch((e) => { seen.delete(key); throw e; }));
+    return seen.get(key);
+  };
+};
+const getRate = withCache(withRetry(3, (i, e) => console.log(`try ${i}: ${e.message}`))(fetchRate));
+console.log(await getRate("USD"), (await getRate("USD")).rate, "tries:", tries);
+```
+
+```text
+try 1: network
+try 2: network
+{ code: 'USD', rate: 41.5 } 41.5 tries: 3
+```
+
+Кожен шар перевіряється окремо й годиться будь-де.
+
+**Спосіб 3. Перелік шарів.**
+
+```js
+const pipe = (f, ...layers) => layers.reduce((inner, layer) => layer(inner), f);
+const retry =
+  (times) =>
+  (f) =>
+  async (...a) => {
+    for (let i = 1; ; i++)
+      try {
+        return await f(...a);
+      } catch (e) {
+        if (i >= times) throw e;
+      }
+  };
+const timed =
+  (report) =>
+  (f) =>
+  async (...a) => {
+    const t = performance.now();
+    try {
+      return await f(...a);
+    } finally {
+      report(f.name || "anonymous", performance.now() - t >= 0);
+    }
+  };
+const isProduction = true;
+const getRate = pipe(
+  fetchRate,
+  ...[timed((name, ok) => console.log("measured", name, ok)), isProduction && retry(3)].filter(
+    Boolean,
+  ),
+);
+console.log(await getRate("USD"));
+```
+
+```text
+measured fetchRate true
+measured fetchRate true
+measured fetchRate true
+{ code: 'USD', rate: 41.5 }
+```
+
+Читається **від середини назовні**: спершу час кожної спроби, зовні повтори. Склад — дані, тож шар вмикають за умовою.
+
+**Урок:** обгортайте те, що **повторюється довкола різних функцій** і не стосується їхньої суті. Якщо шар потрібен рівно одній функції, його рядки чесніше лишити в ній.
+
+## Кілька способів зрозуміти
+
+- **Одяг.** Сорочка, светр, плащ: людина всередині та сама, а порядок важить.
+- **Матрьошка.** Кожна зовні така сама, як попередня, і містить її.
+- **Функція від функції.** `f → g`, де `g` кличуть так само, як `f`. Ланцюг обгорток — композиція.
+- **Лапки довкола тексту.** До, після, але не всередині.
+
+## Передбачте
+
+**1.** `compose(upper, exclaim)` і `compose(exclaim, upper)` — де результат різний: для «до верхнього регістру» й «додати !»?
+
+*Міркування:* ніде: знак оклику не має регістру. Порядок важить лише тоді, коли один шар змінює те, на що дивиться інший. Замініть `!` на ` ok`, і різниця з'явиться.
+
+**2.** `button.addEventListener("click", withLog(save))`, а потім `removeEventListener("click", withLog(save))`. Чи відпишеться?
+
+*Міркування:* ні: кожен виклик `withLog` робить нову функцію. Обгортку треба зберегти в змінній.
+
+**3.** `["1", "2", "3"].map(parseInt)` дає дивне, а `map(unary(parseInt))`, де `unary = (f) => (x) => f(x)`?
+
+*Міркування:* `[1, 2, 3]`. `unary` — декоратор, що **забирає**: не пускає всередину індекс, який `parseInt` сприймав за основу числення.
+
+```js
+const compose = (...layers) => (f) => layers.reduceRight((g, layer) => layer(g), f);
+const upper = (f) => (x) => f(x).toUpperCase();
+const ok = (f) => (x) => `${f(x)} ok`;
+const id = (x) => x;
+console.log(compose(upper, ok)(id)("hi"), "|", compose(ok, upper)(id)("hi"));
+const unary = (f) => (x) => f(x);
+console.log(["1", "2", "3"].map(parseInt), ["1", "2", "3"].map(unary(parseInt)));
+```
+
+```text
+HI OK | HI ok
+[ 1, NaN, NaN ] [ 1, 2, 3 ]
+```
+
+## Типові помилки
+
+- **Забути `return`, `await` або `this`.**
+- **Змінити угоду**: обгортка синхронної функції, що раптом повертає проміс.
+- **Кешувати нечисте** або відповідь із правами.
+- **Проковтнути помилку** в шарі журналу.
+- **Обгортати всередині циклу чи малювання**: щоразу нова функція, і кеш у ній завжди порожній.
+- **Вважати, що внутрішні виклики проходять крізь шари.**
+
+## Шпаргалка
+
+- Той самий виклик зовні й усередині — інакше це не декоратор.
+- `(...args) => f(...args)`; для методів — `function` і `apply`; для промісів — `await`.
+- Порядок: «що цей шар має бачити?».
+- Зберігайте `name`; обгортку для відписки тримайте в змінній.
+- Складайте з переліку.
+- `@запис` — це застосування; дві версії несумісні.
 
 ## Задачі для закріплення
 
-14 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
-
 ### Рівень 1. Основи
 
-**1.** Реалізуйте декоратор `withLog(fn)`, що записує виклики.
+**1.** Чим декоратор кращий за спадкування для «добавок»?
+
+**2.** Чому обгортка мусить мати той самий виклик?
+
+**3.** Де має стояти перевірка прав відносно кешу?
+
+### Рівень 2. Розібратися
+
+**4.** Що виведе код?
 
 ```js
-const logs = []; const withLog = (fn) => (...a) => { const r = fn(...a); logs.push(`${fn.name || 'fn'}(${a.join(',')}) -> ${r}`); return r; }
+const once = (f) => { let done = false; return (...a) => { if (!done) { done = true; return f(...a); } }; };
+const init = once(() => "ready");
+console.log(init(), init());
 ```
 
-**2.** Реалізуйте `memoize(fn)` як декоратор.
+**5.** Після обгортання `withLog(obj.save)` метод каже, що `this` не визначено. Два способи виправити?
 
-```js
-const memoize = (fn) => { const c = new Map(); return (x) => c.has(x) ? c.get(x) : (c.set(x, fn(x)), c.get(x)); }
-```
+**6.** Повтори поставили довкола функції «списати гроші». Чим це небезпечно й що додати?
 
-**3.** Реалізуйте `retry(n)(fn)`.
+### Рівень 3. Написати
 
-```js
-const retry = (n) => (fn) => (...a) => { let last; for (let i = 0; i < n; i++) { try { return fn(...a); } catch (e) { last = e; } } throw last; }
-```
+**7.** `withTimeout(ms)`, що ще й скасовує роботу через `AbortSignal`.
 
-**4.** Реалізуйте `timed(fn)`, що повертає також тривалість (фіксований годинник).
+**8.** `debounce` як декоратор, у якого всі відкладені виклики отримують результат останнього.
 
-```js
-const timed = (fn, now) => (...a) => { const s = now(); const r = fn(...a); return { r, ms: now() - s }; }
-```
-
-### Рівень 2. Деталі й поведінка
-
-**5.** Реалізуйте декоратор `once(fn)`.
-
-```js
-const once = (fn) => { let d = false, r; return (...a) => d ? r : (d = true, r = fn(...a)); }
-```
-
-**6.** Оберніть клас: `Coffee` з декораторами `Milk`, `Sugar`.
-
-```js
-class Coffee { cost() { return 5; } desc() { return 'coffee'; } } class Milk { constructor(c) { this.c = c; } cost() { return this.c.cost() + 2; } desc() { return this.c.desc() + '+milk'; } } class Sugar { constructor(c) { this.c = c; } cost() { return this.c.cost() + 1; } desc() { return this.c.desc() + '+sugar'; } }
-```
-
-**7.** Складіть декоратори функцій (`compose`) із перевіркою порядку.
-
-```js
-const compose = (...d) => (f) => d.reduceRight((g, dec) => dec(g), f); const up = (f) => (...a) => String(f(...a)).toUpperCase(); const ex = (f) => (...a) => f(...a) + '!'
-```
-
-**8.** Створіть декоратор доступу `requireRole('admin')`.
-
-```js
-const requireRole = (r) => (fn) => (user, ...a) => user.roles.includes(r) ? fn(user, ...a) : 'forbidden'
-```
-
-### Рівень 3. Нюанси та пастки
-
-**9.** Реалізуйте декоратор методу (стандарт TC39 для методів через функцію-обгортку).
-
-```js
-const logged = (m) => function (...a) { return 'log:' + m.apply(this, a); }; class A { v = 2; calc(x) { return x * this.v; } } A.prototype.calc = logged(A.prototype.calc)
-```
-
-**10.** Додайте кешування з TTL: `cache(fn, ttl, now)`.
-
-```js
-const cache = (fn, ttl, now) => { const m = new Map(); return (x) => { const e = m.get(x); if (e && now() - e.t < ttl) return e.v; const v = fn(x); m.set(x, { v, t: now() }); return v; }; }
-```
-
-**11.** Збережіть метадані функції при декоруванні (`name`, `length`).
-
-```js
-const wrap = (fn) => { const w = (...a) => fn(...a); Object.defineProperty(w, 'name', { value: fn.name }); Object.defineProperty(w, 'length', { value: fn.length }); return w; }
-```
-
-**12.** Чим Decorator відрізняється від наслідування?
-
-### Рівень 4. Практика
-
-**13.** Чим патерн Decorator відрізняється від синтаксису `@decorator`?
-
-**14.** Чому порядок декораторів важливий?
+**9.** `limit(n)`: не більш як `n` одночасних викликів, решта чекає в черзі.
 
 ### Відповіді
 
-1. Виклик `(() => { logs.length = 0; const add = withLog(function add(a, b) { return a + b; }); add(1, 2); add(3, 4); return logs; })()` → `['add(1,2) -> 3', 'add(3,4) -> 7']`
-2. Виклик `(() => { let n = 0; const sq = memoize(x => (n++, x * x)); sq(3); sq(3); sq(4); return n; })()` → `2`
-3. Виклик `(() => { let c = 0; const f = retry(3)(() => { if (++c < 3) throw new Error('x'); return 'ok' + c; }); return [f(), c]; })()` → `['ok3', 3]`
-4. Виклик `(() => { let t = 0; return timed(x => x * 2, () => (t += 5))(21); })()` → `{ r: 42, ms: 5 }`
-5. Виклик `(() => { let n = 0; const f = once(() => ++n); return [f(), f(), n]; })()` → `[1, 1, 1]`
-6. Виклик `(() => { const c = new Sugar(new Milk(new Sugar(new Coffee()))); return [c.cost(), c.desc()]; })()` → `[9, 'coffee+sugar+milk+sugar']`
-7. Виклик `[compose(up, ex)((x) => x)('hi'), compose(ex, up)((x) => x)('hi')]` → `['HI!', 'HI!']`
-8. Виклик `(() => { const del = requireRole('admin')((u, id) => 'deleted ' + id); return [del({ roles: ['admin'] }, 1), del({ roles: ['user'] }, 1)]; })()` → `['deleted 1', 'forbidden']`
-9. Виклик `new A().calc(5)` → `'log:10'`
-10. Виклик `(() => { let t = 0, calls = 0; const f = cache(x => (calls++, x), 10, () => t); f(1); t = 5; f(1); t = 20; f(1); return calls; })()` → `2`
-11. Виклик `(() => { function add(a, b) { return a + b; } const w = wrap(add); return [w.name, w.length, w(1, 2)]; })()` → `['add', 2, 3]`
-12. Додає поведінку об'єкту динамічно через обгортку з тим самим інтерфейсом, не змінюючи клас і дозволяючи комбінувати обгортки в довільному порядку
-13. Патерн — структура обгорток; `@decorator` у TypeScript/JS — синтаксис метапрограмування, що застосовує функцію до класу/методу, і може реалізовувати цей патерн
-14. Кожен обгортає результат попереднього, тому зміна порядку змінює результат (наприклад, логування до чи після кешування)
+1. `n` обгорток замість 2ⁿ класів; поєднання вибирають під час роботи; шар можна застосувати двічі.
+
+2. Щоб її можна було підставити замість оригіналу й обгорнути ще раз. Інакше той, хто кличе, мусить знати про обгортку.
+
+3. Зовні кешу: спершу права, потім збережена відповідь. Або ключ кешу має містити користувача.
+
+4. `ready undefined`: другий виклик нічого не повертає. Добрий `once` запам'ятовує результат.
+
+5. У декораторі `function (...args) { return f.apply(this, args); }` і призначати назад в об'єкт; або прив'язати заздалегідь: `withLog(obj.save.bind(obj))`.
+
+6. Запит міг виконатися, а відповідь загубитися: повтор спише вдруге. Потрібен ключ ідемпотентності, однаковий для всіх спроб.
+
+7. Один із розв'язків:
+
+   ```js
+   const withTimeout =
+     (ms) =>
+     (f) =>
+     async (arg, { signal } = {}) => {
+       const timeout = AbortSignal.timeout(ms);
+       const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+       const aborted = new Promise((_, reject) =>
+         combined.addEventListener("abort", () => reject(combined.reason), { once: true }),
+       );
+       return Promise.race([f(arg, { signal: combined }), aborted]);
+     };
+   let stopped = false;
+   const slow = (ms, { signal }) =>
+     new Promise((resolve) => {
+       const timer = setTimeout(() => resolve("done"), ms);
+       signal.addEventListener("abort", () => {
+         clearTimeout(timer);
+         stopped = true;
+       });
+     });
+   const limited = withTimeout(20)(slow);
+   console.log(await limited(1));
+   await limited(5000).catch((e) => console.log(e.name, stopped));
+   ```
+
+   ```text
+   done
+   TimeoutError true
+   ```
+
+   Просте `Promise.race` перестало б чекати, але робота тривала б далі. Сигнал її спиняє.
+
+8. Один із розв'язків:
+
+   ```js
+   const debounce = (ms) => (f) => {
+     let timer;
+     let waiting = [];
+     return (...args) => new Promise((resolve, reject) => {
+       waiting.push({ resolve, reject });
+       clearTimeout(timer);
+       timer = setTimeout(async () => {
+         const batch = waiting;
+         waiting = [];
+         try {
+           const result = await f(...args);
+           batch.forEach((w) => w.resolve(result));
+         } catch (e) {
+           batch.forEach((w) => w.reject(e));
+         }
+       }, ms);
+     });
+   };
+   let calls = 0;
+   const search = debounce(10)(async (q) => { calls++; return `results for ${q}`; });
+   console.log(await Promise.all([search("c"), search("ca"), search("cat")]), calls);
+   ```
+
+   ```text
+   [ 'results for cat', 'results for cat', 'results for cat' ] 1
+   ```
+
+9. Один із розв'язків:
+
+   ```js
+   const limit = (n) => (f) => {
+     let active = 0;
+     const queue = [];
+     const next = () => {
+       if (active >= n || !queue.length) return;
+       active++;
+       const { args, resolve, reject } = queue.shift();
+       Promise.resolve()
+         .then(() => f(...args))
+         .then(resolve, reject)
+         .finally(() => {
+           active--;
+           next();
+         });
+     };
+     return (...args) =>
+       new Promise((resolve, reject) => {
+         queue.push({ args, resolve, reject });
+         next();
+       });
+   };
+   let now = 0;
+   let peak = 0;
+   const job = limit(2)(async (x) => {
+     peak = Math.max(peak, ++now);
+     await new Promise((r) => setTimeout(r, 3));
+     now--;
+     return x * x;
+   });
+   console.log(await Promise.all([1, 2, 3, 4, 5].map(job)), "peak:", peak);
+   ```
+
+   ```text
+   [ 1, 4, 9, 16, 25 ] peak: 2
+   ```

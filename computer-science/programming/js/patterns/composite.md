@@ -1,17 +1,24 @@
-# Composite — патерн «дерево, де група поводиться як один об'єкт»
+# Composite — патерн «частина й ціле однакові»
+
+Скільки важить папка? Стільки, скільки всі файли в ній, а якщо серед них є папки — стільки, скільки файли в **них**, і так далі. Питання «скільки важиш?» однаково зрозуміле й файлові, і папці. Composite будує на цьому дерева, в яких не треба щоразу питати, з чим маєш справу: з однією річчю чи з цілою купою.
+
+Пов'язані нотатки: [visitor](visitor.md), [decorator](decorator.md), [interpreter](interpreter.md), [iterator](../common/data-structures/iterator/iterator.md), [[05 Рекурсія, згортки й лінивість]], [[Патерни — зміст]].
+
+---
 
 ## 1. Що таке Composite
 
-Composite — структурний патерн: об'єкти складаються в дерево, і клієнт працює з окремим елементом (Leaf, «листок») та з групою елементів (Composite, «вузол») однаково — через спільний інтерфейс.
+Composite — структурний патерн: об'єкти складають у дерево, де **окремий елемент** (листок) і **група елементів** (вузол) мають однакову угоду.
 
-Учасники: `Component` — спільний інтерфейс (тут: `getSize()`, `print()`); `Leaf` — простий елемент без дітей (файл); `Composite` — має дітей (папка) і делегує їм виклики, агрегуючи результат.
+Ключ — у рекурсивному означенні. «Папка — це список речей, кожна з яких файл **або папка**». «Вираз — це число або дія над двома **виразами**». «Компонент — це текст або набір **компонентів**». Щоразу, коли в означенні з'являється саме означуване слово, перед вами Composite.
 
-Коли це корисно: ієрархії «частина-ціле» — файлова система, меню, UI-компоненти, організаційна структура, DOM, AST, категорії товарів; клієнт не хоче розрізняти «один» і «багато» (`if`/`else` за типом).
+Однаковість дає просту властивість: операцію пишуть двічі — для листка й для вузла, а працює вона на дереві будь-якої глибини. Рекурсія в коді повторює рекурсію в означенні.
 
-## 2. Проблема: клієнт мусить розрізняти файл і папку
+## 2. Проблема й будова
+
+Без спільної угоди обхід пишуть у кожному місці:
 
 ```js
-// ❌ Без патерна кожне місце коду перевіряє тип і сам обходить дерево:
 function totalSizeBad(node) {
   if (node.children) {
     let sum = 0;
@@ -20,12 +27,14 @@ function totalSizeBad(node) {
   }
   return node.size;
 }
-console.log(totalSizeBad({ children: [{ size: 10 }, { children: [{ size: 5 }, { size: 7 }] }] })); // 22
+console.log(totalSizeBad({ children: [{ size: 10 }, { children: [{ size: 5 }, { size: 7 }] }] }));
 ```
 
-Працює, але логіка «як обійти» розмазана по всьому коду, а нові операції (друк, пошук, права) вимагають нових перевірок типу.
+```text
+22
+```
 
-## 3. Класична реалізація: файлова система
+Формально це теж обробка дерева, і для однієї операції вона добра. Біда, коли таких функцій десять і кожна сама вгадує ознаку вузла: одна дивиться на `children`, інша — чи є `size`. Дамо обом видам однакові методи:
 
 ```js
 class FileNode {
@@ -52,7 +61,7 @@ class Folder {
 
   add(...nodes) {
     this.#children.push(...nodes);
-    return this; // для ланцюжка викликів
+    return this;
   }
 
   remove(node) {
@@ -61,7 +70,7 @@ class Folder {
   }
 
   getSize() {
-    // делегуємо дітям — рекурсія природно збирає суму
+
     return this.#children.reduce((sum, child) => sum + child.getSize(), 0);
   }
 
@@ -70,7 +79,6 @@ class Folder {
     for (const child of this.#children) child.print(indent + 1);
   }
 
-  // Composite зручно робить ітерабельним (common/data-structures/iterator/iterator.md)
   *[Symbol.iterator]() {
     for (const child of this.#children) {
       yield child;
@@ -90,43 +98,58 @@ const root = new Folder("project").add(
 );
 
 root.print();
-// 📁 project (74 KB)
-//   📄 README.md (4 KB)
-//   📁 src (50 KB)
-//     📄 index.js (12 KB)
-//     📄 utils.js (8 KB)
-//     📁 lib (30 KB)
-//       📄 core.js (30 KB)
-//   📁 docs (20 KB)
-//     📄 guide.md (20 KB)
 
-console.log(root.getSize()); // 74 — папка і файл відповідають на getSize() однаково
+console.log(root.getSize());
 
-// клієнт не розрізняє листок і вузол:
 const parts = [new FileNode("a.txt", 1), new Folder("empty")];
-console.log(parts.map((p) => p.getSize())); // [ 1, 0 ]
+console.log(parts.map((p) => p.getSize()));
 ```
 
-## 4. Обхід дерева через ітератор
+```text
+📁 project (74 KB)
+  📄 README.md (4 KB)
+  📁 src (50 KB)
+    📄 index.js (12 KB)
+    📄 utils.js (8 KB)
+    📁 lib (30 KB)
+      📄 core.js (30 KB)
+  📁 docs (20 KB)
+    📄 guide.md (20 KB)
+74
+[ 1, 0 ]
+```
+
+Зверніть увагу, **хто що знає**. `Folder.getSize` не питає, хто його діти: кожен відповість сам. Додамо `Shortcut` чи `Archive` із методом `getSize`, і папка працюватиме з ними без жодної правки.
+
+Дерево тут ще й ітероване. `yield*` пропускає крізь себе все, що віддає вкладений генератор, тому зовні це плоска послідовність:
 
 ```js
 const names = [...root].map((n) => n.name);
 console.log(names);
-// [ 'README.md', 'src', 'index.js', 'utils.js', 'lib', 'core.js', 'docs', 'guide.md' ]
 
-// пошук через generator без збору всього дерева в масив (ліниво):
 function* findFiles(folder, predicate) {
   for (const node of folder) {
     if (node instanceof FileNode && predicate(node)) yield node;
   }
 }
 console.log([...findFiles(root, (f) => f.name.endsWith(".js"))].map((f) => f.name));
-// [ 'index.js', 'utils.js', 'core.js' ]
 ```
 
-## 5. Composite з даних: прості об'єкти + рекурсія
+```text
+[
+  'README.md', 'src',
+  'index.js',  'utils.js',
+  'lib',       'core.js',
+  'docs',      'guide.md'
+]
+[ 'index.js', 'utils.js', 'core.js' ]
+```
 
-У JS часто обходяться без класів: дерево — це вкладені об'єкти, а операції — рекурсивні функції (JSON-меню, конфіги, AST):
+`findFiles` лінива: якщо взяти лише перший знайдений, решти дерева не торкнуться.
+
+## 3. Форма JavaScript: дані й функції
+
+Часто дерево приходить готовим — JSON, меню, дерево коду, — і класів у ньому немає. Тоді угода — це **форма даних**, а операції — звичайні рекурсивні функції:
 
 ```js
 const menu = {
@@ -141,7 +164,7 @@ function countItems(node) {
   const children = node.items ?? [];
   return 1 + children.reduce((sum, child) => sum + countItems(child), 0);
 }
-console.log(countItems(menu)); // 5
+console.log(countItems(menu));
 
 function flatten(node, path = []) {
   const current = [...path, node.label];
@@ -149,57 +172,148 @@ function flatten(node, path = []) {
   return children.length ? children.flatMap((c) => flatten(c, current)) : [current.join(" → ")];
 }
 console.log(flatten(menu));
-// [ 'File → New', 'File → Open → From disk', 'File → Open → From cloud' ]
 ```
 
-## 6. Приклад: UI-компоненти (render для всіх однаково)
-
-```js
-class Text {
-  constructor(value) {
-    this.value = value;
-  }
-  render() {
-    return this.value;
-  }
-}
-
-class Box {
-  #children;
-  constructor(tag, ...children) {
-    this.tag = tag;
-    this.#children = children;
-  }
-  render() {
-    return `<${this.tag}>${this.#children.map((c) => c.render()).join("")}</${this.tag}>`;
-  }
-}
-
-const page = new Box("div", new Box("h1", new Text("Hello")), new Box("p", new Text("Composite in action")));
-console.log(page.render());
-// <div><h1>Hello</h1><p>Composite in action</p></div>
+```text
+5
+[ 'File → New', 'File → Open → From disk', 'File → Open → From cloud' ]
 ```
 
-Так побудований DOM і компонентні дерева React/Vue: компонент містить компоненти, а render/mount викликається однаково.
+Що обрати? Те саме питання, що й у [visitor](visitor.md): методи у вузлах, коли додаються **види**, окремі функції — коли додаються **операції**. Для даних із мережі функції природніші: відповідь сервера методів не має.
 
-## 7. Питання дизайну та пастки
-
-Де оголошувати `add`/`remove`: у `Component` (максимальна прозорість — клієнт не розрізняє типи, але `Leaf` мусить реалізувати непотрібне `add` → кидає помилку) або лише в `Composite` (безпечніше: `Leaf` не має `add`, але клієнт мусить знати, з чим працює). Вище — другий варіант.
+Усі такі функції схожі: «обробити дітей, зібрати, додати своє». Цей спільний каркас можна винести раз:
 
 ```js
-class Leaf {
-  add() {
-    throw new Error("A leaf cannot have children");
+const fold = (combine) =>
+  function go(node) {
+    return combine(node, (node.items ?? []).map(go));
+  };
+const menu = {
+  label: "File",
+  items: [{ label: "New" }, { label: "Open", items: [{ label: "Disk" }, { label: "Cloud" }] }],
+};
+const count = fold((_, kids) => 1 + kids.reduce((a, b) => a + b, 0));
+const depth = fold((_, kids) => 1 + Math.max(0, ...kids));
+const find = (label) =>
+  fold((node, kids) =>
+    node.label === label
+      ? [node.label]
+      : (kids.filter(Boolean).map((path) => [node.label, ...path])[0] ?? null),
+  );
+const outline = fold((node, kids) => [node.label, ...kids.flat().map((line) => `  ${line}`)]);
+console.log(count(menu), depth(menu), find("Cloud")(menu));
+console.log(outline(menu).join("\n"));
+```
+
+```text
+5 3 [ 'File', 'Open', 'Cloud' ]
+File
+  New
+  Open
+    Disk
+    Cloud
+```
+
+Операція тепер — одна формула: як з'єднати вузол із **уже готовими** відповідями дітей. Це згортка дерева, рідна сестра `reduce`.
+
+## 4. Згори чи знизу
+
+Дані в дереві течуть двома напрямками, і багато плутанини — від їх змішування.
+
+**Знизу вгору**: розмір, кількість, глибина. Вузол чекає на дітей. Це те, що повертають.
+
+**Згори вниз**: відступ, шлях, успадковані права, тема. Вузол каже дітям. Це те, що передають параметром.
+
+```js
+const tree = {
+  name: "company", allow: ["director"],
+  children: [
+    { name: "plans", children: [{ name: "2027" }] },
+    { name: "payroll", deny: ["director"], allow: ["accountant"], children: [{ name: "march" }] },
+  ],
+};
+const access = (node, inherited = new Set(), path = "") => {
+  const allowed = new Set(inherited).union(new Set(node.allow ?? [])).difference(new Set(node.deny ?? []));
+  const here = `${path}/${node.name}`;
+  return [[here, [...allowed]], ...(node.children ?? []).flatMap((c) => access(c, allowed, here))];
+};
+for (const [path, who] of access(tree)) console.log(path, who);
+```
+
+```text
+/company [ 'director' ]
+/company/plans [ 'director' ]
+/company/plans/2027 [ 'director' ]
+/company/payroll [ 'accountant' ]
+/company/payroll/march [ 'accountant' ]
+```
+
+Множину дозволів **копіюють** на кожному рівні. Якби змінювали спільну, правило однієї гілки просочилося б у сусідню. Саме тому CSS, контекст React і права у файловій системі описують як «успадковано згори, перекрито тут».
+
+## 5. Два боки угоди: прозора й безпечна
+
+Чи має листок мати метод `add`? Книга лишає вибір.
+
+| | Прозора | Безпечна |
+|---|---|---|
+| `add` є | у всіх | лише у вузлів |
+| Клієнт розрізняє | ні | так, коли змінює |
+| Помилка «додав у файл» | під час роботи | методу немає |
+
+Прозора обіцяє більше, ніж виконує: у файла `add` може хіба що кинути виняток, а це порушує [[03-liskov-substitution]]. Практичне правило: у спільну угоду кладіть лише те, що має сенс **для обох**. Читати (`getSize`, `render`) — спільне; змінювати склад — справа вузла.
+
+## 6. Посилання на батька й тотожність
+
+Часто потрібно піднятися: «у якій я папці?». Тоді вузол тримає `parent`, і тепер є **два** записи про одне: у батька — дитина, у дитини — батько. Вони мусять мінятися разом, тож робить це одне місце:
+
+```js
+class Node {
+  #children = [];
+  #parent = null;
+  constructor(name) {
+    this.name = name;
+  }
+  get parent() {
+    return this.#parent;
+  }
+  get children() {
+    return [...this.#children];
+  }
+  get path() {
+    return this.#parent ? `${this.#parent.path}/${this.name}` : this.name;
+  }
+  add(child) {
+    for (let p = this; p; p = p.#parent)
+      if (p === child) throw new Error(`"${child.name}" cannot contain itself`);
+    child.#parent?.remove(child);
+    this.#children.push(child);
+    child.#parent = this;
+    return this;
+  }
+  remove(child) {
+    const i = this.#children.indexOf(child);
+    if (i < 0) return;
+    this.#children.splice(i, 1);
+    child.#parent = null;
   }
 }
+const [root, docs, old, file] = ["root", "docs", "old", "a.txt"].map((n) => new Node(n));
+root.add(docs.add(file)).add(old);
+old.add(file);
+console.log(file.path, docs.children.length);
 try {
-  new Leaf().add();
-} catch (err) {
-  console.log(err.message); // A leaf cannot have children
+  docs.add(root);
+} catch (e) {
+  console.log(e.message);
 }
 ```
 
-Цикли: якщо додати папку саму в себе (або предка в нащадка), обхід піде у нескінченну рекурсію → `RangeError: Maximum call stack size exceeded`. Перевіряйте при `add()` або ведіть множину відвіданих вузлів.
+```text
+root/old/a.txt 0
+"root" cannot contain itself
+```
+
+Тут розв'язано одразу дві біди. Вузол не може опинитися у двох батьків: `add` спершу забирає його зі старого місця (точно так поводиться `appendChild` у DOM). І коло неможливе: перед додаванням піднімаємося до кореня й перевіряємо, чи не додаємо предка. Без цієї перевірки перший же `getSize` не скінчився б:
 
 ```js
 const loopy = new Folder("loopy");
@@ -207,135 +321,365 @@ loopy.add(loopy);
 try {
   loopy.getSize();
 } catch (err) {
-  console.log(err.name); // RangeError
+  console.log(err.name);
 }
 ```
 
-Глибока рекурсія: дуже глибоке дерево переповнить стек викликів. Для величезних дерев обходьте ітеративно зі своїм стеком, а не рекурсією. Приклад — сума листків через ітератор, який сам обходить дерево:
-
-```js
-console.log([...root].filter((n) => n instanceof FileNode).reduce((s, f) => s + f.getSize(), 0)); // 74
+```text
+RangeError
 ```
 
-Загальний інтерфейс занадто широкий: якщо `Component` змушує `Leaf` підтримувати методи, які тому не мають сенсу, — інтерфейс варто звузити.
+## 7. Великі дерева
 
-Кешування агрегатів: `getSize()` перераховується щоразу. Для великих дерев кешуйте і інвалідуйте при `add`/`remove` (Caching Proxy — [proxy.md](proxy.md)).
+**Кеш підсумків.** `getSize` кореня щоразу обходить усе. Якщо питають часто, а міняють рідко, тримають готову суму. Зміна листка тоді робить застарілими всіх **предків** — і лише їх:
 
-## 8. Зв'язок з іншими патернами та реальні приклади
+```js
+let computed = 0;
+class Folder {
+  #children = [];
+  #size = null;
+  parent = null;
+  add(child) {
+    child.parent = this;
+    this.#children.push(child);
+    this.changed();
+    return this;
+  }
+  changed() {
+    for (let p = this; p && p.#size !== null; p = p.parent) p.#size = null;
+  }
+  get size() {
+    if (this.#size === null) {
+      computed++;
+      this.#size = this.#children.reduce((s, c) => s + c.size, 0);
+    }
+    return this.#size;
+  }
+}
+class File {
+  #size;
+  parent = null;
+  constructor(size) {
+    this.#size = size;
+  }
+  get size() {
+    return this.#size;
+  }
+  set size(n) {
+    this.#size = n;
+    this.parent?.changed();
+  }
+}
+const file = new File(5);
+const root = new Folder();
+for (let i = 0; i < 100; i++) root.add(new Folder().add(new File(1)));
+root.add(new Folder().add(file));
+console.log(root.size, computed);
+computed = 0;
+file.size = 10;
+console.log(root.size, computed);
+```
 
-- Decorator: та сама структура «обгортка над Component», але обгортає один об'єкт і додає поведінку ([decorator.md](decorator.md)); Composite обгортає багато дітей і агрегує результат;
-- Iterator: обхід дерева (розділ 4);
-- Builder: зручно збирати складні дерева ([builder.md](builder.md));
-- Visitor: додає нові операції до дерева без зміни класів;
-- реальні приклади: DOM (`Node` → `Element`/`Text`), React/Vue компоненти, AST у Babel/ESLint/TypeScript, файлові системи, Nest-модулі (модуль містить модулі — `node/nest/04-modules.md`), права доступу (група → групи → користувачі).
+```text
+105 102
+110 2
+```
 
-## Підсумок
+Перерахували дві папки зі ста двох. Цикл у `changed` спиняється, щойно натрапив на вже застарілого: вище нього всі вже позначені.
 
-- Composite будує дерево «частина-ціле»: окремий елемент (Leaf) і група (Composite) мають спільний інтерфейс, тому клієнт працює з ними однаково, без перевірок типу.
-- Composite не рахує сам, а делегує дітям і агрегує (`getSize` = сума `getSize` дітей) — рекурсія природно відповідає структурі дерева.
-- Зручно робити вузол ітерабельним (`Symbol.iterator` + `yield*`) для обходу, пошуку, фільтрації без окремого коду.
-- В JS дерево часто є просто вкладеними об'єктами, а операції — рекурсивними функціями (`menu.items`) — класи не обов'язкові.
-- Пастки: цикли (вузол усередині себе → `RangeError`), глибока рекурсія (переповнення стеку), надто широкий інтерфейс `Component`, повторне обчислення агрегатів без кешу.
-- Вибір: `add`/`remove` лише в `Composite` — безпечніше; в `Component` — прозоріше, але `Leaf` мусить кидати помилку.
-- Реальні приклади: DOM, компонентні дерева React/Vue, AST, файлові системи, меню, ієрархії модулів Nest.
+**Глибина.** Рекурсія тримає стек, тож дерево в сотні тисяч рівнів її переповнить. Тоді обходять зі своїм стеком — приклад у [visitor](visitor.md).
+
+**Ширина.** Список на мільйон рядків не треба малювати весь: показують видиме вікно, а решту рахують із кешованих висот.
+
+## 8. Де це живе
+
+- **DOM**: `Element` і `Text` — обидва `Node`; `textContent` працює на будь-якому.
+- **React, Vue**: компонент малює компоненти, аж до тексту.
+- **Дерево коду** в Babel, ESLint, TypeScript.
+- **Права**: група містить користувачів і групи.
+- **Макрос** із [command](command.md): команда з команд. **Правила** зі [specification](specification.md): умова з умов. Обидва — Composite, де замість «папки» дія й умова.
+
+Останнє спостереження найкорисніше: щойно дві речі можна **скласти в річ того самого роду**, маєте Composite, навіть якщо дерева ніхто не малював.
+
+## Ключовий приклад: знижка на замовлення
+
+Замовлення складається з товарів і наборів; набір має знижку й може містити набори.
+
+**Спосіб 1. Розрізняти види на місці.**
+
+```js
+const order = [
+  { price: 100 },
+  { discount: 10, items: [{ price: 50 }, { discount: 50, items: [{ price: 20 }] }] },
+];
+let total = 0;
+for (const line of order) {
+  if (line.items)
+    total += line.items.reduce((s, i) => s + (i.price ?? 0), 0) * (1 - line.discount / 100);
+  else total += line.price;
+}
+console.log(total);
+```
+
+```text
+145
+```
+
+Вкладений набір мовчки оцінено в нуль. Правильна відповідь 154.
+
+**Спосіб 2. Спільна угода.**
+
+```js
+const item = (price) => ({ total: () => price });
+const bundle = (discount, ...parts) => ({
+  total: () => parts.reduce((s, p) => s + p.total(), 0) * (1 - discount / 100),
+});
+const order = bundle(0, item(100), bundle(10, item(50), bundle(50, item(20))));
+console.log(order.total());
+```
+
+```text
+154
+```
+
+Набір не знає, що всередині. Саме замовлення — теж набір, зі знижкою нуль.
+
+**Спосіб 3. Дані й згортка.**
+
+```js
+const order = {
+  items: [
+    { price: 100 },
+    { discount: 10, items: [{ price: 50 }, { discount: 50, items: [{ price: 20 }] }] },
+  ],
+};
+const fold = (f) =>
+  function go(node) {
+    return f(node, node.items?.map(go));
+  };
+const total = fold((n, parts) =>
+  parts ? parts.reduce((a, b) => a + b, 0) * (1 - (n.discount ?? 0) / 100) : n.price,
+);
+const goods = fold((n, parts) => (parts ? parts.reduce((a, b) => a + b, 0) : 1));
+console.log(total(order), goods(order));
+```
+
+```text
+154 3
+```
+
+**Урок:** помилка першого способу — не в неуважності, а в тому, що в ньому глибину записано **кодом** (один цикл — один рівень). Рекурсивні дані потребують рекурсивної обробки, хоч методами, хоч функцією.
+
+## Кілька способів зрозуміти
+
+- **Матрьошки з кількома всередині.** Питання до кожної однакове, розмір неважливий.
+- **Армія.** Наказ взводу й наказ дивізії звучать однаково; далі кожен передає своїм.
+- **Рекурсивне означення.** `T = листок | список T`.
+- **Алгебра.** Операція, що бере кілька `T` і дає `T`. Сума чисел — число; група фігур — фігура.
+
+## Передбачте
+
+**1.** Порожня папка: що мають повернути `size`, `depth`, «чи всі файли текстові»?
+
+*Міркування:* 0; 1 (сама папка); **так** — про порожню множину правдиве будь-яке «всі» (`[].every(…)` дає `true`). Якщо «так» тут дивує, перевіряйте порожність окремо.
+
+**2.** Той самий об'єкт файла додали у дві папки (без перевірки батька). Що буде з розміром кореня?
+
+*Міркування:* файл порахують двічі. Це вже не дерево, а граф без кіл. Інколи так і треба (ярлики), але тоді «розмір» треба означити наново.
+
+**3.** Вузол видаляє себе під час `for (const c of this.#children)`. Чим ризикуємо?
+
+*Міркування:* масив зсунувся, і наступну дитину пропустять. Ідіть по копії.
+
+```js
+const kids = ["a", "b", "c"];
+const visited = [];
+for (const k of kids) { visited.push(k); if (k === "a") kids.splice(0, 1); }
+console.log(visited, Math.max(0, ...[]), [].every(Boolean));
+```
+
+```text
+[ 'a', 'c' ] 0 true
+```
+
+## Типові помилки
+
+- **Перевірка виду в клієнті**: `if (node instanceof Folder)` для того, що мало б бути в угоді.
+- **Глибина, зашита циклами.**
+- **Коло**, яке ніхто не заборонив.
+- **Два батьки** в одного вузла.
+- **`Math.max(...порожній)`** дає `-Infinity`: додавайте нуль.
+- **Змінювана річ, передана вниз** спільною для всіх гілок.
+- **Угода, що росте** заради одного виду вузлів.
+
+## Шпаргалка
+
+- Означення містить саме себе — це Composite.
+- Листок відповідає сам, вузол питає дітей і збирає.
+- Повертають знизу вгору, передають згори вниз (копією).
+- `add` — лише у вузлів; перевіряйте коло й старого батька.
+- Генератор із `yield*` робить дерево послідовністю; згортка — формулою.
+- Кеш підсумків: зміна позначає предків.
 
 ## Задачі для закріплення
 
-14 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
-
 ### Рівень 1. Основи
 
-**1.** Реалізуйте Composite: `File` і `Dir` із спільним методом `size()`.
+**1.** Наведіть три рекурсивні означення з програмування, крім папок.
+
+**2.** Які дані у файловому менеджері йдуть знизу вгору, а які згори вниз?
+
+**3.** Чому `add` не варто давати листкові?
+
+### Рівень 2. Розібратися
+
+**4.** Що виведе код?
 
 ```js
-class File { constructor(n, s) { this.n = n; this.s = s; } size() { return this.s; } } class Dir { constructor(n, c = []) { this.n = n; this.c = c; } add(x) { this.c.push(x); return this; } size() { return this.c.reduce((a, x) => a + x.size(), 0); } }
+const node = (n, ...kids) => ({ n, *[Symbol.iterator]() { for (const k of kids) yield* k; yield this.n; } });
+console.log([...node("a", node("b", node("c")), node("d"))].join(""));
 ```
 
-**2.** Додайте `print(depth)` із відступами для дерева.
+**5.** Меню з трьома рівнями малює кожен пункт, питаючи `isEnabled()` у всіх предків. Чим це погано і як інакше?
 
-```js
-class N { constructor(n, c = []) { this.n = n; this.c = c; } print(d = 0) { return ['  '.repeat(d) + this.n, ...this.c.flatMap(x => x.print(d + 1))]; } }
-```
+**6.** У якому випадку дерево краще зберігати плоским списком `{ id, parentId }`?
 
-**3.** Підрахуйте кількість листків.
+### Рівень 3. Написати
 
-```js
-class N { constructor(n, c = []) { this.n = n; this.c = c; } leaves() { return this.c.length ? this.c.reduce((a, x) => a + x.leaves(), 0) : 1; } }
-```
+**7.** Дерево з плоского списку, з помилкою на сиріт і кола.
 
-**4.** Знайдіть вузол за ім'ям.
+**8.** Обхід у ширину й обхід углиб одним генератором, що різняться лише тим, звідки беруть наступного.
 
-```js
-class N { constructor(n, c = []) { this.n = n; this.c = c; } find(n) { if (this.n === n) return this; for (const x of this.c) { const r = x.find(n); if (r) return r; } return null; } }
-```
-
-### Рівень 2. Деталі й поведінка
-
-**5.** Обчисліть глибину дерева.
-
-```js
-class N { constructor(n, c = []) { this.n = n; this.c = c; } depth() { return 1 + Math.max(0, ...this.c.map(x => x.depth())); } }
-```
-
-**6.** Реалізуйте меню з підменю: `total()` рахує ціни страв.
-
-```js
-class Item { constructor(p) { this.p = p; } price() { return this.p; } } class Menu { constructor(items) { this.i = items; } price() { return this.i.reduce((a, x) => a + x.price(), 0); } }
-```
-
-**7.** Додайте `remove(child)`.
-
-```js
-class N { constructor(n) { this.n = n; this.c = []; } add(x) { this.c.push(x); return this; } remove(x) { this.c = this.c.filter(y => y !== x); return this; } }
-```
-
-**8.** Реалізуйте ітератор по дереву (генератор, обхід у глибину).
-
-```js
-class N { constructor(n, c = []) { this.n = n; this.c = c; } *[Symbol.iterator]() { yield this.n; for (const x of this.c) yield* x; } }
-```
-
-### Рівень 3. Нюанси та пастки
-
-**9.** Обхід у ширину.
-
-```js
-class N { constructor(n, c = []) { this.n = n; this.c = c; } bfs() { const q = [this], r = []; while (q.length) { const x = q.shift(); r.push(x.n); q.push(...x.c); } return r; } }
-```
-
-**10.** Реалізуйте композит команд: `Macro.run()` виконує вкладені команди по черзі.
-
-```js
-class Cmd { constructor(f) { this.f = f; } run(log) { log.push(this.f); } } class Macro { constructor(c) { this.c = c; } run(log) { this.c.forEach(x => x.run(log)); } }
-```
-
-**11.** Побудуйте дерево з плоского списку `{id, parent}`.
-
-```js
-const tree = (rows) => { const m = new Map(rows.map(r => [r.id, { ...r, children: [] }])); const roots = []; for (const n of m.values()) (n.parent == null ? roots : m.get(n.parent).children).push(n); return roots; }
-```
-
-**12.** Яку проблему вирішує Composite?
-
-### Рівень 4. Практика
-
-**13.** Що таке листок і композит?
-
-**14.** Чи потрібні в листка методи `add/remove`?
+**9.** Композит перевірок форми: `field`, `group`, `all`, що повертає шляхи всіх помилок.
 
 ### Відповіді
 
-1. Виклик `new Dir('root', [new File('a', 10), new Dir('d', [new File('b', 5), new File('c', 7)])]).size()` → `22`
-2. Виклик `new N('root', [new N('a', [new N('a1')]), new N('b')]).print()` → `['root', '  a', '    a1', '  b']`
-3. Виклик `new N('r', [new N('a', [new N('x'), new N('y')]), new N('b')]).leaves()` → `3`
-4. Виклик `(() => { const t = new N('r', [new N('a', [new N('x')]), new N('b')]); return [t.find('x')?.n, t.find('zzz')]; })()` → `['x', null]`
-5. Виклик `new N('r', [new N('a', [new N('x', [new N('y')])]), new N('b')]).depth()` → `4`
-6. Виклик `new Menu([new Item(5), new Menu([new Item(3), new Item(4)]), new Item(1)]).price()` → `13`
-7. Виклик `(() => { const a = new N('a'), b = new N('b'); const r = new N('r').add(a).add(b); r.remove(a); return r.c.map(x => x.n); })()` → `['b']`
-8. Виклик `[...new N('r', [new N('a', [new N('a1')]), new N('b')])]` → `['r', 'a', 'a1', 'b']`
-9. Виклик `new N('r', [new N('a', [new N('a1')]), new N('b', [new N('b1')])]).bfs()` → `['r', 'a', 'b', 'a1', 'b1']`
-10. Виклик `(() => { const log = []; new Macro([new Cmd('a'), new Macro([new Cmd('b'), new Cmd('c')]), new Cmd('d')]).run(log); return log; })()` → `['a', 'b', 'c', 'd']`
-11. Виклик `JSON.stringify(tree([{ id: 1 }, { id: 2, parent: 1 }, { id: 3, parent: 1 }, { id: 4, parent: 2 }]))` → `'[{"id":1,"children":[{"id":2,"parent":1,"children":[{"id":4,"parent":2,"children":[]}]},{"id":3,"parent":1,"children":[]}]}]'`
-12. Дає змогу однаково працювати з окремим об'єктом і з групою (деревом) об'єктів через спільний інтерфейс
-13. Листок — елемент без нащадків, який виконує роботу сам; композит містить нащадків і делегує їм виклики
-14. Залежить від варіанта: «прозорий» — інтерфейс однаковий і в листка кидає виняток; «безпечний» — `add/remove` лише в композита
+1. JSON-значення (число, рядок або масив чи об'єкт **значень**); інструкція (`if` містить інструкції); компонент інтерфейсу; вираз; проміс, виконаний промісом.
+
+2. Вгору: розмір, кількість, дата найновішої зміни. Вниз: шлях, права, відступ, фільтр показу.
+
+3. Він може лише кинути виняток, тобто угода обіцяла те, чого немає. Ліпше, щоб методу не було.
+
+4. `cbda`: спершу діти, потім сам вузол — це обхід «після».
+
+5. Кожен пункт проходить шлях до кореня, тобто ту саму роботу повторюють. Передавайте «увімкнено» згори вниз параметром: батько вимкнений — дітям уже кажуть `false`.
+
+6. Коли зберігають у базі, часто переносять гілки або завантажують частинами: перенесення — зміна одного поля. Для обходу його збирають у дерево.
+
+7. Один із розв'язків:
+
+   ```js
+   const toTree = (rows) => {
+     const nodes = new Map(rows.map((r) => [r.id, { ...r, children: [] }]));
+     const roots = [];
+     for (const node of nodes.values()) {
+       if (node.parentId == null) {
+         roots.push(node);
+         continue;
+       }
+       const parent = nodes.get(node.parentId);
+       if (!parent) throw new Error(`${node.id}: no parent ${node.parentId}`);
+       parent.children.push(node);
+     }
+     const size = (n) => 1 + n.children.reduce((s, c) => s + size(c), 0);
+     const reached = roots.reduce((s, r) => s + size(r), 0);
+     if (reached !== rows.length) throw new Error(`${rows.length - reached} rows form a cycle`);
+     return roots;
+   };
+   console.log(
+     JSON.stringify(
+       toTree([
+         { id: 2, parentId: 1 },
+         { id: 1, parentId: null },
+         { id: 3, parentId: 2 },
+       ]).map(function short(n) {
+         return [n.id, ...n.children.map(short)];
+       }),
+     ),
+   );
+   for (const rows of [
+     [{ id: 1, parentId: 9 }],
+     [{ id: 1 }, { id: 2, parentId: 3 }, { id: 3, parentId: 2 }],
+   ]) {
+     try {
+       toTree(rows);
+     } catch (e) {
+       console.log(e.message);
+     }
+   }
+   ```
+
+   ```text
+   [[1,[2,[3]]]]
+   1: no parent 9
+   2 rows form a cycle
+   ```
+
+   Коло недосяжне з коренів, тож його видно за різницею в кількості.
+
+8. Один із розв'язків:
+
+   ```js
+   function* walk(root, { breadth = false } = {}) {
+     const waiting = [root];
+     while (waiting.length) {
+       const node = breadth ? waiting.shift() : waiting.pop();
+       yield node.n;
+       const kids = node.kids ?? [];
+       waiting.push(...(breadth ? kids : kids.toReversed()));
+     }
+   }
+   const tree = { n: "a", kids: [{ n: "b", kids: [{ n: "d" }] }, { n: "c", kids: [{ n: "e" }] }] };
+   console.log([...walk(tree)].join(""), [...walk(tree, { breadth: true })].join(""));
+   ```
+
+   ```text
+   abdce abcde
+   ```
+
+   Стек дає глибину, черга — ширину; решта однакова. Для великих дерев `shift` замінюють на індекс голови.
+
+9. Один із розв'язків:
+
+   ```js
+   const field =
+     (test, message) =>
+     (value, path = []) =>
+       test(value) ? [] : [{ path: path.join("."), message }];
+   const all =
+     (...checks) =>
+     (value, path) =>
+       checks.flatMap((c) => c(value, path));
+   const group =
+     (shape) =>
+     (value, path = []) =>
+       Object.entries(shape).flatMap(([k, check]) => check(value?.[k], [...path, k]));
+   const listOf =
+     (check) =>
+     (value, path = []) =>
+       Array.isArray(value)
+         ? value.flatMap((v, i) => check(v, [...path, i]))
+         : [{ path: path.join("."), message: "not a list" }];
+   const text = field((v) => typeof v === "string" && v !== "", "required");
+   const order = group({
+     customer: group({
+       name: text,
+       phone: all(
+         text,
+         field((v) => /^\+\d+$/.test(v), "bad phone"),
+       ),
+     }),
+     lines: listOf(group({ count: field((n) => n > 0, "must be positive") })),
+   });
+   console.log(order({ customer: { name: "", phone: "123" }, lines: [{ count: 1 }, { count: 0 }] }));
+   ```
+
+   ```text
+   [
+     { path: 'customer.name', message: 'required' },
+     { path: 'customer.phone', message: 'bad phone' },
+     { path: 'lines.1.count', message: 'must be positive' }
+   ]
+   ```
+
+   Перевірка поля, групи й списку мають один виклик `(value, path) → помилки`, тому вкладаються як завгодно.

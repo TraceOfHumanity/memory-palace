@@ -1,36 +1,41 @@
-# Singleton — патерн «єдиний екземпляр»
+# Singleton — патерн «один на всіх»
+
+Двоє модулів відкрили кожен своє з'єднання з базою, і ліміт вичерпано. Два кеші тримають різні відповіді на те саме питання. Деякі речі мусять бути в програмі **в одному примірнику**. Singleton це гарантує. Але разом із «один» він зазвичай дає ще й «звідусіль доступний» — і саме друге зробило його найбільш критикованим патерном у книзі.
+
+Пов'язані нотатки: [dependency injection](dependency-injection.md), [flyweight](flyweight.md), [constructor](constructor.md), [[05-dependency-inversion]], [[closures]], [[05 Потоки-воркери]], [[Патерни — зміст]].
+
+---
 
 ## 1. Що таке Singleton
 
-Singleton — це породжуючий патерн, який гарантує, що у програмі існує рівно один екземпляр певного класу/об'єкта, і надає глобальну точку доступу до нього. Скільки б разів і з яких місць коду ти не «попросив» цей об'єкт — щоразу отримуєш той самий екземпляр.
+Класичне означення обіцяє дві речі зразу:
 
-Типові кандидати: підключення до бази даних, конфігурація застосунку, логер, кеш, пул з'єднань — усе, де другий екземпляр був би марним (дублювання ресурсів) або шкідливим (розбіжний стан).
+1. існує **рівно один** екземпляр;
+2. до нього є **глобальний доступ**.
 
-## 2. Проблема, яку він вирішує: без патерна легко створити дублікати
+Їх треба розділити в голові, бо вони мають різну цінність. Перше часто справді потрібне: один пул з'єднань, один журнал. Друге майже завжди шкодить: це глобальна змінна з повагою до себе. Уся сучасна думка про Singleton вкладається в рядок: **лишіть перше, відмовтеся від другого** — створіть один і передайте його тим, кому треба.
 
-```js
-class NaiveConnection {
-  constructor() {
-    this.id = Math.random().toString(36).slice(2, 8);
-    console.log(`Opened a NEW connection ${this.id}`);
-  }
-}
+## 2. Навіщо один
 
-const connA = new NaiveConnection(); // з'єднання №1
-const connB = new NaiveConnection(); // з'єднання №2 — дублікат, хоча потрібне лише одне
-console.log(connA === connB); // false — це два різні об'єкти й два різні ресурси
-```
+Не все, чого вистачає одного, мусить бути одним. Розрізняйте три причини.
 
-## 3. Класична реалізація через class: static-поле + getInstance()
+| Причина | Приклад | Що буде з двома |
+|---|---|---|
+| ресурс обмежений | пул з'єднань | вичерпаємо ліміт |
+| стан має бути спільним | кеш, черга, лічильник номерів | відповіді розійдуться |
+| просто вистачить одного | форматувальник дат | нічого, трохи пам'яті |
+
+Третя причина — не причина: забороняти другий там немає потреби. Найпоширеніша пастка — «зараз база одна». Потім з'являється друга: для звітів, для іншого замовника, для тестів. Клас, який **забороняє** другий екземпляр, доводиться переробляти разом з усіма, хто ним користувався.
+
+## 3. Класична форма
 
 ```js
 class Database {
-  static #instance = null; // приватне static-поле: єдине місце, де живе екземпляр
+  static #instance = null;
 
   constructor() {
     if (Database.#instance) {
-      // конструктор можна викликати напряму (new Database()) — тому
-      // захищаємось: повертаємо вже наявний екземпляр замість нового
+
       return Database.#instance;
     }
     this.connectionId = Math.random().toString(36).slice(2, 8);
@@ -41,8 +46,8 @@ class Database {
 
   static getInstance() {
     if (!Database.#instance) {
-      Database.#instance = new Database(); // лінива (lazy) ініціалізація —
-      // створюємо лише при першому запиті
+      Database.#instance = new Database();
+
     }
     return Database.#instance;
   }
@@ -55,264 +60,487 @@ class Database {
 
 const db1 = Database.getInstance();
 const db2 = Database.getInstance();
-const db3 = new Database(); // навіть прямий new повертає той самий екземпляр
+const db3 = new Database();
 
-console.log(db1 === db2); // true
-console.log(db1 === db3); // true
+console.log(db1 === db2);
+console.log(db1 === db3);
 console.log(db1.query("SELECT 1"));
-console.log(db2.queries); // ["SELECT 1"] — стан спільний, бо це один і той самий об'єкт
+console.log(db2.queries);
 ```
-
-Чому `return` у конструкторі працює: якщо конструктор явно повертає об'єкт, оператор `new` віддає саме його, а не щойно створений `this` (детально механіка `new` й повернення з конструктора — `common/this.md`, розділ 6 «new binding»). Примітивний `return` був би проігнорований.
-
-## 4. Найпростіший Singleton у JS — сам модуль (module cache)
-
-У Node.js (і в ES-модулях) файл виконується лише один раз, а результат `require()`/`import` кешується. Тому будь-який об'єкт, який експортує модуль, — це вже singleton «з коробки», без жодного спеціального коду:
 
 ```text
-// logger.js
-class Logger {
-  log(msg) { console.log(`[LOG] ${msg}`); }
-}
-module.exports = new Logger(); // експортуємо готовий екземпляр, а не клас
-
-// a.js
-const logger = require("./logger");
-// b.js
-const logger = require("./logger"); // той самий об'єкт, що й в a.js
+Database: connection created n508a5
+true
+true
+[n508a5] executed: SELECT 1
+[ 'SELECT 1' ]
 ```
 
-Node.js зберігає завантажені модулі в `require.cache`: другий `require` того самого файлу не виконує його повторно, а повертає закешований `module.exports`.
+Три деталі. Приватне статичне поле — єдине місце, де лежить екземпляр. `getInstance` створює його **ліниво**, при першому зверненні. Конструктор повертає наявний об'єкт (див. [constructor](constructor.md): повернений об'єкт перебиває новий), тому й `new Database()` не дасть другого.
 
-Демонстрація прямо тут — емулюємо це через власний «модуль»:
+Останнє — поганий подарунок: `new` обіцяє нове, а дає старе. Чесніше заборонити:
 
 ```js
-const moduleCache = new Map();
-function fakeRequire(name, factory) {
-  if (!moduleCache.has(name)) {
-    console.log(`Module "${name}" runs for the FIRST time`);
-    moduleCache.set(name, factory());
+class Settings {
+  static #instance;
+  static #key = Symbol("private");
+  constructor(key) {
+    if (key !== Settings.#key) throw new TypeError("use Settings.get()");
+    this.values = new Map();
   }
-  return moduleCache.get(name);
+  static get() { return (Settings.#instance ??= new Settings(Settings.#key)); }
 }
-
-const configA = fakeRequire("config", () => ({ env: "production" }));
-const configB = fakeRequire("config", () => ({ env: "production" })); // factory не викликається
-console.log(configA === configB); // true
+try {
+  new Settings();
+} catch (e) {
+  console.log(e.message);
+}
+console.log(Settings.get() === Settings.get());
 ```
 
-⚠️ Важливий нюанс: кеш ключується за реальним шляхом до файлу. Якщо той самий пакет опиниться на диску у двох місцях (наприклад, `node_modules/a/node_modules/lib` і `node_modules/lib` різних версій), ви отримаєте два екземпляри — «singleton» виявляється подвійним. Саме через це бібліотеки зі станом (React, styled-components) вимагають, щоб у дереві залежностей була одна копія пакета.
+```text
+use Settings.get()
+true
+```
 
-## 5. Singleton через замикання (модульний патерн)
+## 4. Модуль — готовий singleton
 
-До появи `class` і приватних полів (`#field`) єдиний екземпляр ховали в замиканні (детально `common/closures.md`, розділ 7):
+У JavaScript усе це зазвичай не потрібне. Модуль виконується **один раз**, а всі, хто його імпортує, отримують ті самі значення:
 
 ```js
-const Counter = (function () {
-  let instance = null; // недоступна ззовні
-
-  function create() {
-    let count = 0;
-    return {
-      increment: () => ++count,
-      current: () => count,
-    };
-  }
-
-  return {
-    getInstance() {
-      if (!instance) instance = create();
-      return instance;
-    },
-  };
-})();
-
-const counter1 = Counter.getInstance();
-const counter2 = Counter.getInstance();
-counter1.increment();
-counter1.increment();
-console.log(counter2.current()); // 2 — це той самий лічильник
-console.log(counter1 === counter2); // true
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+const dir = await mkdtemp(join(tmpdir(), "single-"));
+const file = join(dir, "counter.mjs");
+await writeFile(file, `console.log("module body runs"); let n = 0; export const next = () => ++n;`);
+const url = pathToFileURL(file).href;
+const [a, b] = [await import(url), await import(url)];
+a.next();
+console.log(a === b, b.next());
+const c = await import(`${url}?copy=1`);
+console.log(a === c, c.next());
+await rm(dir, { recursive: true });
 ```
 
-## 6. Захист екземпляра: Object.freeze
+```text
+module body runs
+true 2
+module body runs
+false 1
+```
 
-Singleton — це спільний стан, а спільний стан легко зіпсувати. Якщо об'єкт має бути незмінним (наприклад, конфігурація), його заморожують (детально `Object.freeze` і його обмеження — `common/data-structures/Object/Object.md`):
+Ключ у таблиці модулів — повна **адреса**. Інший рядок запиту чи інший шлях — інший модуль і другий «єдиний» екземпляр. У житті це трапляється так:
+
+- дві версії пакета в `node_modules` (звідси «Invalid hook call» у React);
+- той самий пакет завантажено як ESM і як CommonJS: дві копії коду;
+- на деяких дисках `./User.js` і `./user.js` — один файл, але два модулі;
+- перезавантаження під час розробки: модуль виконано наново, старе з'єднання лишилося відкритим.
+
+Останнє лікують, зберігаючи ресурс у `globalThis` під сталим ключем:
 
 ```js
-const AppConfig = Object.freeze({
-  apiUrl: "https://api.example.com",
-  retries: 3,
-});
-AppConfig.retries = 99; // мовчки ігнорується (у strict mode — TypeError)
-console.log(AppConfig.retries); // 3
-// Object.freeze — shallow: вкладені об'єкти лишаються змінними
+const key = Symbol.for("example.app.pool");
+let opened = 0;
+const loadModule = () => (globalThis[key] ??= { id: ++opened });
+const [before, afterReload] = [loadModule(), loadModule()];
+console.log(before === afterReload, opened);
 ```
 
-## 7. Проблеми Singleton — чому його часто називають антипатерном
+```text
+true 1
+```
 
-Прихована глобальна змінна: будь-який код може викликати `getInstance()` і змінити спільний стан. Залежність від singleton не видно в сигнатурі функції — функція «секретно» залежить від глобального об'єкта.
+`Symbol.for` дає той самий символ усім копіям модуля, а сторонній код не зачепить його випадково, як зачепив би рядкове ім'я.
+
+## 5. Лінивість і перегони
+
+Ліниве створення синхронного об'єкта в JavaScript безпечне: код виконує один потік, і між перевіркою й присвоєнням ніхто не втрутиться. (У Java чи C++ саме тут потрібні замки.) Та щойно створення стає **асинхронним**, перегони повертаються, бо `await` пускає інших:
+
+```js
+let opened = 0;
+const connect = async () => { await new Promise((r) => setTimeout(r, 5)); return { id: ++opened }; };
+let instance;
+const wrong = async () => (instance ??= await connect());
+await Promise.all([wrong(), wrong()]);
+console.log("connections:", opened);
+opened = 0;
+let pending;
+const right = () => (pending ??= connect().catch((e) => { pending = undefined; throw e; }));
+const [a, b] = await Promise.all([right(), right()]);
+console.log("connections:", opened, a === b);
+```
+
+```text
+connections: 2
+connections: 1 true
+```
+
+Правило те саме, що в [factory](factory.md): зберігають **проміс**, а після невдачі його прибирають.
+
+В ES-модулі є ще простіше: `export const db = await connect()`. Усі, хто імпортує, дочекаються. Але тоді й увесь застосунок стоїть, доки база не відповість, а помилка з'єднання валить імпорт.
+
+## 6. Чому його не люблять
+
+**Прихована залежність.** Сигнатура каже неправду:
 
 ```js
 function processOrderBad(order) {
-  const db = Database.getInstance(); // прихована залежність!
+  const db = Database.getInstance();
   return db.query(`INSERT ${order}`);
 }
-// з сигнатури processOrderBad(order) неможливо здогадатись, що вона
-// ходить у базу
 ```
 
-✅ Явна передача залежності (dependency injection) — те саме, що у Nest робить контейнер автоматично (`node/nest/03-providers-and-dependency-injection.md`, розділ 13, порівняння з ручним DI):
+Функція `processOrderBad(order)` просить лише замовлення, а сама ходить у базу. Дізнатися про це можна, лише прочитавши тіло, і тіла всього, що вона кличе.
+
+**Тести впливають один на одного.** Стан живе довше за тест:
 
 ```js
-function processOrder(order, db) {
-  return db.query(`INSERT ${order}`);
+const cart = {
+  items: [],
+  add(x) {
+    this.items.push(x);
+    return this.items.length;
+  },
+};
+const tests = {
+  "adds the first item": () => cart.add("tea") === 1,
+  "starts empty": () => cart.items.length === 0,
+};
+for (const order of [Object.keys(tests), Object.keys(tests).reverse()]) {
+  cart.items = [];
+  console.log(order.map((name) => `${name}: ${tests[name]() ? "ok" : "FAILED"}`).join(" | "));
 }
-console.log(processOrder("order-1", Database.getInstance()));
 ```
 
-Важке тестування: стан singleton переживає між тестами: тест №1 записав дані — тест №2 їх бачить. Ізолювати тести неможливо без спеціального методу скидання (`reset`), який потрібно писати лише заради тестів:
+```text
+adds the first item: ok | starts empty: FAILED
+starts empty: ok | adds the first item: ok
+```
+
+Той самий код, інший порядок — інший результат. Метод `resetForTests()` лікує наслідок, причому його треба згадати в кожному тесті.
+
+**Порядок народження.** Singleton A у своєму створенні бере singleton B, а той — A. Хто перший, той отримає недороблене. Ніде не записано, що від чого залежить.
+
+**Стан одного запиту видно іншому.** На сервері один процес обслуговує всіх. `currentUser` у singleton — це користувач **останнього** запиту, і між двома `await` він може змінитися. Це вже не незручність, а витік чужих даних.
 
 ```js
-class ResettableRegistry {
-  static #instance = null;
-  items = [];
-  static getInstance() {
-    return (ResettableRegistry.#instance ??= new ResettableRegistry());
-  }
-  static resetForTests() {
-    ResettableRegistry.#instance = null;
-  }
-}
-ResettableRegistry.getInstance().items.push("from test #1");
-ResettableRegistry.resetForTests(); // без цього тест №2 побачив би "from test #1"
-console.log(ResettableRegistry.getInstance().items); // []
+import { AsyncLocalStorage } from "node:async_hooks";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const shared = { user: null };
+const bad = async (user, ms) => {
+  shared.user = user;
+  await sleep(ms);
+  return `${user} sees ${shared.user}`;
+};
+console.log(await Promise.all([bad("ann", 10), bad("bo", 1)]));
+const context = new AsyncLocalStorage();
+const good = (user, ms) =>
+  context.run({ user }, async () => {
+    await sleep(ms);
+    return `${user} sees ${context.getStore().user}`;
+  });
+console.log(await Promise.all([good("ann", 10), good("bo", 1)]));
 ```
 
-Порушення принципу єдиної відповідальності: клас одночасно виконує свою роботу і керує власним життєвим циклом (гарантує єдиність). Це два різні обов'язки (SOLID — детально в `common/SOLID/`).
+```text
+[ 'ann sees bo', 'bo sees bo' ]
+[ 'ann sees ann', 'bo sees bo' ]
+```
 
-Що Singleton не гарантує: один екземпляр на процес, а не на систему. Кожен `worker_thread` має власну копію модулів → власний «singleton»; кожен процес у cluster/PM2 має власний → N процесів = N екземплярів; кожен запуск serverless-функції може створювати новий. Для справді спільного стану потрібне зовнішнє сховище (Redis, БД).
+Для даних запиту є окремий засіб — `AsyncLocalStorage`, [[09 Контекст запиту і спостережуваність]].
 
-## 8. Singleton у NestJS — DI-контейнер замість ручного патерна
+## 7. Один, але не глобальний
 
-Провайдери Nest за замовчуванням — singleton у межах застосунку (`Scope.DEFAULT`, детально `node/nest/03-providers-and-dependency-injection.md`, розділ 5). Різниця з ручним патерном: екземпляр створює й роздає контейнер, а не сам клас — клас лишається звичайним, без `getInstance()` і без приватного static-поля, а залежність передається через конструктор і тому видна та легко підміняється в тестах. Тобто ви отримуєте користь singleton (один екземпляр) без його головних недоліків (прихована глобальність, важкі тести).
+Ті самі переваги без вад: створити один раз у точці складання й передати.
 
-## 9. Коли використовувати, а коли ні
+```js
+class Database {
+  queries = [];
+  run(sql) {
+    this.queries.push(sql);
+    return this.queries.length;
+  }
+}
+const createOrders = ({ db }) => ({ place: (id) => db.run(`insert ${id}`) });
+const createReports = ({ db }) => ({ count: () => db.queries.length });
+const createApp = ({ db = new Database() } = {}) => ({
+  orders: createOrders({ db }),
+  reports: createReports({ db }),
+});
+const app = createApp();
+app.orders.place(1);
+const testApp = createApp();
+console.log(app.reports.count(), testApp.reports.count());
+```
 
-✅ Підходить: ресурс за своєю природою один (пул з'єднань, логер, реєстр налаштувань), стан який не змінюється або змінюється контрольовано, спрощення передачі «наскрізних» сервісів.
+```text
+1 0
+```
 
-❌ Не підходить: об'єкт із бізнес-станом, який залежить від запиту/користувача (стан «просочиться» між запитами), клас, який потрібно ізольовано тестувати, ситуації, де завтра може знадобитись другий екземпляр (інша БД, інший тенант).
+База в `app` одна на всіх, хто в ньому живе. Але тест має свій застосунок зі своєю базою, і жоден клас не знає, скільки їх. «Один» стало властивістю **складання**, а не класу. Так працюють контейнери: у Nest кожен провайдер за замовчуванням один на застосунок, і сам про це не відає.
 
-Практичне правило: у JS найчастіше досить експортувати єдиний екземпляр з модуля (розділ 4) — окремий клас Singleton із `getInstance()` потрібен рідко.
+## 8. «Один» — у чиїх межах?
 
-## Підсумок
+Слово «єдиний» треба доповнювати: єдиний **де**?
 
-- Singleton гарантує єдиний екземпляр і глобальну точку доступу; типові кандидати — підключення до БД, конфіг, логер, кеш.
-- Класична реалізація: приватне static-поле + `getInstance()` з ліниво створюваним екземпляром; захист від прямого `new` — повернення наявного екземпляра з конструктора.
-- У JS/Node.js модуль сам є singleton: кеш `require`/`import` гарантує одноразове виконання файлу — достатньо експортувати готовий екземпляр (але кеш ключується за шляхом до файлу, тож дублікати пакета в `node_modules` дають дублікати «singleton»).
-- До `class`/`#private` єдиний екземпляр ховали в замиканні (IIFE).
-- `Object.freeze` захищає від випадкової зміни спільного стану (але shallow).
-- Недоліки: прихована глобальна залежність (не видно в сигнатурі), важке тестування (стан переживає тести, потрібен `reset`), змішування відповідальностей; тому явна передача залежності (DI) зазвичай краща.
-- «Єдиний» означає єдиний на процес: `worker_threads`, cluster і serverless дають кілька екземплярів — для спільного стану потрібне зовнішнє сховище.
-- У Nest роль singleton виконує DI-контейнер (`Scope.DEFAULT`) — без `getInstance()` і з поверненням контролю над тестуванням.
+| Межа | Скільки «єдиних» |
+|---|---|
+| модуль за однією адресою | один |
+| потік-воркер, вкладка, iframe | по одному в кожному |
+| процеси кластера | по одному в кожному |
+| сервери за балансувальником | по одному в кожному |
+| безсерверна функція | невідомо скільки |
+
+Лічильник номерів рахунків у singleton дасть однакові номери, щойно запустять другий процес. Якщо єдність потрібна **системі**, її забезпечує база: послідовність, унікальний індекс, оренда блокування ([[02 Фізичний час і оренда]]).
+
+## Ключовий приклад: журнал, яким користуються всі
+
+**Спосіб 1. Клас із `getInstance`.**
+
+```js
+class Logger {
+  static #one;
+  static getInstance() { return (Logger.#one ??= new Logger()); }
+  lines = [];
+  log(text) { this.lines.push(text); }
+}
+const pay = (sum) => { Logger.getInstance().log(`paid ${sum}`); return sum; };
+pay(5);
+console.log(Logger.getInstance().lines);
+```
+
+```text
+[ 'paid 5' ]
+```
+
+Щоб перевірити `pay`, не засмічуючи журналу, доведеться підміняти сам клас.
+
+**Спосіб 2. Експорт із модуля.**
+
+```js
+const lines = [];
+const logger = { log: (text) => lines.push(text) };
+const pay = (sum) => { logger.log(`paid ${sum}`); return sum; };
+pay(5);
+console.log(lines);
+```
+
+```text
+[ 'paid 5' ]
+```
+
+Без церемоній, а властивості ті самі: `pay` прибито до цього журналу. Для журналу, конфігурації чи чистих утиліт це **прийнятний** компроміс: вони потрібні скрізь і не впливають на результат.
+
+**Спосіб 3. Передати.**
+
+```js
+const createPay = ({ log }) => (sum) => { log(`paid ${sum}`); return sum; };
+const seen = [];
+const pay = createPay({ log: (t) => seen.push(t) });
+console.log(pay(5), seen);
+```
+
+```text
+5 [ 'paid 5' ]
+```
+
+**Урок:** «чи має він бути один?» і «чи має він бути видимий звідусіль?» — два питання. На перше відповідайте за природою ресурсу, на друге майже завжди «ні», хіба що це журнал чи стала конфігурація.
+
+## Кілька способів зрозуміти
+
+- **Президент країни.** Посада одна, і її займає одна людина; але «президент» без назви країни нічого не означає.
+- **Глобальна змінна в костюмі.** Усі вади глобальної змінної з методом доступу.
+- **Закешований виклик.** `getInstance` — функція без параметрів, результат якої запам'ятали.
+- **Межа життя.** Один на модуль, на запит, на застосунок, на систему — це все одне питання з різною відповіддю.
+
+## Передбачте
+
+**1.** `class B extends Database {}`, де `Database` — класична форма. Що дасть `new B()` після `getInstance()`?
+
+*Міркування:* старий екземпляр `Database`: конструктор предка поверне його, і він стане `this` нащадка. `instanceof B` буде `false`.
+
+**2.** `Object.freeze(config)`, де `config = { db: { host: "a" } }`. Чи вдасться `config.db.host = "b"`?
+
+*Міркування:* так, заморожено лише верхній рівень.
+
+**3.** Сервіс запущено у восьми процесах, у кожному кеш-singleton на 100 МБ. Скільки пам'яті, і чи однакові відповіді?
+
+*Міркування:* 800 МБ, а відповіді можуть різнитися: кожен заповнював свій кеш у свій час.
+
+```js
+class Single { static one; constructor() { return (Single.one ??= this); } }
+class Child extends Single { extra = 1; }
+new Single();
+const child = new Child();
+console.log(child instanceof Child, child === Single.one, Single.one.extra);
+const config = Object.freeze({ db: { host: "a" } });
+config.db.host = "b";
+console.log(config.db.host);
+```
+
+```text
+false true 1
+b
+```
+
+Поле `extra` дописалося в чужий об'єкт: для рушія повернене з `super()` — це `this`, хоч би звідки воно взялося.
+
+## Типові помилки
+
+- **Singleton замість передавання параметра**, «бо ліньки прокидати».
+- **Дані запиту чи користувача** в спільному об'єкті.
+- **`await` між перевіркою й присвоєнням.**
+- **Дві копії пакета** й здивування, чому «єдиний» порожній.
+- **Забути, що процесів багато.**
+- **Забороняти другий екземпляр** там, де його просто не потрібно.
+
+## Шпаргалка
+
+- «Один» і «глобальний» — різні обіцянки; друга зазвичай зайва.
+- Найпростіша форма — експорт із модуля; ключ — адреса модуля.
+- Асинхронне створення: зберігати проміс, прибирати при невдачі.
+- Дані запиту — `AsyncLocalStorage`, а не спільний об'єкт.
+- Краще створити один у точці складання й передати.
+- Єдиний для системи — лише через спільне сховище.
 
 ## Задачі для закріплення
 
-14 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
-
 ### Рівень 1. Основи
 
-**1.** Реалізуйте Singleton через клас зі статичним екземпляром.
+**1.** Які дві обіцянки дає класичний Singleton і яка з них шкодить?
+
+**2.** Чому ES-модуль часто замінює клас із `getInstance`?
+
+**3.** Чи годиться singleton для «поточного користувача» в браузері? А на сервері?
+
+### Рівень 2. Розібратися
+
+**4.** Що виведе код?
 
 ```js
-class S { static #i; constructor() { if (S.#i) return S.#i; S.#i = this; this.t = 1; } }
+const once = (f) => { let v; return () => (v ??= f()); };
+let n = 0;
+const get = once(() => { n++; return null; });
+get();
+get();
+console.log(n);
 ```
 
-**2.** Singleton через модульне замикання.
+**5.** У тестах кожен файл виконується окремо, і singleton «сам скидається». Чи вирішено проблему?
 
-```js
-const single = (() => { let i; return { get: () => i ??= { id: Math.random() } }; })()
-```
+**6.** Бібліотека просить бути `peerDependency`, а не `dependency`. Навіщо?
 
-**3.** Ліниве створення: фабрика викликається один раз.
+### Рівень 3. Написати
 
-```js
-const lazy = (f) => { let v, d = false; return () => d ? v : (d = true, v = f()); }
-```
+**7.** `once(f)`, що працює для будь-яких значень, помилок і промісів.
 
-**4.** Singleton із `Object.freeze`.
+**8.** «Один на ключ» (multiton): з'єднання на кожну базу, із закриттям усіх.
 
-```js
-const Config = Object.freeze({ env: 'prod', get: (k) => Config[k] })
-```
-
-### Рівень 2. Деталі й поведінка
-
-**5.** Singleton з реєстром за ключем (multiton).
-
-```js
-class Multi { static #m = new Map(); static get(k) { if (!Multi.#m.has(k)) Multi.#m.set(k, new Multi(k)); return Multi.#m.get(k); } constructor(k) { this.k = k; } }
-```
-
-**6.** Скидання singleton для тестів.
-
-```js
-class S { static #i = null; static get() { return S.#i ??= new S(); } static reset() { S.#i = null; } }
-```
-
-**7.** Чи є ES-модулі природними singleton? (глобальний кеш модулів)
-
-```js
-(async () => { const m1 = await import('data:text/javascript,export const o = {}'); const m2 = await import('data:text/javascript,export const o = {}'); return [m1 === m2, m1.o === m2.o]; })()
-```
-
-**8.** Що станеться з одиночкою при `Object.create` або підміні прототипу?
-
-```js
-(() => { class S { static #i; constructor() { if (S.#i) return S.#i; S.#i = this; } } const a = new S(); const b = Object.create(S.prototype); return [a === b, b instanceof S]; })()
-```
-
-### Рівень 3. Нюанси та пастки
-
-**9.** Глобальний Symbol-реєстр як singleton ключ.
-
-```js
-[Symbol.for('app.key') === Symbol.for('app.key'), Symbol('k') === Symbol('k'), Symbol.keyFor(Symbol.for('app.key'))]
-```
-
-**10.** `globalThis` як сховище: що станеться при колізії імені?
-
-```js
-(() => { globalThis.__cfg = { a: 1 }; const r = globalThis.__cfg; delete globalThis.__cfg; return [r, typeof globalThis.__cfg]; })()
-```
-
-**11.** Singleton логер із лічильником повідомлень.
-
-```js
-const Logger = (() => { let inst; class L { n = 0; log(m) { this.n++; return `#${this.n} ${m}`; } } return { get: () => inst ??= new L() }; })()
-```
-
-**12.** Яку проблему вирішує Singleton?
-
-### Рівень 4. Практика
-
-**13.** Чому Singleton вважають антипатерном?
-
-**14.** Чим модуль відрізняється від класичного Singleton?
+**9.** Переробити модуль із глобальним станом так, щоб старі виклики працювали, а тест міг мати свій екземпляр.
 
 ### Відповіді
 
-1. Виклик `[new S() === new S(), new S().t]` → `[true, 1]`
-2. Виклик `single.get() === single.get()` → `true`
-3. Виклик `(() => { let n = 0; const g = lazy(() => ++n); return [g(), g(), n]; })()` → `[1, 1, 1]`
-4. Виклик `(() => { Config.env = 'dev'; return [Config.env, Object.isFrozen(Config)]; })()` → `['prod', true]`
-5. Виклик `[Multi.get('a') === Multi.get('a'), Multi.get('a') === Multi.get('b')]` → `[true, false]`
-6. Виклик `(() => { const a = S.get(); S.reset(); const b = S.get(); return [a === b]; })()` → `[false]`
-7. `[true, true]`
-8. `[false, true]`
-9. `[true, false, 'app.key']`
-10. `[{ a: 1 }, 'undefined']`
-11. Виклик `[Logger.get().log('a'), Logger.get().log('b'), Logger.get() === Logger.get()]` → `['#1 a', '#2 b', true]`
-12. Гарантує єдиний екземпляр і глобальну точку доступу до нього (конфіг, логер, пул з'єднань)
-13. Створює прихований глобальний стан, ускладнює тестування, порушує SRP та приховує залежності; краще передавати єдиний екземпляр через DI
-14. ES-модуль виконується один раз і кешується, тож експортований об'єкт є єдиним у межах реєстру модулів без додаткового коду
+1. Один екземпляр і глобальний доступ. Шкодить другий: ховає залежності й робить стан спільним для всього.
+
+2. Модуль виконується один раз за адресою, а його значення отримують усі. Приватність дає сама область модуля.
+
+3. У вкладці користувач один, тож терпимо, хоч стан ліпше тримати в сховищі. На сервері один процес обслуговує багатьох — ні в якому разі.
+
+4. `2`: `??=` вважає `null` за «ще немає». Потрібен окремий прапорець.
+
+5. Частково: між файлами — так, а тести в одному файлі ділять стан. І код, що залежить від singleton, лишається неможливо перевірити з іншим.
+
+6. Щоб у застосунку була **одна** копія — та, яку поставив він сам. Два примірники React мали б два набори внутрішнього стану.
+
+7. Один із розв'язків:
+
+   ```js
+   const once = (f) => {
+     let done = false;
+     let value;
+     return () => {
+       if (done) return value;
+       value = f();
+       done = true;
+       if (typeof value?.then === "function")
+         value.then(null, () => {
+           done = false;
+         });
+       return value;
+     };
+   };
+   let calls = 0;
+   const empty = once(() => {
+     calls++;
+     return null;
+   });
+   empty();
+   empty();
+   console.log(calls);
+   let attempt = 0;
+   const connect = once(async () => {
+     if (++attempt === 1) throw new Error("refused");
+     return `connected on try ${attempt}`;
+   });
+   await connect().catch((e) => console.log(e.message));
+   console.log(await connect());
+   ```
+
+   ```text
+   1
+   refused
+   connected on try 2
+   ```
+
+   Якщо `f` кинула синхронно, `done` лишається `false`, і наступний виклик спробує знову.
+
+8. Один із розв'язків:
+
+   ```js
+   const createConnections = (open) => {
+     const byName = new Map();
+     return {
+       get(name) {
+         if (!byName.has(name)) byName.set(name, open(name));
+         return byName.get(name);
+       },
+       async closeAll() {
+         const results = await Promise.allSettled([...byName.values()].map(async (c) => (await c).close()));
+         byName.clear();
+         return results.map((r) => r.status);
+       },
+     };
+   };
+   const closed = [];
+   const connections = createConnections(async (name) => ({ name, close: async () => closed.push(name) }));
+   console.log((await connections.get("main")) === (await connections.get("main")));
+   await connections.get("reports");
+   console.log(await connections.closeAll(), closed);
+   ```
+
+   ```text
+   true
+   [ 'fulfilled', 'fulfilled' ] [ 'main', 'reports' ]
+   ```
+
+9. Один із розв'язків:
+
+   ```js
+   const createCounter = () => {
+     let n = 0;
+     return { next: () => ++n, reset: () => { n = 0; } };
+   };
+   const shared = createCounter();
+   const next = () => shared.next();
+   next();
+   const own = createCounter();
+   console.log(next(), own.next());
+   ```
+
+   ```text
+   2 1
+   ```
+
+   З модуля експортують і `createCounter`, і старі функції, що говорять зі спільним екземпляром. Виклики переводять поступово.

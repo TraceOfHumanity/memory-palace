@@ -2,6 +2,7 @@
 
 Стан, домовленості й технічні пастки кожного курсу. Перед роботою над курсом прочитайте його замітку; шляхи `scratchpad/…` — тимчасові скрипти, яких уже може не бути.
 
+- [advanced-algorithms-notes](advanced-algorithms-notes.md) — DONE 2027-01-01: computer-science/advanced-algorithms 01–25 + hub; runner, cache and brute-force gotchas
 - [algorithms-notes](algorithms-notes.md) — Progress and pipeline for the algorithms notes under computer-science/algorithms (started 2026-11-18)
 - [anatomy-cells-notes](anatomy-cells-notes.md) — DONE 2026-12-15 — biology/anatomy/cells professional pass: 12 numbered notes + hub «Клітина — зміст», logged in covered.md under «## Анатомія»
 - [anatomy-course-completion](anatomy-course-completion.md) — Anatomy course completed to med-school exam level — joints, embryology, topographic, imaging, exam sections plus general hub
@@ -31,13 +32,14 @@
 - [js-builtins-and-bits-notes](js-builtins-and-bits-notes.md) — DONE 2026-12-12 — console/date/math JS notes + computer-science/architecture 01–08 (gates added 2026-12-20); layout, jtool pipeline, Temporal caveats
 - [js-common-notes](js-common-notes.md) — 2026-12-26 — this.md, callbacks.md, math/04-applied-math.md, variables course 01–03 + hub in computer-science/programming/js/common
 - [js-data-structures](js-data-structures.md) — JS data-structures notes rewrite in computer-science/programming/js/common/data-structures — plan, pipeline (jtool.mjs), progress, covered.md rule
-- [js-functional-and-patterns](js-functional-and-patterns.md) — DONE 2026-12-30 — js/common/functional 01–07 + hub, and 12 missing GoF patterns + hub «Патерни — зміст» in js/patterns, 174 tasks
+- [js-functional-and-patterns](js-functional-and-patterns.md) — DONE 2027-01-02 — js/common/functional 01–07 + hub; js/patterns deep pass, 29 notes + hub, 257 tasks
 - [js-language-internals](js-language-internals.md) — DONE 2026-12-30 — js/language 01–09 + hub «Мова зсередини — зміст», 86 tasks (reading the spec, realms, engine, TC39, metaprogramming, codegen, decorators and DSLs)
 - [js-loops-notes](js-loops-notes.md) — JS loops course status and the list of JS topics suggested next
 - [js-own-tools](js-own-tools.md) — DONE 2026-12-30 — js/own-tools 01–12 + hub «Власні інструменти — зміст» + runnable code/ folder, 99 tasks (Mini language toolchain written from scratch)
 - [js-performance-notes](js-performance-notes.md) — Rework of computer-science/programming/js/performance (started 2026-12-12) — new numbering, file map, natives-syntax pipeline, progress
 - [js-security-notes](js-security-notes.md) — DONE 2026-12-30 — js/security 01–10 + hub «Безпека JavaScript — зміст», 111 tasks, defensive focus; examples run on Node 24.12 and headless Chromium
 - [kubernetes-notes](kubernetes-notes.md) — Kubernetes course — DONE 2026-12-29, 31 notes + hub in computer-science/programming/kubernetes; how it was verified, lab gotchas
+- [math-depth-audit](math-depth-audit.md) — перевірка глибини `mathematics/` 2027-01-02: розміри за розділами, чого бракує, порядок поглиблення, зразок
 - [math-professional-pass](math-professional-pass.md) — Started 2026-12-23: professional pass over ALL math sections not in covered.md; full topic program with gaps, pipeline, progress
 - [mathematics-notes](mathematics-notes.md) — Plan and progress for completing every math topic in mathematics/ (started 2026-11-23); hub is \"Математика — зміст.md\
 - [mongodb-notes](mongodb-notes.md) — MongoDB notes series DONE 2026-12-23 — computer-science/databases/mongodb 01–20 + hub, old mongodb.md removed; verified gotchas for mongosh, driver 8, Mongoose 9

@@ -1,41 +1,46 @@
-# Observer — патерн «підписка на події»
+# Observer — патерн «скажіть мені, коли зміниться»
+
+Покупець зареєструвався. Треба надіслати лист, додати в розсилку, оновити лічильник, нарахувати бонус. Чи повинна функція реєстрації знати про бонуси? Якщо так, вона знатиме про все на світі: кожен відділ допише в неї свій рядок. Observer міняє напрям: не реєстрація кличе бонуси, а бонуси **просять повідомити** їх про реєстрацію.
+
+Пов'язані нотатки: [mediator](mediator.md), [command](command.md), [proxy](proxy.md), [[02 EventEmitter]], [[04 Події]], [[callbacks]], [[19 Журнал подій і черги]], [[Патерни — зміст]].
+
+---
 
 ## 1. Що таке Observer
 
-Observer — поведінковий патерн: об'єкт (Subject, «видавець») зберігає список підписників (Observers) і повідомляє їх про зміни, нічого не знаючи про їхню конкретну реалізацію. Зв'язок «один-до-багатьох».
+Observer — поведінковий патерн: **видавець** тримає список **підписників** і повідомляє їх про зміни, не знаючи, хто вони.
 
-Коли це корисно: зміна одного об'єкта має спричиняти реакції в інших, а їх кількість і склад заздалегідь невідомі (UI, логування, кеш); потрібно розв'язати зв'язок: видавець не імпортує підписників; події в застосунку: «користувача створено», «замовлення оплачено».
-
-У JS патерн уже «вбудований»: DOM `addEventListener`, Node `EventEmitter`, RxJS `Observable`, Nest `EventEmitter2` — це все різновиди Observer.
-
-## 2. Проблема: жорстка залежність від тих, хто цікавиться
+Подивімося, хто від кого залежить. Без патерну реєстрація імпортує пошту, аналітику, бонуси. З патерном — вони імпортують її подію. Стрілку залежності **перевернуто**, хоча виклик іде туди ж, куди йшов. Тому стара, стабільна частина (реєстрація) не змінюється, коли з'являється нова, мінлива.
 
 ```js
-// ❌ Видавець знає про всіх і мусить змінюватись при кожному новому
-// споживачі:
 const emailService = { send: (u) => console.log(`email for ${u}`) };
 const analytics = { track: (u) => console.log(`analytics: ${u}`) };
 
 function registerUserBad(name) {
-  // ...створення користувача...
+
   emailService.send(name);
   analytics.track(name);
-  // потрібно додати push-сповіщення? Правимо саме цю функцію.
+
 }
 registerUserBad("Olya");
-// email for Olya
-// analytics: Olya
 ```
 
-## 3. Мінімальна реалізація: Subject + subscribe / unsubscribe / notify
+```text
+email for Olya
+analytics: Olya
+```
+
+Є два боки, і користь має бути для обох. Підписник хоче знати про подію. Видавець **не хоче** знати про підписника. Якщо видавцеві важливо, що саме станеться (гроші мусять бути списані до відправлення), це вже не подія, а виклик.
+
+## 2. Найменша реалізація
 
 ```js
 class Subject {
-  #observers = new Set(); // Set: без дублікатів, швидке видалення
+  #observers = new Set();
 
   subscribe(observer) {
     this.#observers.add(observer);
-    // повертаємо функцію відписки — зручно й безпечно (розділ 6)
+
     return () => this.unsubscribe(observer);
   }
 
@@ -54,18 +59,108 @@ const unsubscribeEmail = userRegistered.subscribe((u) => console.log(`email for 
 userRegistered.subscribe((u) => console.log(`analytics: ${u}`));
 
 userRegistered.notify("Olya");
-// email for Olya
-// analytics: Olya
 
 unsubscribeEmail();
 userRegistered.notify("Ivan");
-// analytics: Ivan   — email більше не отримує
-// нову реакцію додаємо без зміни коду видавця
 ```
 
-## 4. Практичний приклад: сховище стану (міні-store)
+```text
+email for Olya
+analytics: Olya
+analytics: Ivan
+```
 
-Так працюють Redux, Vuex, Zustand: підписники отримують новий стан після кожної зміни.
+Реалізація коротка, але в ній три рішення.
+
+**`Set`, а не масив.** Двічі підписана функція спрацює раз, і відписка швидка. (`EventEmitter` вирішив інакше: там двічі — це двічі.)
+
+**`subscribe` повертає відписку.** Не треба зберігати саму функцію й пам'ятати, де що. Стрілку, написану на місці, інакше не відписати взагалі.
+
+**Дані передаються в `notify`.** Це «штовхання». Альтернатива — «тягнення»: сказати лише «змінилося», а хто хоче, спитає. Вони мають різний характер:
+
+| | Штовхати дані | Сказати «змінилося» |
+|---|---|---|
+| Видавець вирішує | що цікаво підписникам | нічого |
+| Кілька змін поспіль | кожну окремо | можна злити в одну |
+| Застаріле | можливе: дані вже не ті | ні: читають поточне |
+| Приклад | `order.paid` | сховища інтерфейсу, сигнали |
+
+## 3. Що може піти не так під час розсилання
+
+Розсилання — звичайний цикл, у якому працює **чужий код**. Він може підписати ще когось, відписатися, кинути помилку або викликати те саме сповіщення знову.
+
+```js
+const tricky = new Subject();
+tricky.subscribe(() => {
+  console.log("A");
+  tricky.subscribe(() => console.log("B (added during dispatch)"));
+});
+tricky.notify();
+```
+
+```text
+A
+B (added during dispatch)
+```
+
+Новий підписник отримав подію, яка сталася **до** нього, бо цикл по `Set` бачить додане на ходу. Якби він підписував ще одного, цикл міг би не скінчитися.
+
+```js
+const fragile = new Subject();
+fragile.subscribe(() => {
+  throw new Error("subscriber failure");
+});
+fragile.subscribe(() => console.log("second subscriber"));
+try {
+  fragile.notify();
+} catch (err) {
+  console.log("dispatch interrupted:", err.message);
+}
+```
+
+```text
+dispatch interrupted: subscriber failure
+```
+
+Помилка одного позбавила події решту. А ще вона вилетіла в `notify`, тобто у **видавця**, який ні в чому не винен: реєстрація «впала», бо зламалася аналітика. Надійніше розсилання враховує обидві:
+
+```js
+const createEvent = (onError = (e) => queueMicrotask(() => { throw e; })) => {
+  const listeners = new Set();
+  return {
+    subscribe(f) { listeners.add(f); return () => listeners.delete(f); },
+    emit(data) {
+      for (const f of [...listeners]) {
+        if (!listeners.has(f)) continue;
+        try {
+          f(data);
+        } catch (e) {
+          onError(e);
+        }
+      }
+    },
+  };
+};
+const problems = [];
+const event = createEvent((e) => problems.push(e.message));
+const log = [];
+event.subscribe(() => { log.push("first"); stopThird(); });
+event.subscribe(() => { throw new Error("broken"); });
+const stopThird = event.subscribe(() => log.push("third"));
+event.subscribe(() => { log.push("fourth"); event.subscribe(() => log.push("late")); });
+event.emit();
+console.log(log, problems);
+```
+
+```text
+[ 'first', 'fourth' ] [ 'broken' ]
+```
+
+Копія списку відповідає на «додали під час», перевірка `has` — на «відписали під час»: той, кого відписали, не має отримати нічого, навіть якщо він був у черзі. Запасний `onError` не ковтає помилку, а кидає її окремо, як це робить браузер зі слухачами подій.
+
+Є й третій варіант — **ланцюгова реакція**: підписник на зміну сам змінює те, за чим стежать. У найкращому разі зайва робота, у найгіршому — нескінченність. Ліки: сповіщати лише, коли значення **справді** інше, і не міняти джерело з підписника.
+
+## 4. Сховище стану
 
 ```js
 class Store {
@@ -82,7 +177,7 @@ class Store {
 
   setState(patch) {
     const prev = this.#state;
-    this.#state = { ...prev, ...patch }; // новий об'єкт, а не мутація
+    this.#state = { ...prev, ...patch };
     for (const listener of this.#listeners) listener(this.#state, prev);
   }
 
@@ -94,96 +189,258 @@ class Store {
 
 const store = new Store({ count: 0 });
 const stop = store.subscribe((next, prev) => console.log(`count: ${prev.count} → ${next.count}`));
-store.setState({ count: 1 }); // count: 0 → 1
-store.setState({ count: 2 }); // count: 1 → 2
+store.setState({ count: 1 });
+store.setState({ count: 2 });
 stop();
-store.setState({ count: 3 }); // (тиша — відписались)
-console.log(store.getState()); // { count: 3 }
+store.setState({ count: 3 });
+console.log(store.getState());
 ```
 
-## 5. Вбудований Observer у Node: EventEmitter
+```text
+count: 0 → 1
+count: 1 → 2
+{ count: 3 }
+```
+
+Так улаштовані Redux, Zustand, `useSyncExternalStore`. Стан замінюють цілком, тому підписник порівнює посиланням, чи змінилося **його**.
+
+Перший недолік: кожен отримує **кожну** зміну. Лічильник у шапці перемальовується, коли змінили адресу. Тому підписуються на частину:
 
 ```js
-const { EventEmitter } = require("node:events");
+const createStore = (initial) => {
+  let state = initial;
+  const listeners = new Set();
+  return {
+    get: () => state,
+    set(patch) {
+      state = { ...state, ...patch };
+      [...listeners].forEach((f) => f());
+    },
+    watch(select, f, same = Object.is) {
+      let last = select(state);
+      const check = () => {
+        const next = select(state);
+        if (same(next, last)) return;
+        const before = last;
+        last = next;
+        f(next, before);
+      };
+      listeners.add(check);
+      return () => listeners.delete(check);
+    },
+  };
+};
+const store = createStore({ items: ["tea"], address: "" });
+let fresh = 0;
+store.watch(
+  (s) => s.items.length,
+  (n, was) => console.log(`badge ${was} → ${n}`),
+);
+store.watch(
+  (s) => s.items.filter((i) => i !== "gift"),
+  () => fresh++,
+);
+store.set({ address: "Kyiv" });
+store.set({ items: ["tea", "cup"] });
+console.log("the filtering selector fired:", fresh);
+```
 
-class Order extends EventEmitter {
-  pay() {
-    this.emit("paid", { id: 1, sum: 500 });
+```text
+badge 1 → 2
+the filtering selector fired: 2
+```
+
+Другий спостерігач спрацював і на зміну адреси: `filter` щоразу повертає новий масив. Це найвідоміша пастка таких сховищ; допомагає порівняння вмісту (`same`) або вибір, що повертає наявне.
+
+## 5. Ромб і проміжні стани
+
+Складніша хвороба — коли одне обчислене залежить від двох інших, а ті від спільного джерела:
+
+```js
+const value = (v) => {
+  const subs = new Set();
+  return {
+    get: () => v,
+    set(n) {
+      if (n === v) return;
+      v = n;
+      subs.forEach((f) => f());
+    },
+    sub: (f) => subs.add(f),
+  };
+};
+const derived = (sources, f) => {
+  const out = value(f());
+  sources.forEach((s) => s.sub(() => out.set(f())));
+  return out;
+};
+const price = value(100);
+const discounted = derived([price], () => price.get() * 0.9);
+const tax = derived([price], () => price.get() * 0.2);
+const total = derived([discounted, tax], () => discounted.get() + tax.get());
+const seen = [total.get()];
+total.sub(() => seen.push(total.get()));
+price.set(200);
+console.log(seen);
+```
+
+```text
+[ 110, 200, 220 ]
+```
+
+Було 110, має стати 220. Але підписники побачили ще й 200: нова ціна зі знижкою плюс **старий** податок. Такої суми ніколи не існувало. Якби від неї залежало списання, списали б двічі, і перший раз неправильно. Це зветься **глюком** (glitch), і він неминучий, коли сповіщення миттєве й іде в довільному порядку.
+
+Вихід — дві фази. Спершу лише **позначити** залежних застарілими, нічого не рахуючи. Потім рахувати, коли прочитають:
+
+```js
+let reader = null;
+let queue = null;
+const flush = () => {
+  const jobs = queue;
+  queue = null;
+  jobs.forEach((run) => run());
+};
+const batch = (f) => {
+  const outer = queue;
+  queue ??= new Set();
+  f();
+  if (!outer) flush();
+};
+const signal = (v) => {
+  const subs = new Set();
+  return {
+    get() {
+      if (reader) subs.add(reader);
+      return v;
+    },
+    set(n) {
+      if (Object.is(n, v)) return;
+      v = n;
+      batch(() => [...subs].forEach((s) => s.stale()));
+    },
+  };
+};
+const track = (owner, f) => {
+  const before = reader;
+  reader = owner;
+  try {
+    return f();
+  } finally {
+    reader = before;
   }
-}
-
-const order = new Order();
-order.on("paid", (o) => console.log(`paid #${o.id}: $${o.sum}`));
-order.once("paid", () => console.log("first payment (once — just one time)"));
-
-order.pay();
-// paid #1: $500
-// first payment (once — just one time)
-order.pay();
-// paid #1: $500
-```
-
-Відмінності від нашого `Subject`: іменовані події (`emit("paid")`, а не один канал); `once()`, `off()`, `listenerCount()`, `prependListener()`; спеціальна подія `"error"`: `emit("error")` без слухача кидає виняток. (Streams — теж `EventEmitter`: `node/core-concepts/streams/`.)
-
-```js
-try {
-  new EventEmitter().emit("error", new Error("nothing to handle it"));
-} catch (err) {
-  console.log("emit('error') without a listener:", err.message); // nothing to handle it
-}
-```
-
-## 6. Пастки Observer
-
-Витік пам'яті (lapsed listener): підписник, якого забули відписати, утримується видавцем і не збирається GC, навіть коли більше не потрібен. Довгоживучий Subject + короткоживучі підписники = витік. Завжди відписуйтесь (`unsubscribe` у cleanup/dispose). Детально про GC і посилання — `common/data-structures/WeakMap/WeakMap.md`.
-
-```js
-const leaky = new EventEmitter();
-for (let i = 0; i < 12; i++) leaky.on("tick", () => {});
-console.log(leaky.listenerCount("tick")); // 12 — Node навіть попередить (MaxListenersExceededWarning понад 10)
-leaky.removeAllListeners("tick");
-```
-
-Зміна списку під час розсилки: якщо підписник відписується (або підписує когось) у момент `notify` — ітерація по живому `Set` поводиться неочевидно: новододані підписники будуть викликані в цьому ж циклі.
-
-```js
-const tricky = new Subject();
-tricky.subscribe(() => {
-  console.log("A");
-  tricky.subscribe(() => console.log("B (added during dispatch)"));
+};
+const computed = (f) => {
+  const subs = new Set();
+  let dirty = true;
+  let v;
+  const self = {
+    stale() {
+      if (dirty) return;
+      dirty = true;
+      [...subs].forEach((s) => s.stale());
+    },
+  };
+  return {
+    get() {
+      if (reader) subs.add(reader);
+      if (dirty) {
+        v = track(self, f);
+        dirty = false;
+      }
+      return v;
+    },
+  };
+};
+const effect = (f) => {
+  const self = { stale: () => queue.add(run) };
+  const run = () => track(self, f);
+  run();
+};
+const price = signal(100);
+const tax = computed(() => price.get() * 0.2);
+const total = computed(() => price.get() + tax.get());
+const seen = [];
+effect(() => seen.push(total.get()));
+price.set(200);
+batch(() => {
+  price.set(1);
+  price.set(300);
 });
-tricky.notify();
-// A
-// B (added during dispatch)
+console.log(seen);
 ```
 
-Безпечніше ітерувати по копії: `for (const o of [...this.#observers])`.
+```text
+[ 120, 240, 360 ]
+```
 
-Помилка в одному підписнику ламає всіх:
+Це крихітні **сигнали** — те, на чому стоять Vue, Solid і Preact Signals. Тут є дві ідеї понад звичайний Observer. Підписка **автоматична**: хто прочитав під час обчислення, той і залежить. І сповіщення — лише «ти застарів», а значення рахують раз, коли всі позначки поставлено. Справжні бібліотеки ще й відписуються від того, чого при новому обчисленні вже не читали.
+
+## 6. Витік підписок
+
+Видавець тримає посилання на підписника. Отже, поки живе видавець, живе й усе, до чого дотягується функція підписника. Вікно закрили, а воно лишилося в пам'яті — разом зі своїми даними — й далі **працює** на кожну подію.
 
 ```js
-const fragile = new Subject();
-fragile.subscribe(() => {
-  throw new Error("subscriber failure");
-});
-fragile.subscribe(() => console.log("second subscriber"));
-try {
-  fragile.notify();
-} catch (err) {
-  console.log("dispatch interrupted:", err.message);
-}
-// dispatch interrupted: subscriber failure — "second subscriber" не викликався!
+import { EventEmitter } from "node:events";
+process.on("warning", (w) => console.log(w.name, w.type, w.count));
+const clock = new EventEmitter();
+const openWindow = () => { const rows = new Array(1000).fill("row"); clock.on("tick", () => rows.length); };
+for (let i = 0; i < 12; i++) openWindow();
+console.log(clock.listenerCount("tick"));
+await new Promise((r) => setTimeout(r, 5));
 ```
 
-Рішення: `try`/`catch` навколо кожного виклику всередині `notify`.
+```text
+12
+MaxListenersExceededWarning tick 11
+```
 
-Порядок і синхронність: `notify` синхронний: підписники виконуються один за одним і блокують видавця. Важкі реакції варто виносити в чергу/асинхронність (`common/asynchronous/asynchronous.md`). Не покладайтесь на порядок підписників.
+Node попереджає після десяти слухачів однієї події саме тому, що частіше це витік, ніж намір.
 
-Приховані зв'язки: надмірні події роблять потік виконання нечитабельним («хто саме відреагує на це?»). Для простої залежності прямий виклик кращий.
+Чотири звички, що рятують:
 
-## 7. Observer vs Pub/Sub
+- підписка й відписка **поруч** в одному місці (`useEffect` повертає відписку);
+- `AbortSignal`: один сигнал — і зникають усі підписки вікна;
+- `once` для того, що чекають раз;
+- тривалість підписника не довша за видавця — тоді й відписуватися не треба.
 
-Observer: підписники підписуються напряму на конкретний Subject, видавець знає список (хоч і абстрактний). Pub/Sub: між ними стоїть брокер (event bus / Redis / Kafka) — видавець і підписники взагалі не знають один про одного.
+```js
+const button = new EventTarget();
+const view = new AbortController();
+let clicks = 0;
+button.addEventListener("click", () => clicks++, { signal: view.signal });
+button.addEventListener("focus", () => clicks++, { signal: view.signal });
+button.dispatchEvent(new Event("click"));
+view.abort();
+button.dispatchEvent(new Event("click"));
+button.dispatchEvent(new Event("focus"));
+console.log(clicks);
+```
+
+```text
+1
+```
+
+## 7. Вбудовані видавці
+
+| | Звідки | Особливість |
+|---|---|---|
+| `EventTarget` | браузер і Node | спливання, скасування, `signal`; помилка слухача не спиняє решту |
+| `EventEmitter` | Node | іменовані події, синхронно; `error` без слухача кидає |
+| `Observable` (RxJS) | бібліотека | холодний: починає працювати при підписці; оператори |
+| асинхронний ітератор | мова | **тягне** споживач, тож є тиск назад |
+| `MutationObserver`, `IntersectionObserver` | браузер | сповіщають пачкою |
+
+Усі перелічені, крім передостаннього рядка, **штовхають**: якщо подій більше, ніж підписник устигає, вони накопичаться в нього. Ітератор, навпаки, просить наступне, коли готовий. Для потоків даних це вирішальна різниця: [[04-piping-and-backpressure]].
+
+## 8. Синхронно чи ні
+
+`notify` із прикладів синхронний: `emit` повернеться, коли **всі** підписники скінчать. Це передбачувано (після `emit` реакції вже сталися), але підписник гальмує видавця, а стек викликів росте.
+
+Якщо підписник — `async`, видавець не дізнається про його долю: проміс відкинуто, помилка стане необробленою. Чесних варіантів три: підписник сам ловить свої помилки; видавець збирає проміси й чекає (`Promise.allSettled`), і тоді це вже не зовсім «повідомив і забув»; подію кладуть у чергу.
+
+Третій — єдиний, що переживає падіння програми. Подія в пам'яті зникне разом із процесом. Якщо втратити її не можна (нараховані бонуси), її записують **тією самою транзакцією**, що й сам факт: [[18 Саги, outbox та ідемпотентність]].
+
+## 9. Observer, Pub/Sub, Mediator
 
 ```js
 class EventBus {
@@ -204,141 +461,383 @@ const bus = new EventBus();
 bus.on("user.created", (u) => console.log("welcome email for", u));
 bus.on("user.created", (u) => console.log("audit log entry for", u));
 bus.emit("user.created", "Olya");
-// welcome email for Olya
-// audit log entry for Olya
-bus.emit("order.paid", 1); // тема без підписників — нічого не станеться
+
+bus.emit("order.paid", 1);
 ```
 
-## 8. Async-варіанти та зв'язок з іншими темами
+```text
+welcome email for Olya
+audit log entry for Olya
+```
 
-- `EventTarget`/`addEventListener` у браузері (і в Node) — стандартний Observer; `AbortController` зупиняє підписку (`common/asynchronous/asynchronous.md`).
-- RxJS `Observable` — Observer + потоки даних: `map`/`filter`/`debounce` над подіями, ліниві, з відписками.
-- Async iterators: `events.on(emitter, "x")` дозволяє `for await (const [v] of on(emitter, "x"))`.
-- Proxy (`common/data-structures/Proxy/Proxy.md`) дозволяє «спостерігати» за змінами властивостей — реактивність Vue 3 побудована саме так:
+В Observer підписуються **на об'єкт**: треба мати на нього посилання. У Pub/Sub — на **назву теми** в посередника: сторони не знають навіть про існування одна одної, і можуть бути на різних комп'ютерах. За це платять: друкарська помилка в назві теми — не помилка, а тиша; хто слухає тему, видно лише пошуком.
+
+Від [mediator](mediator.md) обидва відрізняються тим, **хто вирішує**: тут кожен підписник сам, там — посередник.
+
+## Ключовий приклад: кошик і все, що на нього дивиться
+
+Змінився кошик — мають оновитися лічильник, сума й збережена копія.
+
+**Спосіб 1. Кошик знає всіх.**
 
 ```js
-function observable(target, onChange) {
-  return new Proxy(target, {
-    set(obj, key, value) {
-      const old = obj[key];
-      obj[key] = value;
-      onChange(key, old, value);
-      return true;
-    },
-  });
-}
-
-const person = observable({ name: "Olya", age: 20 }, (k, o, n) => console.log(`${k}: ${o} → ${n}`));
-person.age = 21; // age: 20 → 21
-person.name = "Maria"; // name: Olya → Maria
+const badge = { set: (n) => console.log("badge", n) };
+const storage = { save: (items) => console.log("saved", items.length) };
+const cart = {
+  items: [],
+  add(x) {
+    this.items.push(x);
+    badge.set(this.items.length);
+    storage.save(this.items);
+  },
+};
+cart.add("tea");
 ```
 
-У Nest: `@nestjs/event-emitter` (`EventEmitter2`, декоратор `@OnEvent`) — Observer як модуль, зручний, щоб розчепити сервіси (`node/nest/03-providers-and-dependency-injection.md`). Зв'язок з іншими патернами: Singleton нерідко виступає глобальним EventBus ([singleton.md](singleton.md)) — з усіма його мінусами прихованої глобальності.
+```text
+badge 1
+saved 1
+```
 
-## Підсумок
+Тест кошика потребує лічильника й сховища. Новий показ — правка кошика.
 
-- Observer: Subject зберігає підписників і повідомляє їх про зміни, не знаючи їхньої реалізації — зв'язок «один-до-багатьох», слабка залежність.
-- Мінімум: `subscribe`/`unsubscribe`/`notify`; зручно, щоб `subscribe` повертав функцію відписки, а підписники жили в `Set`.
-- У JS патерн вбудований: `EventEmitter` (Node), `EventTarget` (DOM), RxJS, Redux-подібні store, реактивність на Proxy (Vue 3).
-- Пастки: витік пам'яті (забута відписка), зміна списку під час розсилки (ітеруйте по копії), виняток в одного підписника зриває решту (try/catch навколо кожного), синхронність блокує видавця, приховані зв'язки ускладнюють читання коду.
-- `EventEmitter`: `emit("error")` без слухача кидає виняток; `once()` для одноразових реакцій; понад 10 слухачів — попередження.
-- Observer знає про підписників напряму, Pub/Sub — через брокера (event bus, черга повідомлень), тому видавець і підписники повністю розчеплені.
-- Не зловживайте: для простої залежності прямий виклик читабельніший за подію.
+**Спосіб 2. Підписка на подію.**
+
+```js
+const createCart = () => {
+  const items = [];
+  const listeners = new Set();
+  return {
+    add(x) { items.push(x); [...listeners].forEach((f) => f([...items])); },
+    subscribe(f) { listeners.add(f); return () => listeners.delete(f); },
+  };
+};
+const cart = createCart();
+cart.subscribe((items) => console.log("badge", items.length));
+const stop = cart.subscribe((items) => console.log("saved", items));
+cart.add("tea");
+stop();
+cart.add("cup");
+```
+
+```text
+badge 1
+saved [ 'tea' ]
+badge 2
+```
+
+**Спосіб 3. Стан і похідні.**
+
+```js
+const createCart = () => {
+  let items = [];
+  const listeners = new Set();
+  let scheduled = false;
+  const changed = () => {
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => {
+      scheduled = false;
+      [...listeners].forEach((f) => f());
+    });
+  };
+  return {
+    add(x) {
+      items = [...items, x];
+      changed();
+    },
+    get: () => items,
+    subscribe(f) {
+      listeners.add(f);
+      f();
+      return () => listeners.delete(f);
+    },
+  };
+};
+const cart = createCart();
+cart.subscribe(() => console.log("badge", cart.get().length));
+["tea", "cup", "pot"].forEach((x) => cart.add(x));
+await null;
+console.log("done");
+```
+
+```text
+badge 0
+badge 3
+done
+```
+
+Три додавання — одне оновлення. Новий підписник відразу показує поточне, не чекаючи події.
+
+**Урок:** подія каже «**сталося**» — для реакцій, де важлива кожна (лист, бонус). Стан каже «**тепер так**» — для показу, де важливе останнє. Сплутаєте — або намалюєте тричі, або нарахуєте бонус раз замість трьох.
+
+## Кілька способів зрозуміти
+
+- **Передплата газети.** Редакція не знає читачів в обличчя, лише адреси; відмовитися можна будь-коли.
+- **Перевернута стрілка.** Виклик іде від видавця, залежність — до нього.
+- **Список колбеків.** Один колбек — параметр, багато — Observer.
+- **Формула в таблиці.** `=A1+B1` не питає, чи змінилося A1: комірка оновлюється сама.
+
+## Передбачте
+
+**1.** `emitter.on("x", f)` викликали двічі з тією самою `f`. А `target.addEventListener("x", f)` двічі?
+
+*Міркування:* `EventEmitter` покличе двічі, `EventTarget` — раз: там повторна підписка не рахується.
+
+**2.** Підписник отримує об'єкт `user` і робить `user.name = "x"`. Хто ще це побачить?
+
+*Міркування:* усі наступні підписники й сам видавець: об'єкт спільний. Дані події мають бути незмінними або копією.
+
+**3.** Підписалися **після** того, як подія сталася. Чи дізнаються про неї?
+
+*Міркування:* ні: подія минає. Тому «готово» ліпше робити промісом: він пам'ятає результат і віддає його й тим, хто прийшов пізно.
+
+```js
+import { EventEmitter } from "node:events";
+const [emitter, target] = [new EventEmitter(), new EventTarget()];
+let [n, m] = [0, 0];
+const f = () => n++;
+const g = () => m++;
+emitter.on("x", f).on("x", f).emit("x");
+target.addEventListener("x", g);
+target.addEventListener("x", g);
+target.dispatchEvent(new Event("x"));
+console.log(n, m);
+const ready = Promise.resolve("ready");
+await ready;
+console.log(await ready);
+```
+
+```text
+2 1
+ready
+```
+
+## Типові помилки
+
+- **Забута відписка.**
+- **Покладатися на порядок підписників.** Якщо порядок важить, це сценарій, а не події.
+- **Подія-наказ**: `emit("sendEmail")`. Це виклик, у якого не видно, чи його почули.
+- **Помилка підписника у видавця.**
+- **Змінювані дані в події.**
+- **Ланцюги подій** на три рівні, які ніхто не може простежити.
+- **Подія в пам'яті для грошей.**
+
+## Шпаргалка
+
+- Видавець знає список функцій, і більше нічого.
+- `subscribe` повертає відписку; `AbortSignal` прибирає все відразу.
+- Розсилати по копії, пропускати відписаних, ловити помилку кожного окремо.
+- Сповіщати лише про справжню зміну.
+- Подія — «сталося», стан — «тепер так».
+- Похідні рахувати після того, як усі позначено застарілими.
+- Втратити не можна — у чергу й базу.
 
 ## Задачі для закріплення
 
-13 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
-
 ### Рівень 1. Основи
 
-**1.** Реалізуйте `EventEmitter`: `on`, `off`, `emit`.
+**1.** Що саме перевертає Observer: напрям виклику чи напрям залежності?
+
+**2.** Подія чи стан: «товар додано», «кількість у кошику», «платіж надійшов», «користувач у мережі»?
+
+**3.** Навіщо `subscribe` повертає функцію?
+
+### Рівень 2. Розібратися
+
+**4.** Що виведе код?
 
 ```js
-class Em { h = new Map(); on(e, f) { (this.h.get(e) ?? this.h.set(e, []).get(e)).push(f); return this; } off(e, f) { this.h.set(e, (this.h.get(e) ?? []).filter(x => x !== f)); return this; } emit(e, ...a) { (this.h.get(e) ?? []).forEach(f => f(...a)); return this; } }
+import { EventEmitter } from "node:events";
+const e = new EventEmitter();
+const log = [];
+e.on("x", () => { log.push(1); e.on("x", () => log.push("late")); });
+e.on("x", () => log.push(2));
+e.emit("x");
+e.emit("x");
+console.log(log);
 ```
 
-**2.** Додайте `once`.
+**5.** Після відкриття й закриття вікна десять разів кнопка «Зберегти» надсилає десять запитів. Чому?
 
-```js
-class Em { h = {}; on(e, f) { (this.h[e] ??= []).push(f); return this; } once(e, f) { const w = (...a) => { this.off(e, w); f(...a); }; return this.on(e, w); } off(e, f) { this.h[e] = (this.h[e] ?? []).filter(x => x !== f); return this; } emit(e, ...a) { [...(this.h[e] ?? [])].forEach(f => f(...a)); } }
-```
+**6.** `emit("paid")` розіслано до того, як транзакцію зафіксовано. Чим це скінчиться, якщо вона відкотиться?
 
-**3.** Реалізуйте функцію відписки: `on` повертає `unsubscribe`.
+### Рівень 3. Написати
 
-```js
-const subj = () => { const l = new Set(); return { sub: (f) => (l.add(f), () => l.delete(f)), pub: (v) => l.forEach(f => f(v)), get n() { return l.size; } }; }
-```
+**7.** Шина з шаблонами: `order.*` ловить `order.paid`, `**` — усе; відписка працює.
 
-**4.** Observable-значення: `Subject` із поточним значенням.
+**8.** Перетворити видавця на асинхронний ітератор із чергою, межею й відпискою при `break`.
 
-```js
-class Obs { #v; #l = []; constructor(v) { this.#v = v; } get value() { return this.#v; } set(v) { if (v !== this.#v) { this.#v = v; this.#l.forEach(f => f(v)); } } sub(f) { this.#l.push(f); f(this.#v); } }
-```
-
-### Рівень 2. Деталі й поведінка
-
-**5.** Реалізуйте обчислювану підписку (derived): `map` для Observable.
-
-```js
-const store = (v) => { let l = []; return { get: () => v, set: (x) => { v = x; l.forEach(f => f(x)); }, sub: (f) => l.push(f), map(fn) { const d = store(fn(v)); this.sub(x => d.set(fn(x))); return d; } }; }
-```
-
-**6.** Реалізуйте канали подій із підстановкою `*`.
-
-```js
-class Bus { h = []; on(p, f) { this.h.push([new RegExp('^' + p.replace(/\*/g, '.*') + '$'), f]); } emit(e, d) { this.h.forEach(([r, f]) => r.test(e) && f(e, d)); } }
-```
-
-**7.** Порядок викликів слухачів і мутація списку під час `emit`.
-
-```js
-(() => { const { EventEmitter } = process.getBuiltinModule('node:events'); const e = new EventEmitter(); const log = []; e.on('x', () => { log.push(1); e.on('x', () => log.push('late')); }); e.on('x', () => log.push(2)); e.emit('x'); e.emit('x'); return log; })()
-```
-
-**8.** Що станеться при `emit('error')` без слухача у Node?
-
-```js
-(() => { const { EventEmitter } = process.getBuiltinModule('node:events'); try { new EventEmitter().emit('error', new Error('boom')); } catch (e) { return e.message; } })()
-```
-
-### Рівень 3. Нюанси та пастки
-
-**9.** Скільки слухачів дозволено до попередження та `listenerCount`?
-
-```js
-(() => { const { EventEmitter } = process.getBuiltinModule('node:events'); const e = new EventEmitter(); e.on('a', () => {}); e.on('a', () => {}); return [EventEmitter.defaultMaxListeners, e.listenerCount('a'), e.eventNames()]; })()
-```
-
-**10.** `EventTarget` у Node: `addEventListener` і `dispatchEvent`.
-
-```js
-(() => { const t = new EventTarget(); const log = []; t.addEventListener('ping', (e) => log.push(e.type)); t.dispatchEvent(new Event('ping')); return log; })()
-```
-
-**11.** Запобіжник від витоку: слухач, що відписується після N подій.
-
-```js
-const take = (n, f) => { let c = 0; return (...a) => { if (c++ < n) return f(...a); }; }
-```
-
-**12.** Яку проблему вирішує Observer?
-
-### Рівень 4. Практика
-
-**13.** Які ризики Observer?
+**9.** Підписник «останнє й не частіше, ніж раз на n мс», з керованим годинником.
 
 ### Відповіді
 
-1. Виклик `(() => { const log = []; const e = new Em(); const a = (x) => log.push('a' + x); e.on('t', a).on('t', (x) => log.push('b' + x)); e.emit('t', 1); e.off('t', a); e.emit('t', 2); return log; })()` → `['a1', 'b1', 'b2']`
-2. Виклик `(() => { let n = 0; const e = new Em(); e.once('x', () => n++); e.emit('x'); e.emit('x'); return n; })()` → `1`
-3. Виклик `(() => { const s = subj(); const log = []; const un = s.sub(v => log.push(v)); s.pub(1); un(); s.pub(2); return [log, s.n]; })()` → `[[1], 0]`
-4. Виклик `(() => { const log = []; const o = new Obs(1); o.sub(v => log.push(v)); o.set(2); o.set(2); o.set(3); return log; })()` → `[1, 2, 3]`
-5. Виклик `(() => { const a = store(2); const b = a.map(x => x * 10); a.set(5); return [a.get(), b.get()]; })()` → `[5, 50]`
-6. Виклик `(() => { const log = []; const b = new Bus(); b.on('user.*', (e) => log.push(e)); b.on('*', (e) => log.push('all:' + e)); b.emit('user.created'); b.emit('order.paid'); return log; })()` → `['user.created', 'all:user.created', 'all:order.paid']`
-7. `[1, 2, 1, 2, 'late']`
-8. `'boom'`
-9. `[10, 2, ['a']]`
-10. `['ping']`
-11. Виклик `(() => { const log = []; const f = take(2, x => log.push(x)); [1, 2, 3, 4].forEach(f); return log; })()` → `[1, 2]`
-12. Дозволяє одному об'єкту (суб'єкту) сповіщати багатьох підписників про зміни, не знаючи їхніх деталей — слабка зв'язність
-13. Витоки пам'яті через забуті підписки, неочікуваний порядок викликів, каскадні оновлення та складність налагодження
+1. Залежності. Викликає й далі видавець, але знає про інших уже підписник.
+
+2. Подія; стан; подія; стан. Перевірка: якщо пропущене неважливе, досить останнього, — стан.
+
+3. Щоб відписка не потребувала посилання на ту саму функцію й видавця: усе вже в замиканні, а покласти її можна в будь-яке прибирання.
+
+4. `[ 1, 2, 1, 2, 'late' ]`. `EventEmitter` розсилає по копії: доданий під час першого `emit` спрацює лише з другого. За другим разом додався ще один, але теж «наступного разу».
+
+5. Кожне відкриття підписує, а закриття не відписує. Усі десять вікон живі й слухають.
+
+6. Лист «оплачено» піде про платіж, якого немає. Повідомляти треба після фіксації або писати подію в ту саму транзакцію (outbox).
+
+7. Один із розв'язків:
+
+   ```js
+   const createBus = () => {
+     const entries = new Set();
+     const toTest = (pattern) => {
+       if (pattern === "**") return () => true;
+       const parts = pattern.split(".");
+       return (topic) => {
+         const t = topic.split(".");
+         return t.length === parts.length && parts.every((p, i) => p === "*" || p === t[i]);
+       };
+     };
+     return {
+       on(pattern, f) {
+         const entry = { test: toTest(pattern), f };
+         entries.add(entry);
+         return () => entries.delete(entry);
+       },
+       emit(topic, data) {
+         const hit = [...entries].filter((e) => e.test(topic));
+         hit.forEach((e) => e.f(data, topic));
+         return hit.length;
+       },
+     };
+   };
+   const bus = createBus();
+   const log = [];
+   const stop = bus.on("order.*", (_, t) => log.push(t));
+   bus.on("**", (_, t) => log.push(`all:${t}`));
+   console.log(bus.emit("order.paid"), bus.emit("user.created"));
+   stop();
+   console.log(bus.emit("order.paid"), log);
+   ```
+
+   ```text
+   2 1
+   1 [
+     'order.paid',
+     'all:order.paid',
+     'all:user.created',
+     'all:order.paid'
+   ]
+   ```
+
+   `emit` повертає кількість почутих: нуль допомагає помітити друкарську помилку в темі.
+
+8. Один із розв'язків:
+
+   ```js
+   const iterate = (subscribe, { limit = 100 } = {}) => ({
+     [Symbol.asyncIterator]() {
+       const queue = [];
+       let wake = null;
+       let dropped = 0;
+       const stop = subscribe((v) => {
+         if (wake) {
+           wake({ value: v, done: false });
+           wake = null;
+           return;
+         }
+         if (queue.length === limit) {
+           queue.shift();
+           dropped++;
+         }
+         queue.push(v);
+       });
+       return {
+         next: () =>
+           queue.length
+             ? Promise.resolve({ value: queue.shift(), done: false })
+             : new Promise((r) => {
+                 wake = r;
+               }),
+         return: async () => {
+           stop();
+           return { value: dropped, done: true };
+         },
+       };
+     },
+   });
+   const listeners = new Set();
+   const source = (f) => {
+     listeners.add(f);
+     return () => listeners.delete(f);
+   };
+   const emit = (v) => [...listeners].forEach((f) => f(v));
+   setTimeout(() => [1, 2, 3, 4, 5].forEach(emit), 1);
+   const got = [];
+   for await (const v of iterate(source, { limit: 2 })) {
+     got.push(v);
+     if (v === 5) break;
+   }
+   console.log(got, listeners.size);
+   ```
+
+   ```text
+   [ 1, 4, 5 ] 0
+   ```
+
+   Перше значення забрали одразу, у черзі на два місця вціліли два останні. `break` викликав `return`, і підписки не лишилося.
+
+9. Один із розв'язків:
+
+   ```js
+   const throttleLatest = (ms, f, { now, later }) => {
+     let last = -Infinity;
+     let pending = null;
+     return (v) => {
+       const wait = last + ms - now();
+       if (pending) {
+         pending.value = v;
+         return;
+       }
+       if (wait <= 0) {
+         last = now();
+         f(v);
+         return;
+       }
+       pending = { value: v };
+       later(() => {
+         const { value } = pending;
+         pending = null;
+         last = now();
+         f(value);
+       }, wait);
+     };
+   };
+   const clock = (() => {
+     let t = 0;
+     const jobs = [];
+     return {
+       now: () => t,
+       later: (f, ms) => jobs.push({ at: t + ms, f }),
+       tick(ms) {
+         t += ms;
+         jobs.splice(0).forEach((j) => (j.at <= t ? j.f() : jobs.push(j)));
+       },
+     };
+   })();
+   const seen = [];
+   const push = throttleLatest(100, (v) => seen.push(`${v}@${clock.now()}`), clock);
+   push("a");
+   clock.tick(30);
+   push("b");
+   push("c");
+   clock.tick(70);
+   clock.tick(200);
+   push("d");
+   console.log(seen);
+   ```
+
+   ```text
+   [ 'a@0', 'c@100', 'd@300' ]
+   ```
+
+   Проміжне `b` загублено, останнє `c` — ні. Саме так оновлюють показ цін.

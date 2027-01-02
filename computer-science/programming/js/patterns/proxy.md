@@ -1,25 +1,40 @@
-# Proxy — патерн «замісник, що контролює доступ до об'єкта»
+# Proxy — патерн «замісник»
+
+Ви відкриваєте документ на двісті сторінок, і він з'являється миттєво, хоча зображення ще не завантажено: на їхньому місці — рамки, які знають розмір і підуть по малюнок, коли до них догортають. Рамка поводиться як зображення, але це не воно. Proxy — такий замісник: стоїть замість справжнього об'єкта й вирішує, **чи, коли й як** до нього звернутися.
+
+Пов'язані нотатки: [decorator](decorator.md), [adapter](adapter.md), [flyweight](flyweight.md), [Proxy і Reflect](../common/data-structures/Proxy/Proxy.md) (засіб мови), [[07 Метапрограмування]], [[Патерни — зміст]].
+
+---
 
 ## 1. Що таке Proxy
 
-Proxy — структурний патерн: об'єкт-замісник має той самий інтерфейс, що й реальний об'єкт (Subject), і стоїть між клієнтом та ним. Клієнт не помічає підміни, а замісник вирішує, чи, коли і як передати виклик справжньому об'єкту.
+Proxy — структурний патерн: об'єкт із тією самою угодою, що й справжній, який **керує доступом** до нього.
 
-Види проксі: Virtual — відкладає створення дорогого об'єкта (lazy loading); Protection — перевіряє права доступу; Caching — запам'ятовує результати викликів; Logging — записує виклики (аудит, метрики); Remote — представляє об'єкт в іншому місці (RPC, HTTP-клієнт); Smart reference — рахує посилання, керує ресурсами.
+Клієнт не знає, з ким говорить. Це дає замісникові владу: відкласти, заборонити, відповісти самому, передати на інший комп'ютер. За тим, що саме він робить, розрізняють види:
 
-Не плутати: мовна можливість `Proxy` (`new Proxy`) — механізм, яким патерн зручно реалізувати; детально — `common/data-structures/Proxy/Proxy.md`. Патерн Proxy можна написати й без `new Proxy` (розділ 3).
+| Вид | Вирішує | Приклад |
+|---|---|---|
+| віртуальний | **коли** створити | ліниве завантаження |
+| захисний | **чи** дозволити | права |
+| кешувальний | **чи треба** питати | пам'ять на відповіді |
+| віддалений | **де** насправді об'єкт | клієнт RPC |
+| розумне посилання | що зробити **при звертанні** | лічильник, блокування |
 
-## 2. Відмінності від схожих патернів
+Слово «Proxy» у JavaScript — ще й засіб мови, `new Proxy(target, handler)`. Він перехоплює операції над об'єктом і тому зручний для цього патерну, але патерн можна написати без нього, а ним — зробити багато іншого. Пастки, інваріанти й `Reflect` розібрано в [окремій нотатці](../common/data-structures/Proxy/Proxy.md); тут — про рішення.
 
-- Proxy — той самий інтерфейс; мета — контроль доступу до об'єкта; зазвичай сам керує життєвим циклом реального об'єкта.
-- Decorator — той самий інтерфейс; мета — додати поведінку; обгортки складаються в ланцюжок, вирішує клієнт.
-- Adapter — інший інтерфейс; мета — зробити несумісне сумісним.
+## 2. Proxy чи Decorator?
 
-Технічно Proxy і Decorator схожі; розрізняє їх намір.
+Обгортка, той самий виклик — на вигляд одне й те саме. Три питання розводять їх.
 
-## 3. Класична реалізація: один інтерфейс, два класи
+- **Чи може внутрішній об'єкт узагалі не бути покликаний?** Декоратор додає до відповіді; замісник може відповісти сам або відмовити.
+- **Хто знає про внутрішній?** Декораторові його **дають**. Замісник часто сам його створює, тримає й знищує.
+- **Навіщо?** Більше вміти — декоратор; менше, пізніше або здалеку — замісник.
+
+Межа розмита (кеш записують в обидва боки), і сперечатися про назву нема сенсу. Назва потрібна, щоб сказати колезі намір.
+
+## 3. Вручну: два класи
 
 ```js
-// спільний інтерфейс (duck typing): метод getUser(id)
 class RealUserApi {
   getUser(id) {
     console.log(`  [network] fetching user ${id}`);
@@ -27,7 +42,6 @@ class RealUserApi {
   }
 }
 
-// замісник тримає посилання на реальний об'єкт і передає йому виклики
 class CachingUserApi {
   #target;
   #cache = new Map();
@@ -48,14 +62,59 @@ class CachingUserApi {
 }
 
 const api = new CachingUserApi(new RealUserApi());
-api.getUser(1); //   [network] fetching user 1
-api.getUser(1); //   [cache] user 1
-api.getUser(2); //   [network] fetching user 2
+api.getUser(1);
+api.getUser(1);
+api.getUser(2);
 ```
 
-Клієнтський код працює з `api` так само, як із `RealUserApi`.
+```text
+  [network] fetching user 1
+  [cache] user 1
+  [network] fetching user 2
+```
 
-## 3.1. Virtual Proxy: ліниве створення дорогого об'єкта
+Замісник повторює всю угоду й тримає справжній об'єкт у приватному полі. Для однієї-двох функцій це найясніший варіант: звичайний код, добрі підказки редактора, ніякої магії.
+
+**Кеш** у замісника має ту саму ваду, що й усюди: відповідь старіє. Той, хто **змінює** дані, мусить проходити крізь того самого замісника, інакше він про зміну не дізнається:
+
+```js
+const createApi = () => {
+  const rows = new Map([[1, "Ann"]]);
+  return {
+    get: async (id) => rows.get(id),
+    rename: async (id, name) => {
+      rows.set(id, name);
+    },
+  };
+};
+const cached = (api) => {
+  const seen = new Map();
+  return {
+    get(id) {
+      if (!seen.has(id)) seen.set(id, api.get(id));
+      return seen.get(id);
+    },
+    async rename(id, name) {
+      await api.rename(id, name);
+      seen.delete(id);
+    },
+  };
+};
+const real = createApi();
+const api = cached(real);
+await api.get(1);
+await api.rename(1, "Anna");
+console.log(await api.get(1));
+await real.rename(1, "Anastasia");
+console.log(await api.get(1), "| really:", await real.get(1));
+```
+
+```text
+Anna
+Anna | really: Anastasia
+```
+
+## 4. Віртуальний: створити, коли знадобиться
 
 ```js
 class HeavyReport {
@@ -72,19 +131,71 @@ class LazyReport {
   #real = null;
 
   render() {
-    // реальний об'єкт створюється при першому використанні
+
     this.#real ??= new HeavyReport();
     return this.#real.render();
   }
 }
 
-const lazy = new LazyReport(); // тут HeavyReport ще не створено
+const lazy = new LazyReport();
 console.log("proxy created");
-console.log(lazy.render()); //   [heavy HeavyReport initialization] → Report: 1, 2, 3
-console.log(lazy.render()); // Report: 1, 2, 3 (вдруге без ініціалізації)
+console.log(lazy.render());
+console.log(lazy.render());
 ```
 
-## 3.2. Protection Proxy: перевірка прав
+```text
+proxy created
+  [heavy HeavyReport initialization]
+Report: 1, 2, 3
+Report: 1, 2, 3
+```
+
+Корисне тоді, коли об'єкт дорогий, а потрібен **не завжди**. Якщо потрібен завжди, лінь лише пересуває витрату в невдале місце: перший користувач почекає замість старту.
+
+Тут є підступність: помилка створення тепер з'являється не на початку, а при першому зверненні, десь далеко. Сервер із лінивим з'єднанням запуститься з неправильним паролем і впаде вночі. Тому налаштування перевіряють відразу, а лінивим лишають саме важке.
+
+Для універсального ледачого об'єкта зручний `new Proxy`:
+
+```js
+const lazy = (make) => {
+  let real = null;
+  const get = () => (real ??= make());
+  return new Proxy(
+    {},
+    {
+      get: (_, key) => {
+        const v = Reflect.get(get(), key);
+        return typeof v === "function" ? v.bind(get()) : v;
+      },
+      set: (_, key, value) => Reflect.set(get(), key, value),
+      has: (_, key) => key in get(),
+    },
+  );
+};
+let made = 0;
+const report = lazy(() => {
+  made++;
+  return {
+    rows: [1, 2, 3],
+    total() {
+      return this.rows.reduce((a, b) => a + b);
+    },
+  };
+});
+console.log(made);
+console.log(report.total(), "rows" in report, made);
+console.log(Object.keys(report));
+```
+
+```text
+0
+6 true 1
+[]
+```
+
+Останній рядок показує ціну неповного замісника: про `ownKeys` забули, і об'єкт «порожній». Удавати справжній об'єкт **повністю** важко; обіцяйте лише те, що зробили.
+
+## 5. Захисний: дозволити чи ні
 
 ```js
 class Document {
@@ -106,7 +217,7 @@ class ProtectedDocument {
   }
 
   read() {
-    return this.#doc.read(); // читати можуть усі
+    return this.#doc.read();
   }
 
   delete() {
@@ -120,18 +231,82 @@ class ProtectedDocument {
 const guest = new ProtectedDocument(new Document(), "guest");
 const admin = new ProtectedDocument(new Document(), "admin");
 
-console.log(guest.read()); // secret content
+console.log(guest.read());
 try {
   guest.delete();
 } catch (err) {
-  console.log(err.message); // Access denied: admin role required
+  console.log(err.message);
 }
-console.log(admin.delete()); // deleted
+console.log(admin.delete());
 ```
 
-## 4. JS-спосіб: вбудований new Proxy — універсальний замісник
+```text
+secret content
+Access denied: admin role required
+deleted
+```
 
-Ручний замісник (розділ 3) доводиться писати для кожного методу. `new Proxy(target, handler)` перехоплює операції над будь-якими властивостями одним обробником. Отже, «логуючий проксі» для довільного об'єкта:
+Перевірка стоїть у єдиному місці, крізь яке йдуть усі. Якщо вона розсипана по кнопках, одну забудуть. Але це має силу лише тоді, коли іншого шляху **справді** немає: передали комусь сам документ — захист обійдено.
+
+Правильний напрям — **видавати кожному лише дозволене**. Замість об'єкта з перевірками — об'єкт, у якому забороненого немає:
+
+```js
+const permissions = {
+  guest: ["read"],
+  editor: ["read", "write"],
+  admin: ["read", "write", "remove"],
+};
+const viewFor = (role, target) =>
+  Object.freeze(
+    Object.fromEntries(
+      (permissions[role] ?? []).map((name) => [name, (...args) => target[name](...args)]),
+    ),
+  );
+const createDocument = (text) => ({
+  read: () => text,
+  write: (t) => {
+    text = t;
+  },
+  remove: () => {
+    text = null;
+  },
+});
+const doc = createDocument("draft");
+const guest = viewFor("guest", doc);
+const editor = viewFor("editor", doc);
+editor.write("final");
+console.log(guest.read(), Object.keys(guest), typeof guest.remove);
+```
+
+```text
+final [ 'read' ] undefined
+```
+
+Гостеві нема чого перевіряти: у нього просто немає `write`. Ця ідея зветься **можливостями** (capabilities): посилання і є дозвіл. Підробити його не можна, а відкликати — так:
+
+```js
+const { proxy: temp, revoke } = Proxy.revocable({ secret: 1 }, {});
+console.log(temp.secret);
+revoke();
+try {
+  temp.secret;
+} catch (err) {
+  console.log(err.name);
+}
+```
+
+```text
+1
+TypeError
+```
+
+Передали сторонньому коду відкличне посилання, дочекалися відповіді, відкликали. Якщо він його десь зберіг, воно вже мертве.
+
+І найважливіше про захисних замісників у браузері: вони бережуть від **помилок**, а не від нападника. Код на сторінці в його руках. Справжні права перевіряє сервер.
+
+## 6. Для будь-якого об'єкта
+
+Ручний замісник пишуть на кожну угоду. `new Proxy` дозволяє один на всі:
 
 ```js
 function withLogging(target, name = "obj") {
@@ -141,7 +316,7 @@ function withLogging(target, name = "obj") {
       if (typeof value !== "function") return value;
       return (...args) => {
         console.log(`  → ${name}.${String(prop)}(${args.join(", ")})`);
-        const result = value.apply(obj, args); // this = справжній об'єкт
+        const result = value.apply(obj, args);
         console.log(`  ← ${JSON.stringify(result)}`);
         return result;
       };
@@ -150,13 +325,88 @@ function withLogging(target, name = "obj") {
 }
 
 const calc = withLogging({ add: (a, b) => a + b, mul: (a, b) => a * b }, "calc");
-calc.add(2, 3); //   → calc.add(2, 3)   ← 5
-calc.mul(4, 5); //   → calc.mul(4, 5)   ← 20
+calc.add(2, 3);
+calc.mul(4, 5);
 ```
 
-`value.apply(obj, args)` — важливо: інакше `this` усередині методів вказував би на проксі, а не на цільовий об'єкт (пастки `this` — `common/this.md`). Для приватних полів (`#`) це критично (розділ 8).
+```text
+  → calc.add(2, 3)
+  ← 5
+  → calc.mul(4, 5)
+  ← 20
+```
 
-## 5. Універсальний Caching Proxy для функцій (пастка apply)
+`value.apply(obj, args)` викликає метод на **справжньому** об'єкті. Якби `this` лишився замісником, кожне звертання методу до своїх полів теж пішло б крізь пастку, а приватні поля зламалися б:
+
+```js
+class Counter {
+  #count = 0;
+  increment() {
+    return ++this.#count;
+  }
+}
+
+const brokenProxy = new Proxy(new Counter(), {});
+try {
+  brokenProxy.increment();
+} catch (err) {
+  console.log(err.name + ":", err.message.slice(0, 55));
+
+}
+
+const workingProxy = new Proxy(new Counter(), {
+  get(target, prop) {
+    const value = Reflect.get(target, prop, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  },
+});
+console.log(workingProxy.increment());
+```
+
+```text
+TypeError: Cannot read private member #count from an object whose 
+1
+```
+
+Приватне поле — не властивість, а запис «цей об'єкт належить класу». У замісника такого запису немає. З тієї самої причини не працює голий `new Proxy(new Map(), {})`.
+
+`bind` лікує, але має свою ціну: внутрішні виклики йдуть повз замісника (та сама вада, що в [декоратора](decorator.md)), а кожне читання методу створює нову функцію, тож `p.add !== p.add`.
+
+Дві типові форми:
+
+```js
+function withValidation(target, rules) {
+  return new Proxy(target, {
+    set(obj, prop, value) {
+      const rule = rules[prop];
+      if (rule && !rule(value)) {
+        throw new TypeError(`Invalid value for "${String(prop)}": ${value}`);
+      }
+      return Reflect.set(obj, prop, value);
+    },
+  });
+}
+
+const person = withValidation(
+  { name: "Olya", age: 20 },
+  { age: (v) => Number.isInteger(v) && v >= 0 && v <= 150 },
+);
+
+person.age = 30;
+console.log(person.age);
+try {
+  person.age = -5;
+} catch (err) {
+  console.log(err.message);
+}
+```
+
+```text
+30
+Invalid value for "age": -5
+```
+
+Це захищає **місце запису**: помилка вкаже на рядок, де присвоїли погане значення, а не туди, де воно через годину все зламало.
 
 ```js
 function memoize(fn) {
@@ -179,44 +429,18 @@ const slowSquare = (n) => {
 };
 
 const fastSquare = memoize(slowSquare);
-console.log(fastSquare(9), fastSquare(9), fastSquare(9)); // 81 81 81
-console.log("real calls:", calls); // 1
+console.log(fastSquare(9), fastSquare(9), fastSquare(9));
+console.log("real calls:", calls);
 ```
 
-Ключ `JSON.stringify(args)` — спрощення: не працює для функцій, циклічних об'єктів; `Map`/`Set` і символи губляться (`common/type-coercion.md`).
-
-## 6. Validation Proxy: контроль запису
-
-```js
-function withValidation(target, rules) {
-  return new Proxy(target, {
-    set(obj, prop, value) {
-      const rule = rules[prop];
-      if (rule && !rule(value)) {
-        throw new TypeError(`Invalid value for "${String(prop)}": ${value}`);
-      }
-      return Reflect.set(obj, prop, value);
-    },
-  });
-}
-
-const person = withValidation(
-  { name: "Olya", age: 20 },
-  { age: (v) => Number.isInteger(v) && v >= 0 && v <= 150 },
-);
-
-person.age = 30;
-console.log(person.age); // 30
-try {
-  person.age = -5;
-} catch (err) {
-  console.log(err.message); // Invalid value for "age": -5
-}
+```text
+81 81 81
+real calls: 1
 ```
 
-## 7. Remote Proxy: виклик віддаленого об'єкта як локального
+## 7. Віддалений: об'єкт не тут
 
-Динамічний замісник: будь-який метод перетворюється на «мережевий запит». Так працюють RPC-клієнти та ORM-клієнти.
+Код `remote.sum(2, 3)` виглядає як виклик методу, а насправді це подорож мережею:
 
 ```js
 function createRemote(send) {
@@ -224,239 +448,407 @@ function createRemote(send) {
     {},
     {
       get(_, method) {
-        return (...args) => send(String(method), args); // повертає Promise
+        return (...args) => send(String(method), args);
       },
     },
   );
 }
 
-// імітація мережі (замість реального fetch)
 const fakeServer = async (method, args) => {
   const handlers = { sum: (a, b) => a + b, greet: (n) => `Hello, ${n}` };
   return handlers[method](...args);
 };
 
 const remote = createRemote(fakeServer);
-remote.sum(2, 3).then((v) => console.log("remote.sum:", v)); // 5
+remote.sum(2, 3).then((v) => console.log("remote.sum:", v));
 remote.greet("Olya").then((v) => console.log("remote.greet:", v));
-// метод sum на remote не існує — Proxy створює його "на льоту"
 ```
 
-## 8. Пастки Proxy
+```text
+remote.sum: 5
+remote.greet: Hello, Olya
+```
 
-Приватні поля (`#`) ламаються через проксі, якщо `this` = проксі:
+Так побудовано tRPC та обгортки над воркерами (Comlink). Зручність справжня, але угода **бреше** у чотирьох місцях, і це давно відома пастка «віддалене, вдягнене як місцеве»:
+
+- виклик триває не наносекунди, а мілісекунди: цикл на сто звернень — секунди;
+- він може не вдатися, коли робота **зроблена**, а відповідь загублено;
+- аргументи копіюються: зміна об'єкта на тому боці сюди не дійде;
+- функцій і класів не передати.
+
+Тому добрий віддалений замісник усе повертає промісами, приймає межу часу й сигнал скасування, а великі дані бере пачкою, а не по одному.
+
+Є й суто технічна пастка: `await` питає в об'єкта метод `then`. Універсальний замісник радо його «має»:
 
 ```js
-class Counter {
-  #count = 0;
-  increment() {
-    return ++this.#count;
-  }
-}
-
-const brokenProxy = new Proxy(new Counter(), {}); // навіть порожній handler
-try {
-  brokenProxy.increment(); // this === проксі, а #count є лише у справжнього об'єкта
-} catch (err) {
-  console.log(err.name + ":", err.message.slice(0, 55));
-  // TypeError: Cannot read private member #count from an object whose class did not declare it
-}
-
-// рішення: прив'язувати методи до цільового об'єкта
-const workingProxy = new Proxy(new Counter(), {
-  get(target, prop) {
-    const value = Reflect.get(target, prop, target); // receiver = target
-    return typeof value === "function" ? value.bind(target) : value;
+const remote = (send, known) =>
+  new Proxy(
+    {},
+    {
+      get: (_, method) => (known.has(method) ? (...args) => send(method, args) : undefined),
+    },
+  );
+const naive = new Proxy(
+  {},
+  {
+    get:
+      (_, method) =>
+      (...args) =>
+        `called ${String(method)} with ${args.length} args`,
   },
-});
-console.log(workingProxy.increment()); // 1
+);
+console.log(naive.then(1, 2));
+const api = remote(async (m, a) => `${m}(${a})`, new Set(["sum"]));
+const same = await Promise.resolve(api);
+console.log(await same.sum(1, 2), api.smu);
 ```
 
-Ідентичність: `проксі !== target`.
-
-```js
-const target = {};
-const proxied = new Proxy(target, {});
-console.log(proxied === target); // false — порівняння за посиланням, Set/Map,
-// WeakMap-ключі "бачать" різні об'єкти (common/data-structures/WeakMap/WeakMap.md)
+```text
+called then with 2 args
+sum(1,2) undefined
 ```
 
-Продуктивність: кожна операція проходить через пастку — це повільніше за пряме звернення і ускладнює оптимізації V8 (hidden classes, inline caching — `performance/03.1-hidden-classes.md`). У гарячих циклах проксі ставити не варто, для рідкісних контрольних точок (валідація, логування) — доречно.
+Повернутий з `async`-функції `naive` завис би назавжди: мова покликала б його `then` і чекала відповіді. Перелік відомих методів заразом ловить друкарські помилки.
 
-Прозорість — пастка прихованої поведінки: клієнт не знає, що працює із замісником: логіка кешування чи прав «невидима», що ускладнює налагодження. Документуйте і не ховайте в проксі бізнес-логіку.
+## 8. Скільки це коштує
 
-Результат кешу може бути застарілим: caching proxy потребує стратегії інвалідації (TTL, очищення при зміні).
-
-`Proxy.revocable` — проксі, який можна «вимкнути»:
+Пастки обходять швидкі шляхи рушія. Порядок величини легко поміряти:
 
 ```js
-const { proxy: temp, revoke } = Proxy.revocable({ secret: 1 }, {});
-console.log(temp.secret); // 1
-revoke();
-try {
-  temp.secret;
-} catch (err) {
-  console.log(err.name); // TypeError — доступ відкликано
+const target = { value: 1 };
+const manual = { get value() { return target.value; } };
+const proxied = new Proxy(target, { get: (t, k, r) => Reflect.get(t, k, r) });
+const read = (o) => { let s = 0; for (let i = 0; i < 3e6; i++) s += o.value; return s; };
+const time = (o) => { const t = performance.now(); read(o); return performance.now() - t; };
+for (let i = 0; i < 3; i++) [target, manual, proxied].forEach((o) => read(o));
+const [direct, viaProxy] = [time(target), time(proxied)];
+console.log("a trap is at least 3 times slower than a plain read:", viaProxy / direct > 3);
+console.log("but 1000 trapped reads take under 1 ms:", (viaProxy / 3e6) * 1000 < 1);
+```
+
+```text
+a trap is at least 3 times slower than a plain read: true
+but 1000 trapped reads take under 1 ms: true
+```
+
+Висновок звичний: на межі (налаштування, виклик сервісу) ціни не помітити, у внутрішньому циклі по мільйону елементів — не ставте.
+
+## 9. Замісники довкола вас
+
+- **Vue 3, MobX**: замісник помічає, хто що **читав**, і при записі перемальовує лише їх.
+- **Immer**: замісник збирає зміни «чернетки», не чіпаючи оригіналу ([[02 Незмінні дані й лінзи]]).
+- **Тести**: `vi.spyOn` підставляє замісника методу.
+- **Мережа**: CDN — кешувальний замісник сервера, nginx — захисний і розподільчий, ServiceWorker — віртуальна мережа в браузері. Ті самі види, інший масштаб.
+- **ORM**: `user.orders`, яке при звертанні йде в базу, — віртуальний замісник; саме звідси хвороба «N + 1 запит».
+
+## Ключовий приклад: важкий словник
+
+Перевірка правопису потребує словника на 50 МБ. Більшість користувачів її не вмикає.
+
+```js
+let loads = 0;
+class Dictionary {
+  #words;
+  constructor() { loads++; this.#words = new Set(["tea", "cup"]); }
+  has(word) { return this.#words.has(word); }
 }
 ```
 
-## 9. Proxy у реальному світі
+**Спосіб 1. Завантажити на старті.**
 
-- Vue 3: реактивність (`reactive()`) побудована на Proxy; раніше Vue 2 використовував `Object.defineProperty`;
-- MobX, Immer (draft-об'єкти в `produce()`) — проксі для відстеження змін;
-- ORM/RPC-клієнти (Prisma, tRPC): виклики методів → запити;
-- NestJS: інтерцептори, гарди, кеш (`@CacheInterceptor`) — по суті проксі навколо обробників (`node/nest/02-controllers.md`); AOP-декоратори обгортають методи так само;
-- Observer через Proxy: [observer.md](observer.md) (розділ 8);
-- тести: шпигуни й моки (`jest.fn`/`spyOn`) — замісники методів;
-- CDN, reverse proxy (nginx), API gateway — Proxy на рівні мережі.
+```js
+const dictionary = new Dictionary();
+const check = (text) => text.split(" ").filter((w) => !dictionary.has(w));
+console.log(loads, check("tea cupp"));
+```
 
-## Підсумок
+```text
+1 [ 'cupp' ]
+```
 
-- Proxy — замісник із тим самим інтерфейсом, що контролює доступ до реального об'єкта: створення, права, кешування, логування, віддалений виклик.
-- Види: virtual (ліниве створення), protection (права), caching, logging, remote, smart reference.
-- Від Decorator відрізняється наміром (контроль доступу, а не додавання функціональності), від Adapter — тим, що інтерфейс не змінюється.
-- Класична реалізація: клас-замісник тримає `target` і делегує виклики, додаючи свою логіку до/після.
-- У JS вбудований `new Proxy(target, handler)` перехоплює `get`/`set`/`apply` тощо для будь-яких властивостей одним обробником (`Reflect.get`/`set`/`apply` — правильний спосіб переслати операцію далі).
-- Пастки: приватні поля (`#`) ламаються, якщо `this` = проксі (рішення: `bind(target)`); `proxy !== target`; додаткова вартість кожної операції; прихована поведінка ускладнює налагодження; кеш потребує інвалідації.
-- `Proxy.revocable` дозволяє відкликати доступ.
-- Застосування: реактивність (Vue 3, MobX, Immer), RPC/ORM-клієнти, інтерцептори і кеш у Nest, шпигуни у тестах.
+Платять усі, навіть хто не користується.
+
+**Спосіб 2. Перевірка в кожному місці.**
+
+```js
+let dictionary = null;
+const check = (text) => {
+  dictionary ??= new Dictionary();
+  return text.split(" ").filter((w) => !dictionary.has(w));
+};
+const suggest = (word) => {
+  dictionary ??= new Dictionary();
+  return dictionary.has(word) ? [] : ["tea"];
+};
+console.log(loads, check("tea cupp"), suggest("te"), loads);
+```
+
+```text
+0 [ 'cupp' ] [ 'tea' ] 1
+```
+
+Лінь є, але кожен новий користувач словника мусить про неї пам'ятати.
+
+**Спосіб 3. Замісник.**
+
+```js
+const lazyDictionary = (load) => { let real; return { has: (word) => (real ??= load()).has(word) }; };
+const dictionary = lazyDictionary(() => new Dictionary());
+const check = (text, { has }) => text.split(" ").filter((w) => !has(w));
+console.log(loads, check("tea cupp", dictionary), check("tea", dictionary), loads);
+console.log(check("any words", { has: () => true }));
+```
+
+```text
+0 [ 'cupp' ] [] 1
+[]
+```
+
+**Урок:** знання «коли завантажувати» зібрано в замісникові, а решта просто питає `has`. І звичайного об'єкта вистачило: `new Proxy` беруть, коли методів багато або вони заздалегідь невідомі.
+
+## Кілька способів зрозуміти
+
+- **Секретар.** Дзвоните директорові, а відповідає він: щось скаже сам, когось не з'єднає, когось з'єднає пізніше.
+- **Чек замість грошей.** Поводиться як гроші, а гроші лежать у банку.
+- **Турнікет.** Той самий вхід, але з правилом.
+- **Посилання з розумом.** Звичайне посилання каже «де об'єкт», замісник — «що зробити, коли до нього йдуть».
+
+## Передбачте
+
+**1.** Захисний замісник повертає `doc.pages` — справжній масив. Що зможе гість?
+
+*Міркування:* `guest.pages.push(…)`: замісник захистив документ, але віддав нутрощі. Треба віддати копію або обгорнути й їх (це зветься мембраною).
+
+**2.** `const set = new Set([obj]); set.has(new Proxy(obj, {}))`?
+
+*Міркування:* `false`: для мови це два різні об'єкти. У Vue це спливає, коли шукають сирий об'єкт серед реактивних.
+
+**3.** Кешувальний замісник зберіг проміс, який закінчився помилкою. Що отримає наступний запит?
+
+*Міркування:* ту саму помилку, довіку. Невдалі проміси треба прибирати.
+
+```js
+const doc = { pages: ["one"] };
+const guest = { get pages() { return doc.pages; } };
+guest.pages.push("graffiti");
+console.log(doc.pages);
+console.log(new Set([doc]).has(new Proxy(doc, {})));
+```
+
+```text
+[ 'one', 'graffiti' ]
+false
+```
+
+## Типові помилки
+
+- **Правила справи в замісникові**: знижка, що застосовується «сама» при читанні ціни.
+- **Кеш без старіння** і без очищення при запису.
+- **`this`, що лишився замісником**, і зламані `#поля`.
+- **Неповний замісник**: працює `o.x`, а `Object.keys(o)` порожній.
+- **Забутий `then`** у замісника з довільними методами.
+- **Вважати віддалений виклик місцевим.**
+- **Захист на клієнті замість сервера.**
+
+## Шпаргалка
+
+- Той самий виклик; замісник вирішує, чи, коли, де.
+- Одна-дві функції — звичайний об'єкт; будь-які — `new Proxy`.
+- Методи кличуть на справжньому об'єкті.
+- Ліниве: перевірте налаштування одразу, важке — потім.
+- Права: краще видати вужчий об'єкт, ніж перевіряти в кожному методі.
+- Віддалене: проміси, межа часу, пачки.
 
 ## Задачі для закріплення
 
-19 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
-
 ### Рівень 1. Основи
 
-**1.** Що перехоплює `get`-пастка Proxy?
+**1.** До якого виду належить: CDN, `React.lazy`, `Proxy.revocable`, клієнт gRPC?
+
+**2.** Чому замісник повинен мати ту саму угоду?
+
+**3.** Чим `viewFor("guest", doc)` кращий за `if (role !== "admin") throw`?
+
+### Рівень 2. Розібратися
+
+**4.** Що виведе код?
 
 ```js
-(() => { const p = new Proxy({ a: 1 }, { get: (t, k) => k in t ? t[k] : 'default' }); return [p.a, p.zzz]; })()
+const p = new Proxy({ a: 1 }, { get: (t, k) => (k in t ? t[k] : `no ${String(k)}`) });
+console.log(p.a, p.b, "b" in p, Object.keys(p));
 ```
 
-**2.** Що перехоплює `set`-пастка і валідація?
+**5.** `new Proxy(new Map(), {}).set(1, 2)` падає. Чому, і як виправити?
 
-```js
-(() => { const p = new Proxy({}, { set(t, k, v) { if (k === 'age' && typeof v !== 'number') throw new TypeError('age must be number'); t[k] = v; return true; } }); p.age = 5; try { p.age = 'x'; } catch (e) { return [p.age, e.message]; } })()
-```
+**6.** Користувач звільнився, а його сесія ще жива. Як захисний замісник може діяти одразу?
 
-**3.** `has`-пастка: приховування приватних ключів.
+### Рівень 3. Написати
 
-```js
-(() => { const p = new Proxy({ _s: 1, a: 2 }, { has: (t, k) => !k.startsWith('_') && k in t }); return ['a' in p, '_s' in p]; })()
-```
+**7.** Замісник лише для читання на всю глибину, що не обманює `===` для тих самих вкладених об'єктів.
 
-**4.** `deleteProperty`: захист від видалення.
+**8.** Розумне посилання: з'єднання закривається, коли ним перестали користуватися всі, хто брав.
 
-```js
-(() => { const p = new Proxy({ a: 1 }, { deleteProperty: () => false }); const r = delete p.a; return [r, p.a]; })()
-```
-
-**5.** `ownKeys` і `Object.keys`.
-
-```js
-(() => { const p = new Proxy({ _a: 1, b: 2, c: 3 }, { ownKeys: (t) => Reflect.ownKeys(t).filter(k => !k.startsWith('_')) }); return Object.keys(p); })()
-```
-
-### Рівень 2. Деталі й поведінка
-
-**6.** `apply`-пастка для функцій.
-
-```js
-(() => { const f = new Proxy((a, b) => a + b, { apply: (t, th, args) => t(...args) * 10 }); return f(1, 2); })()
-```
-
-**7.** `construct`-пастка.
-
-```js
-(() => { class A { constructor(n) { this.n = n; } } const P = new Proxy(A, { construct: (t, a) => new t(a[0] * 2) }); return new P(4).n; })()
-```
-
-**8.** Створіть логувальний Proxy для будь-якого об'єкта.
-
-```js
-const logged = (o, log) => new Proxy(o, { get(t, k, r) { log.push('get ' + String(k)); return Reflect.get(t, k, r); }, set(t, k, v, r) { log.push('set ' + String(k)); return Reflect.set(t, k, v, r); } })
-```
-
-**9.** Реалізуйте масив із від'ємними індексами.
-
-```js
-const neg = (a) => new Proxy(a, { get: (t, k, r) => typeof k === 'string' && /^-\d+$/.test(k) ? t[t.length + +k] : Reflect.get(t, k, r) })
-```
-
-**10.** Реалізуйте ледаче обчислення (virtual proxy).
-
-```js
-const lazy = (init) => { let v, done = false; return new Proxy({}, { get: (_, k) => { if (!done) { v = init(); done = true; } return v[k]; } }); }
-```
-
-### Рівень 3. Нюанси та пастки
-
-**11.** Створіть кеш-Proxy для функції.
-
-```js
-const cached = (f) => { const c = new Map(); return new Proxy(f, { apply(t, th, a) { const k = JSON.stringify(a); if (!c.has(k)) c.set(k, Reflect.apply(t, th, a)); return c.get(k); } }); }
-```
-
-**12.** Значення за замовчуванням для вкладених шляхів (`auto-vivification`).
-
-```js
-const auto = () => new Proxy({}, { get: (t, k) => (k in t ? t[k] : (t[k] = auto())) })
-```
-
-**13.** Невідкликуваний і відкликуваний Proxy.
-
-```js
-const { proxy, revoke } = Proxy.revocable({ a: 1 }, {})
-```
-
-**14.** Proxy та `this` усередині методів: вбудовані об'єкти (`Map`).
-
-```js
-(() => { const p = new Proxy(new Map(), {}); try { p.set(1, 2); } catch (e) { return e.name; } })()
-```
-
-**15.** Як виправити `Map`-Proxy через `bind`?
-
-```js
-(() => { const m = new Map(); const p = new Proxy(m, { get: (t, k) => typeof t[k] === 'function' ? t[k].bind(t) : t[k] }); p.set(1, 2); return [p.get(1), p.size]; })()
-```
-
-### Рівень 4. Практика
-
-**16.** `Reflect` vs пряма операція: що повертає `Reflect.set`?
-
-```js
-(() => { const o = Object.freeze({ a: 1 }); return [Reflect.set(o, 'a', 2), Reflect.has({ a: 1 }, 'a'), Reflect.ownKeys({ a: 1, [Symbol.for('s')]: 2 }).length]; })()
-```
-
-**17.** Що поверне `typeof` Proxy та `instanceof`?
-
-```js
-(() => { class A {} const p = new Proxy(new A(), {}); const f = new Proxy(() => {}, {}); return [typeof p, p instanceof A, typeof f, Array.isArray(new Proxy([], {}))]; })()
-```
-
-**18.** Чим патерн Proxy відрізняється від `Decorator`?
-
-**19.** Які недоліки Proxy у JavaScript?
+**9.** Клієнт віддаленого сервісу, що збирає виклики однієї миті в один запит.
 
 ### Відповіді
 
-1. `[1, 'default']`
-2. `[5, 'age must be number']`
-3. `[true, false]`
-4. `[false, 1]`
-5. `['b', 'c']`
-6. `30`
-7. `8`
-8. Виклик `(() => { const log = []; const p = logged({ a: 1 }, log); p.a; p.b = 2; return log; })()` → `['get a', 'set b']`
-9. Виклик `(() => { const a = neg([1, 2, 3, 4]); return [a[-1], a[-2], a[0], a.length]; })()` → `[4, 3, 1, 4]`
-10. Виклик `(() => { let n = 0; const p = lazy(() => (n++, { a: 1, b: 2 })); const before = n; return [before, p.a, p.b, n]; })()` → `[0, 1, 2, 1]`
-11. Виклик `(() => { let n = 0; const f = cached((a, b) => (n++, a + b)); f(1, 2); f(1, 2); f(2, 3); return n; })()` → `2`
-12. Виклик `(() => { const o = auto(); o.a.b.c = 5; return [o.a.b.c, typeof o.x.y]; })()` → `[5, 'object']`
-13. Виклик `(() => { const r = proxy.a; revoke(); try { proxy.a; } catch (e) { return [r, e.name]; } })()` → `[1, 'TypeError']`
-14. `'TypeError'`
-15. `[2, 1]`
-16. `[false, true, 2]`
-17. `['object', true, 'function', true]`
-18. Proxy контролює доступ до об'єкта (ліниве створення, кеш, права, логування) з тим самим інтерфейсом; Decorator додає нову поведінку/відповідальність
-19. Накладні витрати на кожну операцію, складніше налагодження, проблеми з внутрішніми слотами вбудованих типів (`Map`, `Date`), невидимість для `===` (проксі ≠ ціль)
+1. Кешувальний; віртуальний; захисний; віддалений.
+
+2. Щоб його можна було підставити, нічого не міняючи в клієнтах. Інакше це перехідник.
+
+3. Забороненого просто немає: нема чого забути перевірити, а `Object.keys` показує дозволене, тож інтерфейс може намалювати лише потрібні кнопки.
+
+4. `1 no b false [ 'a' ]`. Перехоплено лише читання; `in` і `Object.keys` кажуть правду.
+
+5. `set` працює з внутрішнім слотом справжньої `Map`, а `this` — замісник без такого слота. У пастці `get` повертати `value.bind(target)`.
+
+6. Питати права **при кожному зверненні**, а не раз при створенні, або відкликати посилання (`revoke`) у мить звільнення.
+
+7. Один із розв'язків:
+
+   ```js
+   const readonly = () => {
+     const wrappers = new WeakMap();
+     const refuse = () => {
+       throw new TypeError("read only");
+     };
+     const wrap = (value) => {
+       if (typeof value !== "object" || value === null) return value;
+       if (!wrappers.has(value))
+         wrappers.set(
+           value,
+           new Proxy(value, {
+             get: (t, k, r) => wrap(Reflect.get(t, k, r)),
+             set: refuse,
+             deleteProperty: refuse,
+             defineProperty: refuse,
+           }),
+         );
+       return wrappers.get(value);
+     };
+     return wrap;
+   };
+   const view = readonly()({ user: { name: "Ann", tags: ["a"] } });
+   console.log(view.user === view.user, view.user.name);
+   for (const attempt of [
+     () => {
+       view.user.name = "x";
+     },
+     () => view.user.tags.push("b"),
+   ]) {
+     try {
+       attempt();
+     } catch (e) {
+       console.log(e.message);
+     }
+   }
+   ```
+
+   ```text
+   true Ann
+   read only
+   read only
+   ```
+
+   `WeakMap` пам'ятає обгортки, тож вкладене щоразу те саме, а пам'ять звільняється разом з оригіналом.
+
+8. Один із розв'язків:
+
+   ```js
+   const shared = (open) => {
+     let users = 0;
+     let resource = null;
+     return () => {
+       resource ??= open();
+       users++;
+       const mine = resource;
+       let released = false;
+       return {
+         use: (...args) => {
+           if (released) throw new Error("already released");
+           return mine.query(...args);
+         },
+         [Symbol.dispose]() {
+           if (released) return;
+           released = true;
+           if (--users === 0) {
+             mine.close();
+             resource = null;
+           }
+         },
+       };
+     };
+   };
+   const log = [];
+   const acquire = shared(() => {
+     log.push("open");
+     return { query: (q) => `ran ${q}`, close: () => log.push("close") };
+   });
+   const [a, b] = [acquire(), acquire()];
+   console.log(a.use("q1"));
+   a[Symbol.dispose]();
+   a[Symbol.dispose]();
+   console.log(b.use("q2"), log);
+   b[Symbol.dispose]();
+   console.log(log);
+   ```
+
+   ```text
+   ran q1
+   ran q2 [ 'open' ]
+   [ 'open', 'close' ]
+   ```
+
+   Подвійне звільнення одним користувачем не повинно закрити чуже: тому прапорець `released` у кожного свій.
+
+9. Один із розв'язків:
+
+   ```js
+   const batchingClient = (sendAll, methods) => {
+     let queue = null;
+     const call = (method, args) =>
+       new Promise((resolve, reject) => {
+         if (!queue) {
+           queue = [];
+           queueMicrotask(async () => {
+             const batch = queue;
+             queue = null;
+             try {
+               const answers = await sendAll(
+                 batch.map(({ method: m, args: a }) => ({ method: m, args: a })),
+               );
+               batch.forEach((c, i) =>
+                 "error" in answers[i]
+                   ? c.reject(new Error(answers[i].error))
+                   : c.resolve(answers[i].value),
+               );
+             } catch (e) {
+               batch.forEach((c) => c.reject(e));
+             }
+           });
+         }
+         queue.push({ method, args, resolve, reject });
+       });
+     return Object.fromEntries(methods.map((m) => [m, (...args) => call(m, args)]));
+   };
+   let requests = 0;
+   const server = async (calls) => {
+     requests++;
+     return calls.map(({ method, args }) =>
+       method === "sum" ? { value: args[0] + args[1] } : { error: "no access" },
+     );
+   };
+   const api = batchingClient(server, ["sum", "drop"]);
+   console.log(
+     await Promise.allSettled([api.sum(1, 2), api.drop("users"), api.sum(3, 4)]).then((r) =>
+       r.map((x) => x.value ?? x.reason.message),
+     ),
+     requests,
+   );
+   ```
+
+   ```text
+   [ 3, 'no access', 7 ] 1
+   ```
+
+   Помилка одного виклику не зачіпає інших, хоча запит був один.

@@ -1,12 +1,16 @@
 # Facade — патерн «просте обличчя складної системи»
 
+Щоб завести автомобіль, водій повертає ключ. За цим — насос, свічки, стартер, перевірка датчиків у точному порядку. Якби кожен водій мусив робити це сам, більшість забувала б один крок. Ключ запалювання — фасад. У програмі ним стає функція `publish(post)`, за якою ховаються завантаження зображення, запис у базу, очищення кешу й сповіщення.
+
+Пов'язані нотатки: [adapter](adapter.md), [mediator](mediator.md), [template method](template-method.md), [[06 Як проєктувати функції]], [[04 Межі — модулі й сервіси]], [[Патерни — зміст]].
+
+---
+
 ## 1. Що таке Facade
 
 Facade — структурний патерн: один простий вхід до підсистеми з багатьох частин. Він знає, кого, в якому порядку й з якими параметрами покликати, а той, хто користується, — лише чого хоче.
 
-Коли корисно: типовий сценарій потребує п'яти викликів; підсистема складна, а більшості потрібні 10% її; ви хочете мати одну межу між модулями.
-
-Пов'язані нотатки: [adapter](adapter.md), [mediator](mediator.md), [[06 Як проєктувати функції]], [[Патерни — зміст]].
+Фасад нічого не вміє сам і нічого не змінює в частинах. Його цінність — у **знанні**: послідовність, замовчування, що робити, якщо третій крок упав. Без фасаду це знання розкопійоване в кожному місці виклику, і кожна копія трохи інша.
 
 ## 2. Проблема: кожен збирає сам
 
@@ -60,7 +64,23 @@ mp4(1080px, clean=true) mp4(720px, clean=false)
 - говорить мовою завдання (`convert`), а не частин (`decodeAndFilter`);
 - **не забороняє** дістатися частин тому, кому потрібно більше.
 
-## 4. Модуль як фасад
+Залежності тут передано параметром, а не створено всередині. Фасад, який сам робить `new Decoder()`, неможливо перевірити без справжнього декодера. Про це — [dependency injection](dependency-injection.md).
+
+## 4. Глибокий і мілкий фасад
+
+Чи вартий фасад свого місця, видно з простого порівняння: **скільки він ховає** проти **скільки треба вивчити**, щоб ним користуватися. Джон Остергаут називає модулі з малим входом і великим умістом *глибокими*, а з великим входом і малим умістом — *мілкими*.
+
+| | Вхід | Сховано |
+|---|---|---|
+| `fs.readFile(path)` | один рядок | відкриття, розмір, буфери, часткове читання, закриття при помилці |
+| `getUser = (id) => api.get("/users/" + id)` | один рядок | один рядок |
+| `convert(name, 11 параметрів)` | одинадцять рішень | ті самі одинадцять рішень |
+
+Другий не шкодить, але й не ховає нічого. Третій — найгірший: додав шар і не забрав жодного рішення. Параметр, який просто передають далі, — ознака, що фасад не вирішив, а переклав вибір на вас.
+
+Звідси практичне правило: **починайте з виклику**. Напишіть рядок, який хотіли б бачити в коді (`await publish(post)`), і лише потім робіть так, щоб він спрацював. Якщо почати з частин, фасад вийде переліком частин.
+
+## 5. Модуль як фасад
 
 Файл `index.js` — фасад теки: назовні лише те, що обіцяно, решта — внутрішня справа.
 
@@ -109,7 +129,7 @@ node main.mjs
 
 Обережно з `index.js`, що перевивозить **усе** з десятків файлів: збирач і тести тягнуть зайве, легко виникає коло імпортів. Фасад показує мало.
 
-## 5. Фасади довкола вас
+## 6. Фасади довкола вас
 
 | Фасад | Що ховає |
 |---|---|
@@ -121,7 +141,9 @@ node main.mjs
 
 `readFile` показовий: для звичайного файла — один рядок, а для гігантського є `createReadStream`. Простий вхід не скасовує повного.
 
-## 6. Дірявий фасад
+Спільне в них усіх: під простим входом лежить повний, і до нього **можна спуститися**. `fetch` віддає `response.body` потоком, `docker run` складається з `pull`, `create`, `start`, які є й окремо. Якщо спуску немає, один незвичний випадок змусить або відмовитися від фасаду зовсім, або додавати йому дванадцятий параметр.
+
+## 7. Дірявий фасад
 
 Спрощення ховає складність, але не знищує. Якщо `getUserPage(id)` робить дев'ять запитів, той, хто викликає його в циклі, здивується. Тому:
 
@@ -142,7 +164,15 @@ const publish = async (post, { images, db, cache }) => {
   await step("clear cache", () => cache.clear("posts"));
   return saved;
 };
-const deps = { images: { upload: async () => "/1.png" }, db: { save: async () => { throw new Error("timeout"); } }, cache: { clear: async () => {} } };
+const deps = {
+  images: { upload: async () => "/1.png" },
+  db: {
+    save: async () => {
+      throw new Error("timeout");
+    },
+  },
+  cache: { clear: async () => {} },
+};
 await publish({ image: "x" }, deps).catch((e) => console.log(e.message, "←", e.cause.message));
 ```
 
@@ -150,7 +180,121 @@ await publish({ image: "x" }, deps).catch((e) => console.log(e.message, "←", e
 publish: save post failed ← timeout
 ```
 
-## 7. Бог-об'єкт
+Джоел Спольскі назвав це **законом дірявих абстракцій**: усяка нетривіальна абстракція десь протікає. Мережа зникає, диск закінчується, порядок стає важливим. Тому добрий фасад не вдає, що складності немає, а **обирає**, що показати: повільність — назвою й промісом, можливу відмову — видимою помилкою, скасування — параметром `signal`.
+
+## 8. Усе або нічого
+
+Фасад, що робить кілька кроків, мусить мати відповідь на питання: що лишиться, якщо впаде середній? У прикладі вище зображення вже завантажено, а допису немає. Є чотири чесні відповіді.
+
+| Підхід | Коли |
+|---|---|
+| усе в одній транзакції | усі кроки в одній базі |
+| скасувати зроблене | кроки оборотні |
+| упорядкувати: небезпечне наприкінці | часто досить просто цього |
+| лишити сміття й прибирати згодом | сміття дешеве (зайвий файл) |
+
+Скасування вручну — це вкладені `try`. Чистіше накопичувати прибирання на ходу:
+
+```js
+const withCleanup = async (work) => {
+  const cleanups = [];
+  try {
+    return await work((f) => cleanups.push(f));
+  } catch (e) {
+    for (const f of cleanups.reverse()) await f().catch(() => {});
+    throw e;
+  }
+};
+const files = new Set();
+const images = {
+  upload: async (n) => {
+    files.add(n);
+    return n;
+  },
+  remove: async (n) => {
+    files.delete(n);
+  },
+};
+const publish = (post, db) =>
+  withCleanup(async (onFail) => {
+    const url = await images.upload(post.image);
+    onFail(() => images.remove(url));
+    return db.save({ ...post, image: url });
+  });
+await publish({ image: "ok.png" }, { save: async (p) => p });
+await publish(
+  { image: "bad.png" },
+  {
+    save: async () => {
+      throw new Error("db down");
+    },
+  },
+).catch((e) => console.log(e.message));
+console.log([...files]);
+```
+
+```text
+db down
+[ 'ok.png' ]
+```
+
+Крок і його скасування записані поруч, тож додати новий крок і забути про прибирання важче. У мові для цього є й `AsyncDisposableStack`, а як бути між кількома сервісами — у [[18 Саги, outbox та ідемпотентність]].
+
+## 9. Фасад над старим кодом
+
+Найцінніше застосування, про яке рідко кажуть: **перегородка перед переробкою**. Є модуль, якого всі бояться: сорок експортів, глобальний стан. Переписати відразу не можна.
+
+1. З'ясовуєте, що ним **насправді** роблять: зазвичай чотири-п'ять речей.
+2. Пишете фасад рівно на них; усередині — виклики старого.
+3. Переводите виклики на фасад, по одному.
+4. Коли повз фасад не ходить ніхто, міняєте нутрощі як завгодно.
+
+```js
+const legacy = {
+  state: null,
+  init(mode) {
+    this.state = { mode, rows: [] };
+  },
+  addRow(a, b, c) {
+    this.state.rows.push([a, b, c]);
+  },
+  calc() {
+    return this.state.rows.reduce((s, [, q, p]) => s + q * p, 0);
+  },
+};
+const viaLegacy = {
+  invoiceTotal(items) {
+    legacy.init(2);
+    items.forEach((i) => legacy.addRow(i.name, i.count, i.price));
+    return legacy.calc();
+  },
+};
+const modern = { invoiceTotal: (items) => items.reduce((s, i) => s + i.count * i.price, 0) };
+const compared = (a, b, report) => ({
+  invoiceTotal(items) {
+    const [x, y] = [a.invoiceTotal(items), b.invoiceTotal(items)];
+    if (x !== y) report({ items, x, y });
+    return x;
+  },
+});
+const problems = [];
+const invoices = compared(viaLegacy, modern, (p) => problems.push(p));
+console.log(
+  invoices.invoiceTotal([
+    { name: "Tea", count: 2, price: 45 },
+    { name: "Cup", count: 1, price: 40 },
+  ]),
+  problems.length,
+);
+```
+
+```text
+130 0
+```
+
+`compared` працює, бо обидві реалізації мають однаковий вхід: відповідає стара, нова рахує поруч, розбіжності йдуть у журнал. Коли журнал мовчить місяць, стару видаляють. Такий поступовий перехід звуть «деревом-душителем» (strangler fig).
+
+## 10. Бог-об'єкт
 
 Фасад росте непомітно: спершу `convert`, потім `login`, `sendEmail`, `getStats`… Ознаки біди: понад десяток методів, усі від нього залежать, у ньому з'явилися **правила**. Діліть за завданнями: `billing`, `catalog`, `auth`.
 
@@ -160,7 +304,145 @@ publish: save post failed ← timeout
 | Частини знають про нього | ні | ні | **так** |
 | Напрям | назовні → всередину | назовні → всередину | між частинами |
 
-## Підсумок
+## Ключовий приклад: реєстрація користувача
+
+Треба перевірити пошту, зберегти користувача, створити сеанс, надіслати лист.
+
+```js
+const users = new Map();
+const mails = [];
+const parts = {
+  checkEmail: (email) => {
+    if (!email.includes("@")) throw new Error("bad email");
+    return email.trim().toLowerCase();
+  },
+  saveUser: async (email) => {
+    if (users.has(email)) throw new Error("already registered");
+    users.set(email, { email });
+    return users.get(email);
+  },
+  openSession: async (user) => `session-of-${user.email}`,
+  sendMail: async (to) => {
+    mails.push(to);
+  },
+};
+```
+
+**Спосіб 1. Обробник робить усе сам.**
+
+```js
+const webHandler = async (body) => {
+  const email = parts.checkEmail(body.email);
+  const user = await parts.saveUser(email);
+  await parts.sendMail(user.email);
+  return { status: 201, session: await parts.openSession(user) };
+};
+const adminHandler = async (body) => {
+  const user = await parts.saveUser(body.email);
+  return { status: 201, user };
+};
+await webHandler({ email: "Ann@Example.com" });
+await adminHandler({ email: "ANN@example.com" });
+console.log([...users.keys()], mails);
+```
+
+```text
+[ 'ann@example.com', 'ANN@example.com' ] [ 'ann@example.com' ]
+```
+
+В адмінці забули перевірку — і та сама людина записана двічі.
+
+**Спосіб 2. Фасад-функція.**
+
+```js
+const register = async (rawEmail) => {
+  const user = await parts.saveUser(parts.checkEmail(rawEmail));
+  await parts.sendMail(user.email);
+  return { user, session: await parts.openSession(user) };
+};
+await register("Ann@Example.com");
+await register("ANN@example.com").catch((e) => console.log(e.message));
+console.log(users.size, mails);
+```
+
+```text
+already registered
+1 [ 'ann@example.com' ]
+```
+
+Правило записано раз. Але якщо пошта лежить, упаде вся реєстрація, хоча користувача вже збережено.
+
+**Спосіб 3. Фасад, що розрізняє обов'язкове й бажане.**
+
+```js
+const createRegistration =
+  ({ checkEmail, saveUser, openSession, sendMail }, onProblem) =>
+  async (rawEmail) => {
+    const user = await saveUser(checkEmail(rawEmail));
+    const session = await openSession(user);
+    const welcome = await sendMail(user.email).then(
+      () => "sent",
+      (e) => {
+        onProblem("welcome mail", e);
+        return "delayed";
+      },
+    );
+    return { user, session, welcome };
+  };
+const problems = [];
+const register = createRegistration(
+  {
+    ...parts,
+    sendMail: async () => {
+      throw new Error("smtp down");
+    },
+  },
+  (what, e) => problems.push(`${what}: ${e.message}`),
+);
+console.log(await register("bo@example.com"), problems);
+```
+
+```text
+{
+  user: { email: 'bo@example.com' },
+  session: 'session-of-bo@example.com',
+  welcome: 'delayed'
+} [ 'welcome mail: smtp down' ]
+```
+
+**Урок:** фасад — місце, де ухвалюють рішення про **весь сценарій**: порядок, обов'язкове й бажане, що робити зі збоєм. Якщо він лише переставляє виклики, ви отримали коротший запис, але не отримали рішення.
+
+## Кілька способів зрозуміти
+
+- **Рецепція готелю.** Один стіл замість дзвінків прибиральниці, кухареві й охороні. Але піти на кухню вам ніхто не забороняє.
+- **Пульт телевізора.** Десять кнопок на тисячу налаштувань.
+- **Речення замість абзацу.** `publish(post)` — назва абзацу, який інакше довелося б перечитувати щоразу.
+- **Шов.** Лінія, по якій систему можна розрізати й замінити один бік.
+
+## Передбачте
+
+**1.** Фасад має метод `convert(name, options)`, і `options` повністю передається в кодувальник. Кодувальник оновили, параметр перейменовано. Що зламається?
+
+*Міркування:* усі, хто передавав його крізь фасад. Форма частини просочилася назовні: фасад її не сховав, а лише переніс.
+
+**2.** П'ять модулів імпортують `auth/index.js`, а `auth/session.js` імпортує один із них. Що буде?
+
+*Міркування:* коло імпортів. Фасад має залежати від частин, а частини — ніколи від фасаду й тих, хто ним користується.
+
+**3.** Усі кроки фасаду незалежні, кожен по 200 мс, їх п'ять. Скільки триватиме виклик?
+
+*Міркування:* із `await` по черзі — секунду, з `Promise.all` — 200 мс. Виправити досить в одному місці, і це теж користь фасаду.
+
+## Типові помилки
+
+- **Фасад-труба**: кожен метод просто кличе однойменний метод частини.
+- **Обов'язковий фасад** без дороги до частин: незвичні випадки ростуть параметрами.
+- **Правила у фасаді.** Знижка для постійних — це предметна частина, а не порядок кроків.
+- **Один на все**: `AppService` із сорока методами.
+- **Проковтнута помилка** заради «простоти»: `return null` замість причини.
+- **Частини, що знають про фасад**, — це вже [посередник](mediator.md), і коло залежностей.
+
+## Шпаргалка
 
 - Один простий вхід для типового сценарію.
 - Функція або модуль; залежності — параметром.
@@ -276,15 +558,19 @@ publish: save post failed ← timeout
 10. Один з розв'язків:
 
    ```js
-   const scenario = (steps) => async function* (input) {
-     let value = input;
-     for (const [i, [name, f]] of steps.entries()) {
-       yield { step: name, done: i, of: steps.length };
-       value = await f(value);
-     }
-     yield { result: value, done: steps.length, of: steps.length };
-   };
-   const build = scenario([["compile", async (s) => s.toUpperCase()], ["minify", async (s) => s.replaceAll(" ", "")]]);
+   const scenario = (steps) =>
+     async function* (input) {
+       let value = input;
+       for (const [i, [name, f]] of steps.entries()) {
+         yield { step: name, done: i, of: steps.length };
+         value = await f(value);
+       }
+       yield { result: value, done: steps.length, of: steps.length };
+     };
+   const build = scenario([
+     ["compile", async (s) => s.toUpperCase()],
+     ["minify", async (s) => s.replaceAll(" ", "")],
+   ]);
    for await (const event of build("a b c")) console.log(event);
    ```
 

@@ -1,6 +1,6 @@
 ---
 name: js-functional-and-patterns
-description: DONE 2026-12-30 — js/common/functional 01–07 + hub, and 12 missing GoF patterns + hub «Патерни — зміст» in js/patterns, 174 tasks
+description: DONE 2027-01-02 — js/common/functional 01–07 + hub; js/patterns deep pass, 29 notes + hub «Патерни — зміст», 257 tasks
 metadata:
   type: project
 ---
@@ -9,4 +9,8 @@ metadata:
 
 **Why:** item 10 of the JS deep-dive list, see [[js-loops-notes]]. Next proposed: metaprogramming, reading the spec, engine and TC39; after that own tools (parser, interpreter, bundler).
 
-**How to apply:** `pipe`, currying, transducers live in functions/05, so extend there and do not repeat them in functional/. The 10 older pattern notes were not rewritten. See `CLAUDE.md`.
+**How to apply:** `pipe`, currying, transducers live in functions/05, so extend there and do not repeat them in functional/. See `CLAUDE.md`.
+
+**Deep pass 2027-01-02:** all 22 pattern notes rewritten to one structure (forces → mechanism → JS form → cost → key example three ways → 9 tasks), plus repository, specification, plugin, interpreter, null-object, choosing-patterns, patterns-project (an editor core: immutable tree, commands with inverses, history with merge keys, mouse automaton, shape registry, file migrations). Iterator stays in data-structures; a full language lives in own-tools.
+
+**Gotchas:** blocks run as strict ES modules, so assigning to a frozen object throws; `EventTarget` ignores duplicate listeners while `EventEmitter` does not; a diamond shows a glitch only when two derived values feed a third; a `Proxy` with arbitrary methods needs to return `undefined` for `then`; `unref()` on the only timer ends a top-level await early; `node:sqlite` is enough for SQL examples. Node v24.12, TypeScript snippets checked with `tsc --strict`.

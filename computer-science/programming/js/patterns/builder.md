@@ -1,46 +1,62 @@
-# Builder — патерн «покрокова побудова складного об'єкта»
+# Builder — патерн «збирати кроками»
+
+`new Request("/api/users", "POST", null, null, 3000, 0, false, true)`. Що тут `false`, а що `true`? Чи не переплутано місцями два `null`? І найгірше: чи можна взагалі мати тіло в цього запиту? Builder замінює один непрозорий виклик послідовністю названих кроків, а наприкінці перевіряє, чи склалося з них щось осмислене.
+
+Пов'язані нотатки: [constructor](constructor.md), [factory](factory.md), [composite](composite.md), [prototype](prototype.md), [[02 Параметри й аргументи]], [[09 Декоратори й мови всередині мови]], [[Патерни — зміст]].
+
+---
 
 ## 1. Що таке Builder
 
-Builder — породжуючий патерн, який відокремлює побудову складного об'єкта від його представлення. Замість одного конструктора з десятком параметрів об'єкт збирається покроково читабельними викликами, а фінальний метод `build()` повертає готовий результат.
+Builder — патерн створення: складний об'єкт збирають **поступово**, викликами з іменами, а метод `build()` перевіряє зібране й віддає готовий результат.
 
-Коли це корисно:
+Є дві стадії, і їхня різниця — суть патерну. **Чернетка** може бути неповною й суперечливою: ви ще не дописали. **Результат** завжди цілий. Між ними стоїть `build()` — єдине місце, де питають «чи це має сенс?». Без такого поділу довелося б або дозволити неповні об'єкти, або вимагати все відразу.
 
-- багато параметрів, більшість з яких необов'язкові;
-- потрібно валідувати всю комбінацію полів перед створенням;
-- той самий процес збирання має давати різні представлення (HTML-запит, SQL-запит, тестові дані);
-- об'єкт після створення має бути незмінним (immutable), а збирається він поетапно.
+[Factory](factory.md) відповідає на питання «**який** об'єкт?» одним викликом. Builder — «**із чого** його скласти?» багатьма.
 
-Порівняння з сусідніми патернами (детально — [factory.md](factory.md)): Factory — «який тип створити?» (один виклик, готовий об'єкт); Builder — «як зібрати складний об'єкт?» (багато кроків).
+## 2. Від позиційних параметрів до білдера
 
-## 2. Проблема: «telescoping constructor» та позиційні аргументи
+Конструктор із хвостом параметрів росте сам собою: додали один необов'язковий, потім ще. Код виклику перестає читатися, а переставлені місцями `timeout` і `retries` не помітить ніхто: обидва числа.
+
+У JavaScript перші ліки простіші за білдер — **об'єкт параметрів**:
 
 ```js
-// ❌ Що таке `true, false, null, 3000`? Без відкритого класу — незрозуміло.
-class HttpRequestBad {
-  constructor(url, method, headers, body, timeout, retries, cache, json) {
-    this.url = url;
-    this.method = method;
-    this.headers = headers;
-    this.body = body;
-    this.timeout = timeout;
-    this.retries = retries;
-    this.cache = cache;
-    this.json = json;
-  }
+const request = ({ url, method = "GET", headers = {}, body, timeout = 5000, retries = 0 } = {}) => {
+  if (!url) throw new TypeError("url is required");
+  if (body !== undefined && method === "GET") throw new TypeError("a GET request cannot have a body");
+  return Object.freeze({ url, method, headers: { ...headers }, body, timeout, retries });
+};
+console.log(request({ url: "/api/users", method: "POST", body: { name: "Olya" } }));
+try {
+  request({ url: "/api/users", body: {} });
+} catch (e) {
+  console.log(e.message);
 }
-
-const bad = new HttpRequestBad("/api/users", "POST", null, null, 3000, 0, false, true);
-console.log(bad.timeout); // 3000 — але з виклику це не видно; легко переплутати порядок
 ```
 
-Друга спроба — options-об'єкт — краще, але: валідація «все або нічого» залишається на конструкторі; складні залежності між полями (`body` не можна з `GET`) не виражені; немає покрокової логіки (додати заголовок за умовою).
+```text
+{
+  url: '/api/users',
+  method: 'POST',
+  headers: {},
+  body: { name: 'Olya' },
+  timeout: 5000,
+  retries: 0
+}
+a GET request cannot have a body
+```
 
-## 3. Класичний Builder: ланцюжок викликів (fluent interface)
+Імена є, порядок неважливий, замовчування видно, перевірка в одному місці. **У більшості випадків на цьому й треба спинитися.** Білдер виправданий, коли об'єктові параметрів бракує одного з трьох:
+
+- складання **розтягнуте**: частину додає одна функція, частину — інша, дещо за умовою;
+- кроки **повторюються** або мають порядок: п'ять умов `where`, вкладені блоки;
+- той самий процес дає **різні** результати.
+
+## 3. Класична форма
 
 ```js
 class HttpRequest {
-  // конструктор приймає готові, перевірені дані від білдера
+
   constructor({ url, method, headers, body, timeout, retries }) {
     this.url = url;
     this.method = method;
@@ -48,7 +64,7 @@ class HttpRequest {
     this.body = body;
     this.timeout = timeout;
     this.retries = retries;
-    Object.freeze(this); // після build() запит незмінний
+    Object.freeze(this);
   }
 
   describe() {
@@ -59,7 +75,7 @@ class HttpRequest {
 
 class HttpRequestBuilder {
   #url;
-  #method = "GET"; // значення за замовчуванням живуть у білдері
+  #method = "GET";
   #headers = {};
   #body;
   #timeout = 5000;
@@ -69,7 +85,6 @@ class HttpRequestBuilder {
     this.#url = url;
   }
 
-  // кожен "сеттер" повертає this — це і дає ланцюжок .a().b().c()
   method(method) {
     this.#method = method.toUpperCase();
     return this;
@@ -97,7 +112,7 @@ class HttpRequestBuilder {
   }
 
   build() {
-    // уся валідація — в одному місці, перед створенням об'єкта
+
     if (!this.#url) throw new Error("url is required");
     if (this.#body !== undefined && this.#method === "GET") {
       throw new Error("a GET request cannot have a body");
@@ -124,51 +139,68 @@ const request = new HttpRequestBuilder("/api/users")
   .build();
 
 console.log(request.describe());
-// POST /api/users (timeout 3000ms, retries 2, body: {"name":"Olya"})
-console.log(request.headers);
-// { 'Content-Type': 'application/json', Authorization: 'Bearer token' }
 
-// порівняйте з розділом 2: кожен параметр названий, порядок неважливий,
-// непотрібні пропущені взагалі:
+console.log(request.headers);
+
 console.log(new HttpRequestBuilder("/api/health").build().describe());
-// GET /api/health (timeout 5000ms, retries 0, no body)
 ```
 
-## 4. Валідація в build() та незмінність результату
+```text
+POST /api/users (timeout 3000ms, retries 2, body: {"name":"Olya"})
+{ 'Content-Type': 'application/json', Authorization: 'Bearer token' }
+GET /api/health (timeout 5000ms, retries 0, no body)
+```
+
+Як працює ланцюжок: кожен метод змінює чернетку й повертає `this`, тож наступна крапка стоїть після того самого об'єкта. Це зветься *fluent interface* і до патерну належить умовно: без ланцюжка білдер лишився б білдером.
+
+Зверніть увагу на `json`: один крок міняє **дві** речі — тіло й заголовок. Білдер говорить мовою наміру («надіслати JSON»), а не мовою полів. Саме такі кроки, а не `setBody` і `setHeader`, роблять його вартим існування.
+
+Перевірка в `build()` бачить усе разом, тому ловить суперечності між полями:
 
 ```js
-try {
-  new HttpRequestBuilder("/api/users").json({ a: 1 }).build(); // GET + тіло
-} catch (err) {
-  console.log("Error:", err.message); // a GET request cannot have a body
+class Draft {
+  #data = {};
+  set(key, value) { this.#data[key] = value; return this; }
+  build() {
+    const { url, method = "GET", body, retries = 0 } = this.#data;
+    const problems = [
+      !url && "url is required",
+      body !== undefined && method === "GET" && "a GET request cannot have a body",
+      retries < 0 && "retries cannot be negative",
+    ].filter(Boolean);
+    if (problems.length) throw new AggregateError(problems.map((p) => new Error(p)), problems.join("; "));
+    return Object.freeze({ url, method, body, retries });
+  }
 }
-
-// результат заморожений: випадково змінити готовий запит неможливо
-request.timeout = 1;
-console.log(request.timeout); // 3000 — у sloppy-режимі присвоєння мовчки ігнорується
-// (у strict mode це кинуло б TypeError)
-console.log(Object.isFrozen(request)); // true
-// (Object.freeze детально — common/data-structures/Object/Object.md;
-// він поверхневий: headers ми заморозили окремо)
+try {
+  new Draft().set("body", {}).set("retries", -1).build();
+} catch (e) {
+  console.log(e.message);
+}
 ```
 
-## 5. Підводний камінь: білдер мутує себе — його не можна перевикористовувати
+```text
+url is required; a GET request cannot have a body; retries cannot be negative
+```
+
+Перелічити **всі** вади разом корисніше, ніж першу: інакше їх виправляють по одній за запуск. А перевірку одного значення (`retries` не число) ліпше робити **в кроці**: помилка вкаже на рядок, де її зробили.
+
+## 4. Спільна чернетка
+
+Найчастіша вада білдерів — чернетку зберегли й використали двічі:
 
 ```js
 const base = new HttpRequestBuilder("/api/items").header("X-App", "demo");
 const r1 = base.method("post").json({ id: 1 }).build();
-const r2 = base.method("put").build(); // ❌ тіло від r1 "просочилось"
+const r2 = base.method("put").build();
 console.log(r2.describe());
-// PUT /api/items (timeout 5000ms, retries 0, body: {"id":1})
 ```
 
-Варіанти виправлення:
+```text
+PUT /api/items (timeout 5000ms, retries 0, body: {"id":1})
+```
 
-а) один білдер — одна збірка (створювати новий для кожного об'єкта);
-б) `reset()` у кінці `build()`;
-в) імутабельний білдер: кожен метод повертає новий білдер (розділ 6).
-
-## 6. Імутабельний білдер (кожен крок — новий об'єкт)
+`base` — один змінний об'єкт. Тіло від першого запиту лишилося й потрапило в другий. Вихід — **незмінний білдер**: кожен крок повертає нового, а старий лишається яким був.
 
 ```js
 class QueryBuilder {
@@ -178,7 +210,6 @@ class QueryBuilder {
     this.#state = state;
   }
 
-  // повертаємо новий білдер — попередній лишається без змін
   #with(patch) {
     return new QueryBuilder({ ...this.#state, ...patch });
   }
@@ -213,31 +244,84 @@ const users = new QueryBuilder().from("users");
 const adults = users.where("age >= 18");
 const topAdults = adults.select("id", "name").limit(10);
 
-console.log(users.build()); // SELECT * FROM users
-console.log(adults.build()); // SELECT * FROM users WHERE age >= 18
-console.log(topAdults.build()); // SELECT id, name FROM users WHERE age >= 18 LIMIT 10
-// `users` і `adults` не постраждали — на відміну від розділу 5.
-// Ціна: нові об'єкти на кожен крок (зазвичай неважливо для білдерів).
+console.log(users.build());
+console.log(adults.build());
+console.log(topAdults.build());
 ```
 
-⚠️ У реальних проєктах SQL-значення не підставляють рядками — тільки параметризовані запити (захист від SQL-ін'єкцій). Тут — лише ілюстрація.
+```text
+SELECT * FROM users
+SELECT * FROM users WHERE age >= 18
+SELECT id, name FROM users WHERE age >= 18 LIMIT 10
+```
 
-## 7. Director — готові рецепти збирання
+Тепер проміжний результат — повноцінне значення. `users` і `adults` можна роздати різним частинам програми, і кожна піде своєю дорогою. Так побудовані Kysely й Zod; у Knex білдер змінний, тож для розгалуження там кличуть `clone()`. Копіювання кількох полів на крок нічого не важить поруч із запитом у базу.
 
-У класичному описі GoF (Gang of Four) Director знає послідовність кроків, а Builder — як виконати кожен. У JS це часто просто функції-рецепти:
+У `where` підставлено готовий рядок лише для стислості. Справжні білдери запитів тримають значення **окремо** від тексту:
 
 ```js
-const jsonPost = (builder, data) => builder.method("POST").json(data).timeout(3000);
-const withRetries = (builder) => builder.retries(3);
-
-const recipeRequest = withRetries(jsonPost(new HttpRequestBuilder("/api/orders"), { sku: 42 })).build();
-console.log(recipeRequest.describe());
-// POST /api/orders (timeout 3000ms, retries 3, body: {"sku":42})
+const sql = (table, where = [], values = []) => ({
+  where: (column, op, value) => {
+    if (!/^[a-z_]+$/.test(column) || !["=", "<", ">", "<=", ">=", "<>"].includes(op))
+      throw new TypeError(`bad condition ${column} ${op}`);
+    return sql(table, [...where, `${column} ${op} $${values.length + 1}`], [...values, value]);
+  },
+  build: () => ({
+    text: `SELECT * FROM ${table}${where.length ? ` WHERE ${where.join(" AND ")}` : ""}`,
+    values,
+  }),
+});
+console.log(sql("users").where("age", ">=", 18).where("name", "=", "O'Neil' OR '1'='1").build());
 ```
 
-## 8. Різні представлення з одного процесу (класичний сенс Builder)
+```text
+{
+  text: 'SELECT * FROM users WHERE age >= $1 AND name = $2',
+  values: [ 18, "O'Neil' OR '1'='1" ]
+}
+```
 
-Один і той самий набір кроків — різні виходи. Director не знає, який саме білдер йому передали:
+Хитре ім'я нікуди не вставлено: воно поїде до бази як дані. Назву стовпця параметром передати не можна, тому її звіряють із дозволеним.
+
+## 5. Рецепти, або Director
+
+Часті послідовності кроків виносять у функції. У класичному описі їх тримає окремий клас Director; у JavaScript досить функцій «білдер → білдер»:
+
+```js
+const builder = (data = {}) => ({
+  set: (patch) => builder({ ...data, ...patch }),
+  header: (k, v) => builder({ ...data, headers: { ...data.headers, [k]: v } }),
+  with: (...recipes) => recipes.reduce((b, recipe) => recipe(b), builder(data)),
+  build: () => data,
+});
+const json = (body) => (b) =>
+  b.set({ method: "POST", body: JSON.stringify(body) }).header("Content-Type", "application/json");
+const authorized = (token) => (b) => b.header("Authorization", `Bearer ${token}`);
+const patient = (b) => b.set({ timeout: 30000, retries: 3 });
+const isSlow = true;
+console.log(
+  builder({ url: "/report" })
+    .with(json({ year: 2026 }), authorized("t-1"), ...(isSlow ? [patient] : []))
+    .build(),
+);
+```
+
+```text
+{
+  url: '/report',
+  method: 'POST',
+  body: '{"year":2026}',
+  headers: { 'Content-Type': 'application/json', Authorization: 'Bearer t-1' },
+  timeout: 30000,
+  retries: 3
+}
+```
+
+Метод `with` прибирає вивернутий запис `patient(authorized(json(b)))` і дозволяє умову, не розриваючи ланцюжка.
+
+## 6. Один процес, різні результати
+
+Те, заради чого патерн колись вигадали: рецепт знає **кроки**, але не знає, що з них вийде.
 
 ```js
 class HtmlReportBuilder {
@@ -275,134 +359,355 @@ function buildSalesReport(builder) {
 }
 
 console.log(buildSalesReport(new HtmlReportBuilder()));
-// <h1>Sales</h1><p>January: 100</p><p>February: 150</p>
+
 console.log(buildSalesReport(new TextReportBuilder()));
-// SALES
-// =====
-// January: 100
-// February: 150
 ```
 
-## 9. Builder у реальному світі та альтернативи в JS
+```text
+<h1>Sales</h1><p>January: 100</p><p>February: 150</p>
+SALES
+=====
+January: 100
+February: 150
+```
 
-Де зустрічається:
+`buildSalesReport` однаковий для HTML і тексту. Можна дописати третій білдер, який лише рахує рядки або перевіряє, чи звіт не завеликий. Це близько до [bridge](bridge.md): угода з двох дій (`title`, `line`), і різні виконавці.
 
-- query builders: Knex, TypeORM QueryBuilder, Prisma-подібні API;
-- NestJS: `DocumentBuilder` для Swagger (`new DocumentBuilder().setTitle(...).setVersion(...).build()`);
-- `URL`/`URLSearchParams`, Array-методи з ланцюжками (схожий стиль);
-- тестові дані (test data builders) — `userBuilder().admin().build()`.
+## 7. Вкладені структури
 
-Альтернативи, які часто достатні в JS:
+Дерева ланцюжком описувати незручно: незрозуміло, де кінчається гілка. Найкраще працює **функція на кожен рівень**: вкладеність коду повторює вкладеність даних.
 
-- options-об'єкт з деструктуризацією і значеннями за замовчуванням: `function request({ url, method = "GET", timeout = 5000 } = {})` — для 3–6 необов'язкових параметрів це простіше, ніж білдер;
-- `Object.assign`/spread для «клонуй і підправ» ([prototype.md](prototype.md));
-- фабрична функція з валідацією ([factory.md](factory.md)).
+```js
+const menu = (fill) => {
+  const items = [];
+  const api = {
+    item: (label, action) => { items.push({ label, action }); return api; },
+    group: (label, fillGroup) => { items.push({ label, items: menu(fillGroup) }); return api; },
+    line: () => { if (items.length && items.at(-1) !== "-") items.push("-"); return api; },
+  };
+  fill(api);
+  if (items.at(-1) === "-") items.pop();
+  return items;
+};
+const canExport = false;
+const file = menu((m) => {
+  m.line().item("Open", "open").line();
+  if (canExport) m.item("Export", "export");
+  m.line().group("Recent", (r) => ["a.txt", "b.txt"].forEach((name) => r.item(name, `open ${name}`))).line();
+});
+console.log(JSON.stringify(file));
+```
 
-Білдер виправданий, коли є: покрокова логіка, складна валідація комбінацій, багато представлень або потреба в незмінному результаті. Для 3 полів це over-engineering — не створюй білдер «про запас».
+```text
+[{"label":"Open","action":"open"},"-",{"label":"Recent","items":[{"label":"a.txt","action":"open a.txt"},{"label":"b.txt","action":"open b.txt"}]}]
+```
 
-## Підсумок
+Звичайні `if` і `forEach` працюють усередині, бо це просто код. Білдер заразом прибирає зайві риски — знання, яке інакше повторювали б усі меню. Так само влаштовані описи тестів (`describe`, `it`) й міграцій.
 
-- Builder збирає складний об'єкт покроково, а `build()` повертає готовий результат — на відміну від Factory («який тип?») він відповідає на «як зібрати?».
-- Вирішує проблему telescoping constructor: іменовані кроки замість довгих позиційних списків аргументів.
-- Fluent interface: кожен метод повертає `this`, тому працює ланцюжок `.a().b().c().build()`.
-- Уся валідація — у `build()`: об'єкт не створюється у неконсистентному стані; результат зручно робити незмінним через `Object.freeze`.
-- Пастка: мутабельний білдер зберігає стан між збірками — повторне використання «просочує» поля; рішення: новий білдер на кожну збірку, `reset()` або імутабельний білдер (кожен крок — новий об'єкт).
-- Director — готові рецепти послідовності кроків; один процес може давати різні представлення (HTML/текст) через різні білдери.
-- У JS для простих випадків вистачає options-об'єкта з деструктуризацією; білдер — для складної валідації, багатьох кроків і представлень (Knex, TypeORM QueryBuilder, Nest DocumentBuilder).
+## 8. Типи, що ведуть за руку
+
+У TypeScript білдер може не давати викликати `build()`, поки не задано обов'язкового. Кроки повертають **різні** типи:
+
+`request.ts`
+
+```ts
+type Ready = { url: string; method: string };
+type Builder<Done extends keyof Ready = never> = {
+  url(value: string): Builder<Done | "url">;
+  method(value: string): Builder<Done | "method">;
+  build: [keyof Ready] extends [Done] ? () => Ready : never;
+};
+declare const builder: Builder;
+builder.url("/a").method("GET").build();
+builder.url("/a").build();
+```
+
+Останній рядок не збирається: `This expression is not callable. Type 'never' has no call signatures.` Повідомлення незрозуміле, і за таке платять важкими типами. Для двох обов'язкових полів простіше взяти їх у конструктор.
+
+## Ключовий приклад: тестові дані
+
+Тестам потрібні користувачі: звичайний, адміністратор, заблокований, із замовленнями.
+
+**Спосіб 1. Літерали.**
+
+```js
+const user = { id: 1, name: "Ann", email: "ann@example.com", role: "admin", blocked: false, orders: [] };
+const blocked = { id: 1, name: "Bo", email: "bo@example.com", role: "user", blocked: true, orders: [] };
+console.log(user.role, blocked.blocked);
+```
+
+```text
+admin true
+```
+
+Що в тесті важливе, а що заповнено «щоб було»? І коли додасться обов'язкове поле, правитимуть двісті літералів.
+
+**Спосіб 2. Функція із замовчуваннями.**
+
+```js
+let id = 0;
+const aUser = (patch = {}) => ({ id: ++id, name: "Ann", role: "user", blocked: false, orders: [], ...patch });
+console.log(aUser({ role: "admin" }), aUser({ blocked: true }).id);
+```
+
+```text
+{ id: 1, name: 'Ann', role: 'admin', blocked: false, orders: [] } 2
+```
+
+Видно лише важливе. Майже завжди цього досить.
+
+**Спосіб 3. Білдер.**
+
+```js
+let id = 0;
+const aUser = (patch = {}) => ({
+  admin: () => aUser({ ...patch, role: "admin" }),
+  blockedFor: (reason) => aUser({ ...patch, blocked: true, blockReason: reason }),
+  withOrders: (...sums) =>
+    aUser({
+      ...patch,
+      orders: [...(patch.orders ?? []), ...sums.map((sum) => ({ sum, paid: true }))],
+    }),
+  build: () => ({ id: ++id, name: "Ann", role: "user", blocked: false, orders: [], ...patch }),
+});
+const rich = aUser().withOrders(500, 900);
+console.log(rich.admin().build());
+console.log(rich.blockedFor("fraud").withOrders(10).build());
+```
+
+```text
+{
+  id: 1,
+  name: 'Ann',
+  role: 'admin',
+  blocked: false,
+  orders: [ { sum: 500, paid: true }, { sum: 900, paid: true } ]
+}
+{
+  id: 2,
+  name: 'Ann',
+  role: 'user',
+  blocked: true,
+  orders: [
+    { sum: 500, paid: true },
+    { sum: 900, paid: true },
+    { sum: 10, paid: true }
+  ],
+  blockReason: 'fraud'
+}
+```
+
+`blockedFor` ставить два поля разом, `withOrders` накопичує. Із об'єктом параметрів довелося б писати масив замовлень цілком.
+
+**Урок:** починайте з функції із замовчуваннями. Білдер потрібен, коли кроки **щось означають** (ставлять кілька полів, накопичують, перевіряють), а не просто перейменовують поля.
+
+## Кілька способів зрозуміти
+
+- **Замовлення піци.** Називаєте складники в будь-якому порядку, а «готово» кажете наприкінці.
+- **Чернетка й чистовик.** Чернетка може бути безглузда, чистовик — ні.
+- **Каррування навиворіт.** Аргументи дають не всі відразу, а по одному й на ім'я.
+- **Згортка.** `кроки.reduce((чернетка, крок) => крок(чернетка), порожня)`.
+
+## Передбачте
+
+**1.** `build()` повертає сам внутрішній масив, і білдер уживають далі. Що станеться з першим результатом?
+
+*Міркування:* він зміниться від наступного `add`. Результат має бути копією.
+
+**2.** У незмінному білдері написали `q.where("a = 1"); return q.build();`. Що загублено?
+
+*Міркування:* умову: `where` повернув нового, а його не взяли. У запиті на видалення така помилка зітре всю таблицю. Лінтер уміє попереджати про невикористаний результат.
+
+**3.** Білдер має метод `then(step)`. Його повернули з `async`-функції. Що буде?
+
+*Міркування:* `await` вважає промісом усе, що має метод `then`, і викличе його з двома функціями. Не називайте так методів, якщо не хочете саме цього; деякі бібліотеки запитів, як-от Knex, роблять це навмисно.
+
+```js
+const q = (n) => ({ where: (s) => q([...n, s]), build: () => n });
+const base = q([]);
+base.where("a = 1");
+console.log(base.build());
+const tricky = { then: (f) => f("taken for a promise") };
+console.log(await tricky);
+```
+
+```text
+[]
+taken for a promise
+```
+
+## Типові помилки
+
+- **Білдер для трьох полів.**
+- **Методи-сеттери** `setX`, `setY` без жодного наміру: це об'єкт параметрів, записаний довше.
+- **Перевірка розкидана** між кроками й `build()` без правила: одне значення — у кроці, поєднання — у `build()`.
+- **Повторне вживання змінної чернетки.**
+- **Забутий `build()`**: далі поїхав білдер замість результату.
+- **Порядок кроків важить, а ніде про це не сказано.**
+
+## Шпаргалка
+
+- Спершу об'єкт параметрів із замовчуваннями; білдер — коли складання розтягнуте, кроки накопичуються або результатів кілька.
+- Крок говорить наміром і може ставити кілька полів.
+- `build()` перевіряє поєднання, копіює й заморожує.
+- Незмінний білдер можна роздавати; змінний — лише на одну збірку.
+- Рецепт — функція «білдер → білдер».
+- Дерева — функція на кожен рівень.
 
 ## Задачі для закріплення
 
-14 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
-
 ### Рівень 1. Основи
 
-**1.** Реалізуйте `QueryBuilder` із ланцюжком `select/from/where/limit` і методом `build()`.
+**1.** Чим `build()` відрізняється від решти методів?
+
+**2.** Коли об'єкта параметрів досить?
+
+**3.** Який крок кращий: `setHeader("Content-Type", "application/json")` і `setBody(…)` чи `json(…)`? Чому?
+
+### Рівень 2. Розібратися
+
+**4.** Що виведе код?
 
 ```js
-class QB { #s = '*'; #f = ''; #w = []; #l = null; select(...c) { this.#s = c.join(', '); return this; } from(t) { this.#f = t; return this; } where(c) { this.#w.push(c); return this; } limit(n) { this.#l = n; return this; } build() { let q = `SELECT ${this.#s} FROM ${this.#f}`; if (this.#w.length) q += ' WHERE ' + this.#w.join(' AND '); if (this.#l !== null) q += ` LIMIT ${this.#l}`; return q; } }
+class B {
+  #items = [];
+  add(x) { this.#items.push(x); return this; }
+  build() { return this.#items; }
+}
+const b = new B().add(1);
+const first = b.build();
+b.add(2);
+console.log(first);
 ```
 
-**2.** Додайте перевірку: `build()` без `from` кидає помилку.
+**5.** Білдер листа дозволяє викликати `to()` двічі. Друге має замінити чи додати? Як показати це в назві?
 
-```js
-class QB { #f = null; from(t) { this.#f = t; return this; } build() { if (!this.#f) throw new Error('table required'); return 'SELECT * FROM ' + this.#f; } }
-```
+**6.** Чому `new URL()` із `searchParams.append` — теж білдер? Чого в нього немає?
 
-**3.** Напишіть незмінний builder: кожен метод повертає новий екземпляр.
+### Рівень 3. Написати
 
-```js
-class Req { constructor(o = {}) { this.o = Object.freeze(o); } url(u) { return new Req({ ...this.o, url: u }); } header(k, v) { return new Req({ ...this.o, headers: { ...this.o.headers, [k]: v } }); } build() { return this.o; } }
-```
+**7.** Білдер адреси: `host`, `path` із частинами, `query`, з правильним кодуванням.
 
-**4.** Створіть builder об'єкта-конфігурації з `Object.assign` і значеннями за замовчуванням.
+**8.** Незмінний білдер розкладу `every(2).hours().except("Sunday")`, що віддає опис і забороняє беззмістовне.
 
-```js
-const build = (o = {}) => Object.freeze({ port: 80, host: 'localhost', tls: false, ...o })
-```
-
-### Рівень 2. Деталі й поведінка
-
-**5.** Створіть builder з вкладеним «director»: `Director.makeAdmin(builder)`.
-
-```js
-class UB { u = { roles: [] }; name(n) { this.u.name = n; return this; } role(r) { this.u.roles.push(r); return this; } build() { return this.u; } } const Director = { admin: (b) => b.name('root').role('admin').role('user').build() }
-```
-
-**6.** Реалізуйте `HtmlBuilder` для вкладених тегів.
-
-```js
-class H { constructor(t) { this.t = t; this.c = []; } add(x) { this.c.push(x); return this; } toString() { return `<${this.t}>${this.c.join('')}</${this.t}>`; } }
-```
-
-**7.** Додайте `reset()` і повторне використання builder.
-
-```js
-class B { #a = []; add(x) { this.#a.push(x); return this; } build() { const r = [...this.#a]; this.#a = []; return r; } }
-```
-
-**8.** Реалізуйте builder, що валідує тип аргументу в методі.
-
-```js
-class B { #n = 0; count(n) { if (!Number.isInteger(n) || n < 0) throw new RangeError('bad count'); this.#n = n; return this; } build() { return this.#n; } }
-```
-
-### Рівень 3. Нюанси та пастки
-
-**9.** Побудуйте URL через builder: `host`, `path`, `query`.
-
-```js
-class UB { #h = ''; #p = '/'; #q = new URLSearchParams(); host(h) { this.#h = h; return this; } path(p) { this.#p = p; return this; } query(k, v) { this.#q.append(k, v); return this; } build() { const s = this.#q.toString(); return `https://${this.#h}${this.#p}${s ? '?' + s : ''}`; } }
-```
-
-**10.** Побудуйте SQL INSERT через builder із екрануванням лапок.
-
-```js
-class Ins { #t; #v = {}; into(t) { this.#t = t; return this; } set(k, v) { this.#v[k] = v; return this; } build() { const ks = Object.keys(this.#v); const vs = ks.map(k => typeof this.#v[k] === 'string' ? `'${this.#v[k].replace(/'/g, "''")}'` : this.#v[k]); return `INSERT INTO ${this.#t} (${ks.join(', ')}) VALUES (${vs.join(', ')})`; } }
-```
-
-**11.** Яку проблему вирішує Builder?
-
-**12.** Чим Builder відрізняється від Factory?
-
-### Рівень 4. Практика
-
-**13.** Коли Builder зайвий у JavaScript?
-
-**14.** Для чого метод `build()` у builder?
+**9.** Білдер HTML із вкладеністю та екрануванням тексту.
 
 ### Відповіді
 
-1. Виклик `[new QB().select('id', 'name').from('users').where('age > 18').where('active = 1').limit(10).build(), new QB().from('t').build()]` → `['SELECT id, name FROM users WHERE age > 18 AND active = 1 LIMIT 10', 'SELECT * FROM t']`
-2. Виклик `(() => { let e; try { new QB().build(); } catch (x) { e = x.message; } return [new QB().from('a').build(), e]; })()` → `['SELECT * FROM a', 'table required']`
-3. Виклик `(() => { const base = new Req().url('/a'); const a = base.header('X', '1'); const b = base.header('Y', '2'); return [base.build(), a.build(), b.build()]; })()` → `[{ url: '/a' }, { url: '/a', headers: { X: '1' } }, { url: '/a', headers: { Y: '2' } }]`
-4. Виклик `[build(), build({ port: 443, tls: true })]` → `[{ port: 80, host: 'localhost', tls: false }, { port: 443, host: 'localhost', tls: true }]`
-5. Виклик `Director.admin(new UB())` → `{ roles: ['admin', 'user'], name: 'root' }`
-6. Виклик `String(new H('ul').add(new H('li').add('a')).add(new H('li').add('b')))` → `'<ul><li>a</li><li>b</li></ul>'`
-7. Виклик `(() => { const b = new B().add(1).add(2); return [b.build(), b.add(3).build(), b.build()]; })()` → `[[1, 2], [3], []]`
-8. Виклик `(() => { let e; try { new B().count(-1); } catch (x) { e = x.name; } return [new B().count(5).build(), e]; })()` → `[5, 'RangeError']`
-9. Виклик `new UB().host('a.com').path('/s').query('q', 'x y').query('p', 2).build()` → `'https://a.com/s?q=x+y&p=2'`
-10. Виклик `new Ins().into('u').set('name', "O'Neil").set('age', 30).build()` → `'INSERT INTO u (name, age) VALUES ('O''Neil', 30)'`
-11. Покрокове створення складного об'єкта з багатьма необов'язковими параметрами, замість конструктора з довгим списком аргументів і `undefined`
-12. Factory створює об'єкт одним викликом залежно від типу; Builder збирає один складний об'єкт поступово, дозволяючи керувати кроками
-13. Коли достатньо об'єкта-опцій із значеннями за замовчуванням (`{ ...defaults, ...opts }`); builder корисний за валідації між кроками та незмінності
-14. Фіксує результат: перевіряє повноту даних і повертає готовий (часто незмінний) об'єкт
+1. Він кінчає збирання: перевіряє, копіює й повертає **інший** тип — готовий результат.
+
+2. Коли всі значення відомі в одному місці, не накопичуються, а перевірку можна зробити один раз.
+
+3. `json`: один намір замість двох пов'язаних дій. Розійтися тіло й заголовок уже не можуть.
+
+4. `[ 1, 2 ]`: назовні віддано той самий масив. Треба `[...this.#items]`.
+
+5. Для отримувачів природно додавати, для теми — замінювати. Назви підказують: `addRecipient` і `subject`. Мішати обидва змісти під схожими іменами не варто.
+
+6. Він накопичує частини й склеює з правильним кодуванням, а `href` або `toString()` віддає результат. Немає окремої чернетки: об'єкт завжди цілий, бо без адреси його не створити.
+
+7. Один із розв'язків:
+
+   ```js
+   const url = (state = { host: "", path: [], query: [] }) => ({
+     host: (host) => url({ ...state, host }),
+     path: (...parts) => url({ ...state, path: [...state.path, ...parts] }),
+     query: (params) =>
+       url({
+         ...state,
+         query: [...state.query, ...Object.entries(params).filter(([, v]) => v !== undefined)],
+       }),
+     build() {
+       if (!state.host) throw new TypeError("host is required");
+       const search = new URLSearchParams(state.query).toString();
+       return `https://${state.host}/${state.path.map(encodeURIComponent).join("/")}${search ? `?${search}` : ""}`;
+     },
+   });
+   console.log(
+     url().host("example.com").path("files", "a/b.txt").query({ q: "x y", page: undefined }).build(),
+   );
+   ```
+
+   ```text
+   https://example.com/files/a%2Fb.txt?q=x+y
+   ```
+
+   `encodeURIComponent` кодує й скісну риску: `a/b.txt` лишається **однією** частиною шляху.
+
+8. Один із розв'язків:
+
+   ```js
+   const schedule = (s = {}) => ({
+     every(n) {
+       if (!Number.isInteger(n) || n < 1) throw new RangeError(`every(${n}) makes no sense`);
+       return schedule({ ...s, n });
+     },
+     hours: () => schedule({ ...s, unit: "hours" }),
+     days: () => schedule({ ...s, unit: "days" }),
+     except: (...days) => schedule({ ...s, except: [...(s.except ?? []), ...days] }),
+     build() {
+       if (!s.n || !s.unit) throw new TypeError("say how often: every(2).hours()");
+       if (s.unit === "days" && s.n % 7 === 0 && s.except?.length)
+         throw new TypeError("a weekly job with excluded days may never run");
+       return Object.freeze({ ...s });
+     },
+   });
+   console.log(schedule().every(2).hours().except("Sunday").build());
+   for (const bad of [
+     () => schedule().every(0),
+     () => schedule().every(2).build(),
+     () => schedule().every(7).days().except("Monday").build(),
+   ]) {
+     try {
+       bad();
+     } catch (e) {
+       console.log(e.message);
+     }
+   }
+   ```
+
+   ```text
+   { n: 2, unit: 'hours', except: [ 'Sunday' ] }
+   every(0) makes no sense
+   say how often: every(2).hours()
+   a weekly job with excluded days may never run
+   ```
+
+9. Один із розв'язків:
+
+   ```js
+   const escape = (s) =>
+     String(s).replace(
+       /[&<>"]/g,
+       (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+     );
+   const element = (tag, attributes, fill) => {
+     const parts = [];
+     const api = {
+       text: (s) => {
+         parts.push(escape(s));
+         return api;
+       },
+       add: (name, attrs, inner) => {
+         parts.push(element(name, attrs, inner));
+         return api;
+       },
+     };
+     fill?.(api);
+     const attrs = Object.entries(attributes ?? {})
+       .map(([k, v]) => ` ${k}="${escape(v)}"`)
+       .join("");
+     return `<${tag}${attrs}>${parts.join("")}</${tag}>`;
+   };
+   console.log(
+     element("ul", { class: "list" }, (ul) => {
+       for (const name of ["Tea", "<b>Cup</b>"]) ul.add("li", { title: name }, (li) => li.text(name));
+     }),
+   );
+   ```
+
+   ```text
+   <ul class="list"><li title="Tea">Tea</li><li title="&lt;b&gt;Cup&lt;/b&gt;">&lt;b&gt;Cup&lt;/b&gt;</li></ul>
+   ```
+
+   Екранування живе в білдері, тож забути його в одному з місць не можна.

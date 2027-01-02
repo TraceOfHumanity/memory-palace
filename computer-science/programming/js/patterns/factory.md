@@ -1,14 +1,62 @@
-# Factory — патерни «фабрика»: Simple Factory, Factory Method, Abstract Factory
+# Factory — патерн «попроси, а не збирай»
 
-## 1. Що таке Factory і навіщо вона
+Код оформлення замовлення пише `new EmailNotification(address, smtpHost, retries)`. Завтра з'являться SMS, післязавтра — тестове середовище, де листів слати не можна. І кожне місце з `new` доведеться знайти й переписати, хоча йому байдуже, **що** саме створено: потрібен лише метод `send`. Factory забирає рішення «який об'єкт і як його зібрати» в одне місце.
 
-Factory — це сімейство породжуючих патернів, ідея яких одна: відокремити логіку створення об'єкта від коду, що його використовує. Клієнт не пише `new КонкретнийКлас(...)` — він просить фабрику «дай мені об'єкт такого-то виду», а яку саме реалізацію створити і як її налаштувати, вирішує фабрика.
+Пов'язані нотатки: [constructor](constructor.md), [builder](builder.md), [dependency injection](dependency-injection.md), [template method](template-method.md), [flyweight](flyweight.md), [[closures]], [[02-open-closed]], [[Патерни — зміст]].
 
-Навіщо: клієнтський код не залежить від конкретних класів (легко замінити чи додати новий вид); складна ініціалізація живе в одному місці, а не розмазана копіпастою по всьому проєкту; фабрика може повертати різні типи, кешувати, перевикористовувати об'єкти — конструктор через `new` так не вміє (завжди створює новий екземпляр саме свого класу).
+---
 
-Під назвою «Factory» ховаються три різні речі — розберемо кожну.
+## 1. Що таке Factory
 
-## 2. Проблема: код, що залежить від конкретних класів
+Factory — родина патернів створення з однією думкою: відділити **створення** від **використання**. Той, хто користується, просить «дай мені щось, що вміє `send`», а фабрика вирішує, що саме.
+
+Чому `new` — проблема? Бо це єдиний вид виклику, де **не можна підставити інше**. Рядок `service.send()` спрацює з будь-яким об'єктом, що має `send`. Рядок `new EmailService()` назавжди прив'язаний до одного класу. Кожен `new` предметного класу посеред логіки — цвях, яким її прибито до конкретного.
+
+Це не означає, що `new` поганий. `new Map()`, `new Date()`, `new Error()` нікому не заважають: їх не підміняють. Виносять лише створення того, що **буває різним**.
+
+Під одним словом ховаються чотири речі, від простої до складної:
+
+| Назва | Хто вирішує, що створити |
+|---|---|
+| фабрична функція | сама функція; повертає об'єкт без `new` |
+| Simple Factory | функція за параметром |
+| Factory Method | нащадок класу |
+| Abstract Factory | об'єкт-фабрика, переданий ззовні |
+
+## 2. Фабрична функція
+
+Найпростіша фабрика — функція, що повертає об'єкт:
+
+```js
+function createCounter(start = 0) {
+  let count = start;
+
+  return {
+    increment: () => ++count,
+    current: () => count,
+  };
+}
+
+const c1 = createCounter();
+const c2 = createCounter(10);
+c1.increment();
+c1.increment();
+console.log(c1.current(), c2.current());
+console.log(c1.count);
+```
+
+```text
+2 10
+undefined
+```
+
+Змінна `count` живе в замиканні: назовні є лише дві функції, які її бачать. Немає `this`, отже, методи можна передавати окремо (`button.onclick = c1.increment`), і вони не загубляться.
+
+Плата — кожен екземпляр має **свої** копії функцій і немає `instanceof`. Для десятків об'єктів це непомітно. Для сотень тисяч беріть клас.
+
+## 3. Simple Factory: вибір за параметром
+
+Ось код, який сам вибирає клас:
 
 ```js
 class EmailNotification {
@@ -36,9 +84,6 @@ class PushNotification {
   }
 }
 
-// ❌ Клієнт знає про всі класи і сам вибирає, який створити. Кожне
-// нове місце, де потрібне сповіщення, дублює цей if/else; додавання
-// нового каналу означає правку в усіх таких місцях.
 function notifyBad(channel, to, text) {
   let notification;
   if (channel === "email") notification = new EmailNotification(to);
@@ -50,9 +95,11 @@ function notifyBad(channel, to, text) {
 console.log(notifyBad("sms", "+380501112233", "Hello"));
 ```
 
-## 3. Simple Factory — одна функція, що створює об'єкти
+```text
+SMS → +380501112233: Hello
+```
 
-Найпростіший і найчастіший у JS варіант — звичайна функція, що ховає вибір класу. (Строго кажучи, це не «офіційний» патерн із книги GoF, а ідіома, але саме її люди зазвичай мають на увазі.)
+Поки таке місце одне, воно нормальне. Друге, третє — і новий канал правлять усюди. Виносимо вибір:
 
 ```js
 function createNotification(channel, to) {
@@ -70,12 +117,16 @@ function createNotification(channel, to) {
 
 console.log(createNotification("email", "a@b.com").send("Hello"));
 console.log(createNotification("push", "device-42").send("Hello"));
-// тепер вибір класу — в одному місці. Клієнту потрібне лише send()
 ```
 
-## 4. Фабрика без switch: реєстр конструкторів (Open/Closed)
+```text
+Email → a@b.com: Hello
+Push → device-42: Hello
+```
 
-`switch` у фабриці змушує правити саму фабрику при кожному новому виді. Реєстр дозволяє додавати види ззовні, не чіпаючи код фабрики (принцип відкритості/закритості — SOLID, `common/SOLID/`).
+Формально цього патерну немає в класичній книзі, але саме його найчастіше мають на увазі, кажучи «фабрика». Виграш у тому, що решта програми більше не згадує жодного класу.
+
+**Від `switch` до реєстру.** Якщо види додають інші модулі, таблиця краща за розгалуження:
 
 ```js
 const notificationRegistry = new Map([
@@ -90,7 +141,6 @@ function createFromRegistry(channel, ...args) {
   return new NotificationClass(...args);
 }
 
-// новий канал додається без змін у createFromRegistry:
 class TelegramNotification {
   constructor(to) {
     this.to = to;
@@ -103,15 +153,59 @@ notificationRegistry.set("telegram", TelegramNotification);
 console.log(createFromRegistry("telegram", "@alex").send("Hello"));
 ```
 
-## 5. Factory Method — фабричний метод у підкласах
+```text
+Telegram → @alex: Hello
+```
 
-Класичний GoF-патерн: базовий клас описує алгоритм, у якому є крок «створи продукт», але сам не знає, який саме продукт; цей крок (фабричний метод) перевизначають підкласи.
+Тепер новий канал — рядок у таблиці, а функція не змінюється. Це [відкритість до розширення](../common/SOLID/02-open-closed.md) буквально. Дві деталі, які варто додати в справжньому коді: відмова на повторну реєстрацію того самого імені й перелік відомих імен у повідомленні про помилку.
+
+## 4. Реєстр і порядок завантаження
+
+Реєстр, у який модулі записують себе самі, має пастку: модуль, якого **ніхто не імпортував**, не виконався, отже, не зареєструвався. Гірше — збирач із видаленням невживаного коду може викинути такий модуль, бо з нього нічого не беруть.
+
+```js
+const registry = new Map();
+const register = (name, make) => {
+  if (registry.has(name)) throw new Error(`channel "${name}" is registered twice`);
+  registry.set(name, make);
+};
+const create = (name, options) => {
+  const make = registry.get(name);
+  if (!make)
+    throw new Error(
+      `unknown channel "${name}"; known: ${[...registry.keys()].join(", ") || "none"}`,
+    );
+  return make(options);
+};
+try {
+  create("email", {});
+} catch (e) {
+  console.log(e.message);
+}
+const channels = {
+  email: ({ to }) => ({ send: (text) => `email to ${to}: ${text}` }),
+  sms: ({ to }) => ({ send: (text) => `sms to ${to}: ${text}` }),
+};
+for (const [name, make] of Object.entries(channels)) register(name, make);
+console.log(create("sms", { to: "+380" }).send("Hi"));
+```
+
+```text
+unknown channel "email"; known: none
+sms to +380: Hi
+```
+
+Тому надійніше, коли список складають **явно** в одному файлі, як `channels` тут: видно, що є, у якому порядку, і нічого не залежить від побічної дії імпорту.
+
+## 5. Factory Method: вирішує нащадок
+
+Іноді алгоритм сталий, і лише один його крок — «створи те, з чим працюватимеш» — різний. Тоді цей крок роблять методом, який перевизначають:
 
 ```js
 class Dialog {
-  // "шаблонний" метод: алгоритм відомий, кнопку створює підклас
+
   render() {
-    const button = this.createButton(); // ← фабричний метод
+    const button = this.createButton();
     return `Dialog with a button: ${button.render()}`;
   }
   createButton() {
@@ -143,16 +237,39 @@ class WebDialog extends Dialog {
 
 console.log(new WindowsDialog().render());
 console.log(new WebDialog().render());
-// Dialog.render() не залежить від конкретної кнопки — його не треба
-// змінювати, коли з'являється новий вид діалогу (детально
-// прототипне наслідування й extends — common/prototypal-inheritance.md)
 ```
 
-Різниця з Simple Factory: там вибір робить функція за параметром, тут вибір робить підклас через перевизначення методу.
+```text
+Dialog with a button: [Windows button]
+Dialog with a button: <button>Web button</button>
+```
 
-## 6. Abstract Factory — фабрика цілих «сімейств» пов'язаних об'єктів
+Придивіться: `render` — це [template method](template-method.md), а `createButton` — його пропуск. Factory Method — окремий випадок каркаса, де пропуск **створює**.
 
-Коли треба створювати не один об'єкт, а набір узгоджених між собою об'єктів (кнопка + чекбокс + меню однієї теми), і гарантувати, що вони не змішаються з елементами іншої теми.
+У JavaScript його зустрічають там, де клас створює «таких самих, як він»: `array.map` у нащадка `Array` повертає нащадка.
+
+```js
+class Stack extends Array {
+  get top() { return this.at(-1); }
+}
+const s = Stack.of(1, 2, 3).map((x) => x * 10);
+console.log(s instanceof Stack, s.top);
+class Plain extends Stack {
+  static get [Symbol.species]() { return Array; }
+}
+console.log(Plain.of(1).map((x) => x) instanceof Plain);
+```
+
+```text
+true 30
+false
+```
+
+`map` питає в класу, **що** створювати (`constructor[Symbol.species]`), — це фабричний метод, вбудований у мову. У власному коді замість спадкування зазвичай передають функцію: `createDialog({ createButton })`.
+
+## 6. Abstract Factory: узгоджена родина
+
+Якщо створювати треба не одну річ, а кілька, і вони мають **підходити одна до одної**, вибір роблять один раз — на всю родину:
 
 ```js
 class LightButton {
@@ -186,44 +303,32 @@ const darkThemeFactory = {
 };
 
 function renderForm(themeFactory) {
-  // клієнт працює з інтерфейсом фабрики й не знає про Light/Dark
+
   const button = themeFactory.createButton();
   const checkbox = themeFactory.createCheckbox();
   return `${button.render()} + ${checkbox.render()}`;
 }
 
-console.log(renderForm(lightThemeFactory)); // light button + light checkbox
-console.log(renderForm(darkThemeFactory)); // dark button + dark checkbox
-// змінити тему цілого інтерфейсу = передати іншу фабрику
+console.log(renderForm(lightThemeFactory));
+console.log(renderForm(darkThemeFactory));
 ```
 
-## 7. Фабрична функція як заміна класу: приватний стан через замикання
-
-У JS «фабрика» часто — просто функція, що повертає об'єкт. Вона не потребує `new`, не має проблем із втратою `this` (`common/this.md`) і може ховати стан у замиканні (`common/closures.md`):
-
-```js
-function createCounter(start = 0) {
-  let count = start; // приватне: ззовні недоступне
-
-  return {
-    increment: () => ++count,
-    current: () => count,
-  };
-}
-
-const c1 = createCounter();
-const c2 = createCounter(10);
-c1.increment();
-c1.increment();
-console.log(c1.current(), c2.current()); // 2 10 — незалежні екземпляри
-console.log(c1.count); // undefined — стан справді прихований
+```text
+light button + light checkbox
+dark button + dark checkbox
 ```
 
-Компроміс проти `class`: кожен об'єкт має власні копії методів (у `class` вони спільні на прототипі — економія пам'яті, детально `common/prototypal-inheritance.md`, розділ 10), і немає `instanceof`.
+Гарантія тут у тому, що темну кнопку з білим прапорцем неможливо поєднати випадково: вони приходять з однієї фабрики. Якби кожну річ вибирали окремо (`createButton("dark")`, `createCheckbox("light")`), помилитися було б легко.
 
-## 8. Фабрика повертає щось, чого конструктор не може
+Те саме без класів — звичайний об'єкт функцій. Найкорисніший приклад у житті — **сховища**: набір «користувачі, замовлення, платежі» для справжньої бази й такий самий у пам'яті для тестів. Змішати їх не можна: замовлення з бази посилалося б на користувача, якого там немає.
 
-Кешування/перевикористання екземплярів: `new` завжди створює новий об'єкт; фабрика може віддати вже наявний (це перегукується з Singleton і Flyweight — [singleton.md](singleton.md)).
+Ціна: нова річ у родині (додали меню) змусить правити **всі** фабрики. Нова родина — дешево, нова річ — дорого. Це та сама проблема виразу, що й у [visitor](visitor.md).
+
+## 7. Чого не вміє `new`
+
+Фабрика — звичайна функція, тож вона вільна там, де `new` зв'язаний.
+
+**Віддати наявне.** `new` завжди творить нове, фабрика може дати вже готове — це основа [flyweight](flyweight.md) і кешу:
 
 ```js
 const colorCache = new Map();
@@ -233,147 +338,333 @@ function getColor(hex) {
   }
   return colorCache.get(hex);
 }
-console.log(getColor("#ff0000") === getColor("#ff0000")); // true — один об'єкт
+console.log(getColor("#ff0000") === getColor("#ff0000"));
 ```
 
-Асинхронне створення: конструктор не може бути `async` (не може повернути `Promise`), тому для об'єктів, яким потрібна асинхронна ініціалізація (з'єднання, читання файлу), використовують статичну фабрику.
+```text
+true
+```
+
+**Почекати.** Конструктор не буває асинхронним, фабрика — так. Тут чекає окрема пастка: двоє попросили одночасно, і ресурс відкрито двічі. Запам'ятовувати треба **проміс**, а не результат:
 
 ```js
-class Connection {
-  constructor(id) {
-    this.id = id;
-  }
-
-  static async create(id) {
-    await new Promise((resolve) => setTimeout(resolve, 10)); // "підключення"
-    return new Connection(id);
-  }
+let opened = 0;
+const open = async (name) => { opened++; await new Promise((r) => setTimeout(r, 5)); return { name }; };
+const careless = () => {
+  const ready = new Map();
+  return async (name) => { if (!ready.has(name)) ready.set(name, await open(name)); return ready.get(name); };
+};
+const careful = () => {
+  const pending = new Map();
+  return (name) => {
+    if (!pending.has(name)) pending.set(name, open(name).catch((e) => { pending.delete(name); throw e; }));
+    return pending.get(name);
+  };
+};
+for (const make of [careless, careful]) {
+  opened = 0;
+  const get = make();
+  await Promise.all([get("db"), get("db"), get("db")]);
+  console.log(make.name, opened);
 }
 ```
 
-Повернення залежно від вхідних даних: один вхід — різні типи виходу. Клієнт працює з однаковим інтерфейсом.
-
-```js
-function parserFor(filename) {
-  if (filename.endsWith(".json")) return { parse: (t) => JSON.parse(t) };
-  if (filename.endsWith(".csv")) return { parse: (t) => t.split("\n").map((r) => r.split(",")) };
-  throw new Error(`No parser for ${filename}`);
-}
-console.log(parserFor("data.csv").parse("a,b\n1,2"));
-
-(async () => {
-  const conn = await Connection.create("db-1");
-  console.log("Async factory created:", conn.id);
-})();
+```text
+careless 3
+careful 1
 ```
 
-## 9. Поширені помилки та надмірне ускладнення
+`careless` перевірив «чи є?» тричі до того, як перший устиг покласти. `delete` при помилці не менш важливий: без нього одна невдача запам'яталася б назавжди.
 
-- Фабрика заради фабрики: якщо є один клас і одна конфігурація, звичайний `new` простіший і чесніший — не додавай шар без потреби.
-- Фабрика-«комбайн» з десятками параметрів і гілок — сигнал, що пора розбити її на кілька спеціалізованих (або перейти на Builder, коли головна складність — у поетапній збірці одного об'єкта, а не у виборі виду).
-- Змішування вибору й побічних ефектів: фабрика має створювати об'єкти, а не робити запити в мережу чи писати логи.
+**Повернути різне.** За іменем файла — різні розбирачі; за налаштуванням — справжній сервіс або заглушка. Тип у них один лише за угодою.
 
-## 10. Зв'язок з NestJS
+## 8. Кому віддати рішення
 
-У Nest фабричний підхід вбудований у DI: provider з `useFactory` (`node/nest/03-providers-and-dependency-injection.md`, розділ 7.3) — це фабрика, якій контейнер сам передає залежності (`inject: [...]`), і яка може бути асинхронною. Ручний Simple Factory тут потрібен рідше, бо вибір реалізації (`useClass` залежно від середовища) і створення значень контейнер бере на себе.
+Фабрика пересуває питання: тепер уже **їй** хтось каже, що створити. Корисно розрізняти три рівні.
 
-## Підсумок
+1. **На старті.** Читаємо налаштування, створюємо один раз, далі передаємо готове. Фабрика потрібна лише в [точці складання](dependency-injection.md), решта її не бачить.
+2. **На кожну операцію.** Об'єктів багато, і вони залежать від даних: для кожного файла — свій розбирач. Тоді передають **саму фабрику**, і це звичайна залежність.
+3. **Ліниво.** Створити дорого, а потрібне не завжди: передають функцію `() => ресурс`.
 
-- Factory відокремлює створення об'єкта від його використання: клієнт просить «дай об'єкт виду X» і не залежить від конкретних класів та деталей ініціалізації.
-- Simple Factory — функція з вибором класу (`switch` або реєстр конструкторів); реєстр краще, бо нові види додаються без правки фабрики (open/closed).
-- Factory Method — базовий клас має крок «створи продукт», а підкласи перевизначають його; вибір робить підклас, не параметр.
-- Abstract Factory — створює ціле сімейство узгоджених об'єктів (темна/світла тема); зміна сімейства = передача іншої фабрики.
-- У JS фабрика часто просто функція, що повертає об'єкт: без `new`, без проблем із `this`, приватний стан у замиканні (ціна — власні копії методів і немає `instanceof`).
-- Фабрика вміє те, чого не вміє `new`: кешувати/перевикористовувати екземпляри, повертати різні типи, створювати асинхронно (статичний `async create`, бо конструктор не може бути `async`).
-- Не ускладнюй: для одного класу без варіацій достатньо `new`; у Nest роль фабрики виконує provider з `useFactory`.
+Помилка — передавати фабрику там, де досить готового об'єкта: тоді кожен, хто її має, може створити ще один.
+
+## Ключовий приклад: сповістити про замовлення
+
+Канал залежить від того, що вказав покупець. У тестах надсилати не можна.
+
+**Спосіб 1. `new` на місці.**
+
+```js
+class Email {
+  constructor(to) {
+    this.to = to;
+  }
+  send(t) {
+    return `email ${this.to}: ${t}`;
+  }
+}
+class Sms {
+  constructor(to) {
+    this.to = to;
+  }
+  send(t) {
+    return `sms ${this.to}: ${t}`;
+  }
+}
+const confirm = (order) =>
+  (order.phone ? new Sms(order.phone) : new Email(order.email)).send(`order ${order.id}`);
+console.log(confirm({ id: 1, phone: "+380" }));
+```
+
+```text
+sms +380: order 1
+```
+
+Коротко. Але перевірити `confirm`, не надсилаючи SMS, не вдасться, а «якщо є телефон» повторять у скасуванні й доставці.
+
+**Спосіб 2. Фабрика вибирає.**
+
+```js
+const channelFor = (customer) => {
+  if (customer.phone) return { send: (t) => `sms ${customer.phone}: ${t}` };
+  if (customer.email) return { send: (t) => `email ${customer.email}: ${t}` };
+  return { send: () => "nothing to send to" };
+};
+const confirm = (order) => channelFor(order.customer).send(`order ${order.id}`);
+console.log(confirm({ id: 1, customer: { email: "a@example.com" } }), "|", confirm({ id: 2, customer: {} }));
+```
+
+```text
+email a@example.com: order 1 | nothing to send to
+```
+
+Правило одне на всіх, є й випадок «нікуди». Проте `confirm` досі сам кличе цю фабрику.
+
+**Спосіб 3. Фабрику передають.**
+
+```js
+const createConfirm = (channelFor) => (order) => channelFor(order.customer).send(`order ${order.id}`);
+const outbox = [];
+const confirm = createConfirm((customer) => ({ send: (text) => outbox.push(`${customer.email} ← ${text}`) }));
+confirm({ id: 7, customer: { email: "a@example.com" } });
+console.log(outbox);
+```
+
+```text
+[ 'a@example.com ← order 7' ]
+```
+
+**Урок:** перший крок — зібрати вибір в одному місці; другий — дозволити підставити саме це місце. Найчастіше досить першого; другий потрібен там, де створене ходить у світ.
+
+## Кілька способів зрозуміти
+
+- **Замовлення в меню.** Ви кажете назву, а не рецепт.
+- **Функція «опис → об'єкт».** Фабрика перетворює дані (рядок, налаштування) на поведінку.
+- **Стратегія створення.** [Strategy](strategy.md), у якої результат — новий об'єкт.
+- **Межа знань.** З одного боку знають слово `"sms"`, з іншого — клас і його параметри.
+
+## Передбачте
+
+**1.** `const make = { a: A, b: B }; new make[type]()`, а `type` — `"toString"`. Що станеться?
+
+*Міркування:* з прототипу дістанеться функція `toString`, а вона не конструктор: `TypeError: make[type] is not a constructor`. З `"constructor"` гірше: `new Object()` мовчки дасть порожній об'єкт.
+
+**2.** Фабрична функція повертає `{ name, rename(n) { name = n; } }`. Після `o.rename("x")` що в `o.name`?
+
+*Міркування:* старе ім'я: в об'єкт скопійовано **значення** параметра, а `rename` міняє змінну замикання. Потрібен геттер `get name() { return name; }`.
+
+**3.** Фабрика кешує за `JSON.stringify(options)`. Чи та сама річ для `{a:1,b:2}` і `{b:2,a:1}`?
+
+*Міркування:* ні, порядок ключів різний, отже, різні рядки.
+
+```js
+const make = { a: class {} };
+for (const type of ["toString", "constructor"]) {
+  try {
+    console.log(type, new make[type]());
+  } catch (e) {
+    console.log(type, e.message);
+  }
+}
+const person = (name) => ({ name, rename(n) { name = n; } });
+const o = person("old");
+o.rename("x");
+console.log(o.name);
+```
+
+```text
+toString make[type] is not a constructor
+constructor {}
+old
+```
+
+## Типові помилки
+
+- **Фабрика для одного класу** без жодного вибору.
+- **Мовчазне `undefined`** для невідомого виду.
+- **Побічні дії при створенні**: фабрика має зібрати об'єкт, а не сходити в мережу «заразом».
+- **`instanceof` на результаті фабрики**: знання про клас повернулося туди, звідки його забрали.
+- **Запам'ятати результат замість проміса** — подвійне створення.
+- **Комбайн із прапорцями** `create(type, isTest, withCache, …)`: це вже [builder](builder.md) або кілька фабрик.
+
+## Шпаргалка
+
+- Створення того, що буває різним, — в одному місці; решта знає лише угоду.
+- Функція → за параметром → реєстр → крок нащадка → ціла родина. Беріть найменше, що досить.
+- Невідомий вид — помилка з переліком відомих.
+- Фабрика може почекати, віддати наявне, повернути інший тип.
+- Запам'ятовуйте проміс, прибирайте його при невдачі.
+- Готовий об'єкт краще за фабрику, якщо він один.
 
 ## Задачі для закріплення
 
-12 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
-
 ### Рівень 1. Основи
 
-**1.** Реалізуйте Simple Factory: `createShape(type, ...args)`.
+**1.** Чому `new Map()` не потребує фабрики, а `new PaymentClient()` — так?
+
+**2.** Чим Factory Method відрізняється від Abstract Factory?
+
+**3.** Яку ціну платять за фабричну функцію замість класу?
+
+### Рівень 2. Розібратися
+
+**4.** Що виведе код?
 
 ```js
-class Circle { constructor(r) { this.r = r; } area() { return +(Math.PI * this.r ** 2).toFixed(2); } } class Rect { constructor(w, h) { this.w = w; this.h = h; } area() { return this.w * this.h; } } const createShape = (t, ...a) => { const m = { circle: Circle, rect: Rect }; if (!m[t]) throw new Error('unknown ' + t); return new m[t](...a); }
+const create = (kind) => ({ cat: () => "meow", dog: () => "woof" })[kind];
+const pets = ["cat", "dog", "cow"].map(create);
+console.log(pets.map((p) => p?.() ?? "?"), create("cat") === create("cat"));
 ```
 
-**2.** Реєстр фабрик: `register(type, fn)` без зміни коду.
+**5.** Плагін зареєстрував канал, але `create("push")` каже «unknown». Що перевірити?
 
-```js
-const reg = new Map(); const register = (t, f) => reg.set(t, f); const create = (t, ...a) => reg.get(t)(...a)
-```
+**6.** Abstract Factory має десять методів, і дві фабрики реалізують лише по п'ять. Про що це говорить?
 
-**3.** Factory Method: базовий клас із абстрактним `create`.
+### Рівень 3. Написати
 
-```js
-class Dialog { render() { return this.create().draw(); } create() { throw new Error('abstract'); } } class WinBtn { draw() { return 'win'; } } class MacBtn { draw() { return 'mac'; } } class WinDialog extends Dialog { create() { return new WinBtn(); } } class MacDialog extends Dialog { create() { return new MacBtn(); } }
-```
+**7.** Фабрика розбирачів за розширенням файла, з запасним варіантом для тексту й зрозумілою помилкою для двійкових.
 
-### Рівень 2. Деталі й поведінка
+**8.** Пул з'єднань як фабрика: `acquire`/`release`, не більш як `n` одночасно, решта чекає.
 
-**4.** Abstract Factory: сімейства об'єктів (темна/світла тема).
-
-```js
-const dark = { button: () => 'dark-btn', input: () => 'dark-input' }; const light = { button: () => 'light-btn', input: () => 'light-input' }; const ui = (f) => [f.button(), f.input()]
-```
-
-**5.** Фабрика функцій: `makeAdder(n)`.
-
-```js
-const makeAdder = (n) => (x) => x + n
-```
-
-**6.** Фабрика з пулом: повторне використання об'єктів.
-
-```js
-const pool = () => { const free = []; let made = 0; return { get: () => free.pop() ?? { id: ++made }, release: (o) => free.push(o), get made() { return made; } }; }
-```
-
-### Рівень 3. Нюанси та пастки
-
-**7.** Фабрика парсерів за розширенням файлу.
-
-```js
-const parsers = { json: JSON.parse, csv: (s) => s.split(',') }; const parse = (name, s) => parsers[name.split('.').pop()](s)
-```
-
-**8.** Фабрика з валідацією аргументів та замороженим результатом.
-
-```js
-const makeUser = (n, a) => { if (!n) throw new Error('name'); return Object.freeze({ n, a: a ?? 0 }); }
-```
-
-**9.** Статичні фабричні методи класу: `Money.usd`, `Money.eur`.
-
-```js
-class Money { constructor(a, c) { this.a = a; this.c = c; } static usd(a) { return new Money(a, 'USD'); } static eur(a) { return new Money(a, 'EUR'); } toString() { return `${this.a} ${this.c}`; } }
-```
-
-### Рівень 4. Практика
-
-**10.** Фабрика обробників помилок за кодом.
-
-```js
-class NotFound extends Error { constructor() { super('nf'); this.status = 404; } } class Forbidden extends Error { constructor() { super('fb'); this.status = 403; } } const err = (c) => new ({ 404: NotFound, 403: Forbidden }[c] ?? Error)()
-```
-
-**11.** Чим Factory Method відрізняється від Abstract Factory?
-
-**12.** Яку проблему вирішує Factory?
+**9.** Родина сховищ у пам'яті для тестів, де `orders.create` перевіряє, що користувач існує.
 
 ### Відповіді
 
-1. Виклик `(() => { let e; try { createShape('x'); } catch (x) { e = x.message; } return [createShape('circle', 1).area(), createShape('rect', 2, 3).area(), e]; })()` → `[3.14, 6, 'unknown x']`
-2. Виклик `(() => { register('num', x => x * 2); register('str', s => s + '!'); return [create('num', 4), create('str', 'hi')]; })()` → `[8, 'hi!']`
-3. Виклик `[new WinDialog().render(), new MacDialog().render()]` → `['win', 'mac']`
-4. Виклик `[ui(dark), ui(light)]` → `[['dark-btn', 'dark-input'], ['light-btn', 'light-input']]`
-5. Виклик `[makeAdder(5)(10), makeAdder(-1)(1)]` → `[15, 0]`
-6. Виклик `(() => { const p = pool(); const a = p.get(); p.release(a); const b = p.get(); return [a === b, p.made]; })()` → `[true, 1]`
-7. Виклик `[parse('a.json', '[1,2]'), parse('b.csv', 'x,y')]` → `[[1, 2], ['x', 'y']]`
-8. Виклик `(() => { const u = makeUser('A'); u.a = 5; return [u, Object.isFrozen(u)]; })()` → `[{ n: 'A', a: 0 }, true]`
-9. Виклик `[String(Money.usd(5)), String(Money.eur(7))]` → `['5 USD', '7 EUR']`
-10. Виклик `[err(404).status, err(403).message, err(500) instanceof Error]` → `[404, 'fb', true]`
-11. Factory Method — метод, що створює один продукт і перевизначається в підкласах; Abstract Factory — інтерфейс для створення цілих сімейств пов'язаних об'єктів
-12. Ізолює код від конкретних класів: клієнт просить об'єкт за ім'ям або контрактом, а створення зосереджене в одному місці
+1. `Map` ніхто не підмінює: у нього немає зовнішньої дії й варіантів. Платіжний клієнт ходить у мережу, має налаштування й заглушку для тестів.
+
+2. Метод створює **одну** річ, і вибирає її нащадок. Абстрактна фабрика створює **кілька узгоджених** речей, і вибирають її цілком, передаючи об'єкт.
+
+3. Кожен екземпляр несе свої копії функцій; немає `instanceof`; у переліку профілювальника об'єкти безіменні.
+
+4. `[ 'meow', 'woof', '?' ] false`. Для `cow` повернуто `undefined`; а таблиця створюється щоразу наново, тож і функції щоразу нові.
+
+5. Чи виконано модуль плагіна взагалі (чи хтось його імпортує й чи не викинув його збирач), чи не раніше за реєстрацію викликали `create`, чи один і той самий реєстр: дві копії пакета мають два.
+
+6. Родина не одна: є дві незалежні групи. Розділіть інтерфейс.
+
+7. Один із розв'язків:
+
+   ```js
+   const parsers = {
+     json: JSON.parse,
+     csv: (t) => t.trim().split("\n").map((l) => l.split(",")),
+   };
+   const binary = new Set(["png", "zip", "pdf"]);
+   const parserFor = (name) => {
+     const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
+     if (binary.has(ext)) throw new TypeError(`${name}: binary files are not supported`);
+     return Object.hasOwn(parsers, ext) ? parsers[ext] : (t) => t;
+   };
+   console.log(parserFor("a.CSV")("x,y\n1,2"), parserFor("README")("hi"));
+   try {
+     parserFor("photo.png");
+   } catch (e) {
+     console.log(e.message);
+   }
+   ```
+
+   ```text
+   [ [ 'x', 'y' ], [ '1', '2' ] ] hi
+   photo.png: binary files are not supported
+   ```
+
+8. Один із розв'язків:
+
+   ```js
+   const createPool = (create, size) => {
+     const free = [];
+     const waiting = [];
+     let made = 0;
+     return {
+       async acquire() {
+         if (free.length) return free.pop();
+         if (made < size) {
+           made++;
+           try {
+             return await create(made);
+           } catch (e) {
+             made--;
+             throw e;
+           }
+         }
+         return new Promise((resolve) => waiting.push(resolve));
+       },
+       release(item) {
+         const next = waiting.shift();
+         if (next) next(item);
+         else free.push(item);
+       },
+     };
+   };
+   const pool = createPool(async (n) => `conn-${n}`, 2);
+   const log = [];
+   const job = async (name) => {
+     const conn = await pool.acquire();
+     log.push(`${name} got ${conn}`);
+     await new Promise((r) => setTimeout(r, 5));
+     pool.release(conn);
+   };
+   await Promise.all(["a", "b", "c"].map(job));
+   console.log(log);
+   ```
+
+   ```text
+   [ 'a got conn-1', 'b got conn-2', 'c got conn-1' ]
+   ```
+
+   Звільнене з'єднання віддають одразу тому, хто чекає, минаючи `free`: інакше новий запит міг би перехопити його поза чергою. Одне тут лишилося недоробленим: якщо створення впало, а хтось уже чекає, його ніхто не розбудить. У справжньому пулі в гілці `catch` першому з черги пробують створити нове з'єднання.
+
+9. Один із розв'язків:
+
+   ```js
+   const memoryStores = () => {
+     const [users, orders] = [new Map(), new Map()];
+     return {
+       users: { create: (u) => { users.set(u.id, { ...u }); return u.id; }, get: (id) => users.get(id) ?? null },
+       orders: {
+         create(o) {
+           if (!users.has(o.userId)) throw new Error(`no user ${o.userId}`);
+           orders.set(o.id, { ...o });
+           return o.id;
+         },
+         byUser: (userId) => [...orders.values()].filter((o) => o.userId === userId),
+       },
+     };
+   };
+   const { users, orders } = memoryStores();
+   users.create({ id: 1, name: "Ann" });
+   orders.create({ id: 10, userId: 1 });
+   console.log(orders.byUser(1));
+   try {
+     orders.create({ id: 11, userId: 2 });
+   } catch (e) {
+     console.log(e.message);
+   }
+   ```
+
+   ```text
+   [ { id: 10, userId: 1 } ]
+   no user 2
+   ```
+
+   Перевірка можлива саме тому, що обидва сховища створено разом і вони бачать одне одного.

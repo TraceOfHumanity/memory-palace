@@ -1,21 +1,30 @@
-# Constructor — патерн «шаблон для створення об'єктів через new»
+# Constructor — патерн «народитися готовим»
+
+Об'єкт `order` існує, але в ньому немає номера, бо `setNumber` ще не покликали. Чи можна його друкувати? А зберігати? Кожен, хто отримав такий об'єкт, мусить перевіряти, чи він уже «справжній». Конструктор потрібен, щоб такого проміжку **не було**: або об'єкт народився цілим, або не народився зовсім.
+
+Пов'язані нотатки: [factory](factory.md), [builder](builder.md), [singleton](singleton.md), [dependency injection](dependency-injection.md), [[01-objects-and-classes]], [[02-encapsulation]], [[prototypal-inheritance]], [[this]], [[Патерни — зміст]].
+
+---
 
 ## 1. Що таке Constructor
 
-Constructor — найбазовіший спосіб створення об'єктів одного «виду»: функція/клас-шаблон, який викликають з `new`, і він ініціалізує новий об'єкт (`this`) власними даними та отримує спільні методи через прототип.
+Constructor — спосіб створення, за якого один шаблон робить об'єкти одного виду: дає кожному власні дані й спільні для всіх методи. У JavaScript це `class` або функція, викликана з `new`.
 
-Це основа, на якій стоять інші породжуючі патерни: Factory — вирішує, який конструктор викликати ([factory.md](factory.md)); Builder — збирає аргументи для конструктора ([builder.md](builder.md)); Prototype — клонує замість виклику конструктора ([prototype.md](prototype.md)); Singleton — обмежує конструктор одним екземпляром ([singleton.md](singleton.md)); DI — передає залежності в конструктор ([dependency-injection.md](dependency-injection.md)).
+Обов'язок у конструктора один — встановити **інваріант**: твердження, правдиве про об'єкт від першої миті. «Сума не від'ємна», «кінець не раніше за початок», «з'єднання відкрите». Якщо інваріант встановлено при народженні, а кожен метод його береже, то решта програми не мусить нічого перевіряти.
 
-## 2. Constructor-функція (докласовий спосіб)
+На цій основі стоять інші патерни створення: [factory](factory.md) вирішує, **який** конструктор викликати, [builder](builder.md) збирає для нього дані, [prototype](prototype.md) обходиться без нього, [singleton](singleton.md) не дає викликати двічі, [dependency injection](dependency-injection.md) передає йому те, без чого не обійтися.
+
+## 2. Функція-конструктор і прототип
+
+До `class` конструктором була звичайна функція. Вона й досі видна під капотом:
 
 ```js
 function Person(name, age) {
-  // `this` — щойно створений порожній об'єкт (детально — common/this.md)
+
   this.name = name;
   this.age = age;
 }
 
-// методи кладуть у prototype, щоб вони були одні на всіх екземплярів
 Person.prototype.greet = function () {
   return `Hello, I'm ${this.name}`;
 };
@@ -23,86 +32,123 @@ Person.prototype.greet = function () {
 const olya = new Person("Olya", 20);
 const ivan = new Person("Ivan", 25);
 
-console.log(olya.greet()); // Hello, I'm Olya
-console.log(olya.greet === ivan.greet); // true — один метод у пам'яті
-console.log(olya instanceof Person); // true
-console.log(olya.constructor === Person); // true
-console.log(Object.getPrototypeOf(olya) === Person.prototype); // true
-// (прототипний ланцюжок — common/prototypal-inheritance.md)
+console.log(olya.greet());
+console.log(olya.greet === ivan.greet);
+console.log(olya instanceof Person);
+console.log(olya.constructor === Person);
+console.log(Object.getPrototypeOf(olya) === Person.prototype);
 ```
 
-Конвенція: конструктори називають з великої літери — це сигнал «викликай з `new`».
+```text
+Hello, I'm Olya
+true
+true
+true
+true
+```
 
-## 3. Що саме робить `new` (4 кроки)
+Дані (`name`, `age`) лежать у кожному об'єкті, а `greet` — один на всіх, у `Person.prototype`. Коли пишуть `olya.greet()`, рушій шукає `greet` в самому об'єкті, не знаходить і йде за посиланням на прототип. `this` при цьому — `olya`, бо крапка стоїть після неї.
+
+## 3. Що робить `new`
+
+Оператор виконує чотири кроки, і кожен можна повторити вручну:
 
 ```js
-// new Person("Olya", 20) робить приблизно так:
 function myNew(Constructor, ...args) {
-  const obj = Object.create(Constructor.prototype); // 1. новий об'єкт з правильним прототипом
-  const result = Constructor.apply(obj, args); // 2. виклик конструктора з this = obj
-  // 3. якщо конструктор повернув об'єкт — беремо його; інакше obj
+  const obj = Object.create(Constructor.prototype);
+  const result = Constructor.apply(obj, args);
+
   return result !== null && (typeof result === "object" || typeof result === "function")
     ? result
-    : obj; // 4. повертаємо результат
+    : obj;
 }
 
 const manual = myNew(Person, "Maria", 30);
-console.log(manual.greet()); // Hello, I'm Maria
-console.log(manual instanceof Person); // true
+console.log(manual.greet());
+console.log(manual instanceof Person);
 ```
 
-## 4. return у конструкторі
+```text
+Hello, I'm Maria
+true
+```
+
+1. Створити порожній об'єкт, прототип якого — `Constructor.prototype`.
+2. Викликати функцію, давши цей об'єкт як `this`.
+3. Якщо функція повернула **об'єкт** — узяти його.
+4. Інакше взяти створений.
+
+Третій крок дивує найбільше, тому подивімося на нього окремо:
 
 ```js
 function ReturnsObject() {
   this.a = 1;
-  return { b: 2 }; // об'єкт перебиває this
+  return { b: 2 };
 }
 function ReturnsPrimitive() {
   this.a = 1;
-  return 42; // примітив ігнорується
+  return 42;
 }
 
-console.log(new ReturnsObject()); // { b: 2 }
-console.log(new ReturnsPrimitive()); // ReturnsPrimitive { a: 1 }
+console.log(new ReturnsObject());
+console.log(new ReturnsPrimitive());
 ```
 
-Це і використовує Singleton (конструктор повертає наявний екземпляр).
+```text
+{ b: 2 }
+ReturnsPrimitive { a: 1 }
+```
 
-## 5. Пастка: забули new
+Примітив проігноровано, об'єкт — ні. На цьому тримається [singleton](singleton.md) у класичному вигляді. У звичайному коді `return` з конструктора — недобрий сюрприз: `new ReturnsObject() instanceof ReturnsObject` дає `false`.
+
+З класами-нащадками кроки інші: об'єкт створює не `new` похідного, а **найперший предок**, а похідний отримує його від `super()`. Тому до `super()` немає `this`. Саме це дозволяє `class MyArray extends Array` бути справжнім масивом: його творить сам `Array`.
+
+## 4. Забутий `new`
+
+Функцію-конструктор можна покликати без `new`, і мова не заперечить. У строгому режимі `this` буде `undefined`, і присвоєння впаде. У нестрогому `this` — глобальний об'єкт, і поле мовчки стане глобальною змінною.
 
 ```js
-function Careless(name) {
-  this.name = name;
-}
-
-// у sloppy-режимі `this` = globalThis: властивість "витікає" в глобальний
-// простір, а результат undefined:
-const broken = Careless("Olya");
-console.log(broken); // undefined
-console.log(globalThis.name); // Olya — забруднили глобальний об'єкт!
+const sloppy = new Function("name", "this.name = name");
+const result = sloppy("Olya");
+console.log(result, globalThis.name);
 delete globalThis.name;
-
-// захист 1: new.target (undefined, якщо викликали без new)
+function Strict(name) { this.name = name; }
+try {
+  Strict("Olya");
+} catch (e) {
+  console.log(e.name);
+}
 function Safe(name) {
   if (!new.target) return new Safe(name);
   this.name = name;
 }
-console.log(Safe("Olya").name); // Olya — працює і без new
-console.log(new Safe("Ivan").name); // Ivan
+console.log(Safe("Olya").name, new Safe("Ivan").name);
+class User {}
+try {
+  User();
+} catch (e) {
+  console.log(e.message);
+}
 ```
 
-Захист 2: у strict-режимі `this` = `undefined` і буде `TypeError`. Захист 3: `class` — без `new` викликати заборонено (розділ 6).
+```text
+undefined Olya
+TypeError
+Olya Ivan
+Class constructor User cannot be invoked without 'new'
+```
 
-## 6. class — сучасний синтаксис
+Клас знімає питання: без `new` він не викликається. Але вбудовані функції поводяться по-різному: `Date()` без `new` поверне **рядок**, `Number("5")` — число, а `new Number(5)` — об'єкт, який завжди правдивий і не рівний іншому такому самому. Обгортки `new String`, `new Number`, `new Boolean` не використовуйте ніколи.
+
+## 5. `class`: що він додає
 
 ```js
 class User {
-  // поля класу — ініціалізуються перед тілом конструктора
-  role = "user";
-  #password; // приватне поле (детально — common/data-structures/Object/Object.md)
 
-  static count = 0; // статична властивість
+  role = "user";
+  #password;
+
+  static count = 0;
 
   constructor(name, password) {
     this.name = name;
@@ -120,50 +166,46 @@ class User {
 }
 
 const u = new User("Olya", "secret");
-console.log(u.greet()); // Hello, I'm Olya (user)
-console.log(u.checkPassword("secret")); // true
-console.log(u.password); // undefined — приватне поле недоступне зовні
-console.log(User.count); // 1
+console.log(u.greet());
+console.log(u.checkPassword("secret"));
+console.log(u.password);
+console.log(User.count);
 
 try {
-  User("Olya", "x"); // без new
+  User("Olya", "x");
 } catch (err) {
   console.log(err.name + ":", err.message);
-  // TypeError: Class constructor User cannot be invoked without 'new'
+
 }
 
-// class — це "синтаксичний цукор" над конструкторами й прототипами:
-console.log(typeof User); // function
-console.log(Object.hasOwn(u, "greet")); // false — метод на User.prototype, не на екземплярі
-console.log(Object.hasOwn(User.prototype, "greet")); // true
+console.log(typeof User);
+console.log(Object.hasOwn(u, "greet"));
+console.log(Object.hasOwn(User.prototype, "greet"));
 ```
 
-## 7. Методи: в конструкторі vs на прототипі
-
-```js
-class WithOwnMethod {
-  constructor() {
-    this.hello = () => "hello"; // ❌ нова функція на кожен екземпляр
-  }
-  hi() {
-    return "hello"; // ✅ одна функція на прототипі
-  }
-}
-
-const w1 = new WithOwnMethod();
-const w2 = new WithOwnMethod();
-console.log(w1.hello === w2.hello); // false — дублювання в пам'яті
-console.log(w1.hi === w2.hi); // true
+```text
+Hello, I'm Olya (user)
+true
+undefined
+1
+TypeError: Class constructor User cannot be invoked without 'new'
+function
+false
+true
 ```
 
-Виняток: arrow-функція як поле зберігає `this` (колбеки), ціною пам'яті. Детально про `this`-пастки — `common/this.md`.
+`class` часто звуть «цукром над прототипами». Це майже так, але різниця є: тіло завжди в строгому режимі, методи не потрапляють у `for…in`, без `new` не викликати, поля `#private` справді недоступні ззовні (раніше це робили замиканням), а `super` і `extends` для вбудованих класів старим записом не повторити.
 
-## 8. Наслідування: extends і super()
+Порядок подій при `new User(…)`: спершу ініціалізуються **поля** в порядку запису, потім виконується тіло конструктора.
+
+Метод у полі-стрілці (`hello = () => …`) створюється заново для кожного об'єкта. Це плата за прив'язаний `this`: для десяти компонентів — дрібниця, для мільйона точок — зайві десятки мегабайтів.
+
+## 6. Спадкування й пастка порядку
 
 ```js
 class Admin extends User {
   constructor(name, password, level) {
-    // у похідному класі super() обов'язково перед першим використанням this
+
     super(name, password);
     this.level = level;
     this.role = "admin";
@@ -175,14 +217,14 @@ class Admin extends User {
 }
 
 const admin = new Admin("Maria", "pass", 3);
-console.log(admin.greet()); // Hello, I'm Maria (admin), level 3
-console.log(admin instanceof User); // true
-console.log(User.count); // 2 — конструктор батька теж відпрацював
+console.log(admin.greet());
+console.log(admin instanceof User);
+console.log(User.count);
 
 class BrokenAdmin extends User {
   constructor(name) {
     try {
-      this.level = 1; // ❌ this ще не створено — його створює батьківський конструктор
+      this.level = 1;
     } catch (err) {
       console.log(err.name + ":", err.message);
     }
@@ -190,12 +232,42 @@ class BrokenAdmin extends User {
   }
 }
 new BrokenAdmin("Test");
-// ReferenceError: Must call super constructor in derived class before accessing 'this' or returning from derived constructor
 ```
 
-Якщо у похідного класу конструктора немає — JS додає автоматично: `constructor(...args) { super(...args); }`.
+```text
+Hello, I'm Maria (admin), level 3
+true
+2
+ReferenceError: Must call super constructor in derived class before accessing 'this' or returning from derived constructor
+```
 
-## 9. new.target у класах: абстрактний клас
+Конструктор предка виконується **весь** до того, як з'являться поля нащадка. Тому метод, який предок кличе з конструктора, а нащадок перевизначив, побачить об'єкт недоробленим:
+
+```js
+class Base {
+  constructor() {
+    console.log(this.describe());
+  }
+  describe() {
+    return "Base";
+  }
+}
+class Derived extends Base {
+  value = "ready";
+  describe() {
+    return `Derived, value = ${this.value}`;
+  }
+}
+new Derived();
+```
+
+```text
+Derived, value = undefined
+```
+
+Правило: з конструктора не кличуть методів, призначених для перевизначення. Детальніше — [template method](template-method.md).
+
+`new.target` каже, **який** клас створюють, тож предок може відмовитися створюватися сам:
 
 ```js
 class Shape {
@@ -222,227 +294,376 @@ class Circle extends Shape {
 try {
   new Shape();
 } catch (err) {
-  console.log(err.message); // Shape is abstract — create a subclass
+  console.log(err.message);
 }
-console.log(new Circle(2).area()); // 12.57
+console.log(new Circle(2).area());
 ```
 
-## 10. Валідація і значення за замовчуванням
+```text
+Shape is abstract — create a subclass
+12.57
+```
+
+## 7. Конструктор, що береже інваріант
+
+Є три складники: зручні параметри, перевірка до присвоєння й копія чужих даних.
 
 ```js
-class Product {
-  // options-об'єкт з деструктуризацією — читабельніше за позиційні аргументи
-  constructor({ name, price = 0, tags = [] } = {}) {
-    if (!name) throw new Error("name is required");
-    if (price < 0) throw new RangeError("price cannot be negative");
-    this.name = name;
-    this.price = price;
-    this.tags = [...tags]; // копія, щоб не ділити масив із зовнішнім кодом
+class DateRange {
+  #from;
+  #to;
+  constructor({ from, to } = {}) {
+    const [a, b] = [new Date(from), new Date(to)];
+    if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()))
+      throw new TypeError("from and to must be dates");
+    if (a > b) throw new RangeError("from is later than to");
+    this.#from = a;
+    this.#to = b;
+  }
+  get from() {
+    return new Date(this.#from);
+  }
+  get days() {
+    return Math.round((this.#to - this.#from) / 86400000);
   }
 }
-
-console.log(new Product({ name: "Book", price: 100 }));
-// Product { name: 'Book', price: 100, tags: [] }
-try {
-  new Product({ price: 5 });
-} catch (err) {
-  console.log(err.message); // name is required
+const start = new Date("2026-05-01");
+const trip = new DateRange({ from: start, to: "2026-05-08" });
+start.setFullYear(2030);
+trip.from.setFullYear(1999);
+console.log(trip.days);
+for (const bad of [{ from: "2026-05-08", to: "2026-05-01" }, { from: "soon" }]) {
+  try {
+    new DateRange(bad);
+  } catch (e) {
+    console.log(e.name, e.message);
+  }
 }
 ```
 
-Конструктор має створювати валідний об'єкт або кидати помилку — напівготових екземплярів бути не повинно. Для багатьох опцій і складної валідації див. Builder ([builder.md](builder.md)).
+```text
+7
+RangeError from is later than to
+TypeError from and to must be dates
+```
 
-## 11. Обмеження конструкторів
+**Навіщо копіювати?** Дату можна змінити. Якби клас зберіг отриманий об'єкт, той, хто його дав, змінив би проміжок ззовні, повз перевірку. Так само й на виході: `trip.from` віддає копію. Без цих двох копій інваріант — лише побажання.
 
-Конструктор не може бути `async`: він завжди повертає об'єкт, а не `Promise`. Рішення — статичний async-метод-фабрика:
+**Навіщо об'єкт параметрів?** `new DateRange(a, b)` не каже, де що, а три `true` поспіль не прочитає ніхто. Коли параметрів більше двох або вони одного типу — називайте їх. Значення `= {}` наприкінці потрібне, щоб `new DateRange()` дав зрозумілу помилку, а не «Cannot read properties of undefined».
+
+## 8. Чого конструктор не вміє
+
+**Бути асинхронним.** `new` мусить повернути об'єкт, а не проміс. Якщо об'єкт потребує мережі чи файла, роботу роблять **до** створення, у статичному методі:
 
 ```js
 class Connection {
-  constructor(handle) {
-    this.handle = handle; // конструктор приймає вже отримане значення
-  }
-  static async create() {
-    const handle = await Promise.resolve("connection-1"); // асинхронна ініціалізація
+  #handle;
+  constructor(handle) { this.#handle = handle; }
+  static async open(address) {
+    const handle = await Promise.resolve(`handle of ${address}`);
     return new Connection(handle);
   }
+  describe() { return this.#handle; }
 }
-Connection.create().then((c) => console.log(c.handle)); // connection-1
-// (детально — patterns/factory.md, розділ про async-фабрики)
+console.log((await Connection.open("db")).describe());
 ```
 
-Перевантаження за типами немає: один конструктор на клас. Варіанти «створити з рядка / з масиву» — статичні фабричні методи:
+```text
+handle of db
+```
+
+Гірша думка — запустити роботу в конструкторі й зберегти проміс у `this.ready`. Тоді об'єкт народжується неготовим, і кожен метод мусить пам'ятати про `await this.ready`.
+
+**Мати кілька варіантів.** Конструктор один. Різні способи створити — різні **імена**, і це навіть краще за перевантаження: `Point.fromPolar(r, angle)` не сплутати з `new Point(x, y)`, хоча там і там два числа.
 
 ```js
 class Point {
-  constructor(x, y) {
-    this.x = x;
-    this.y = y;
-  }
-  static fromString(s) {
-    const [x, y] = s.split(",").map(Number);
-    return new Point(x, y);
-  }
-  static fromArray([x, y]) {
-    return new Point(x, y);
+  constructor(x, y) { Object.assign(this, { x, y }); }
+  static fromPolar(r, angle) { return new this(r * Math.cos(angle), r * Math.sin(angle)); }
+  static parse(text) {
+    const [x, y] = text.split(",").map(Number);
+    if (![x, y].every(Number.isFinite)) throw new SyntaxError(`bad point "${text}"`);
+    return new this(x, y);
   }
 }
-console.log(Point.fromString("3,4")); // Point { x: 3, y: 4 }
-console.log(Point.fromArray([5, 6])); // Point { x: 5, y: 6 }
+class Pixel extends Point {}
+console.log(Point.fromPolar(5, 0), Pixel.parse("3,4"));
 ```
 
-Важка робота (запити, файли) в конструкторі — погана ідея: складно тестувати і обробляти помилки. Конструктор лише присвоює.
+```text
+Point { x: 5, y: 0 } Pixel { x: 3, y: 4 }
+```
 
-Виклик перевизначуваного методу з конструктора батька — пастка:
+`new this`, а не `new Point`: у статичному методі `this` — клас, через який його покликали, тож `Pixel.parse` дасть саме `Pixel`.
+
+**Відмовитися створювати.** Повернути «не вийшло» він може лише винятком. Якщо невдача звична (розбір введеного), зручніший статичний метод, що повертає результат або причину, — [[03 Option і Result]].
+
+## 9. Коли клас не потрібен
+
+Об'єктний літерал, функція й клас роблять об'єкти однаково добре. Вибір залежить від того, що об'єкт має **обіцяти**.
+
+| Потрібно | Беріть |
+|---|---|
+| передати дані | літерал `{ … }` |
+| кілька функцій зі спільним прихованим станом, небагато екземплярів | [фабричну функцію](factory.md) |
+| багато екземплярів, інваріант, методи | `class` |
+| розширити `Error`, `HTMLElement`, `Map` | `class … extends` |
+
+## Ключовий приклад: гроші, які не можна скласти з іншою валютою
+
+Сума має бути цілою (у копійках), валюта — відомою, а результат додавання — теж грошима.
+
+**Спосіб 1. Літерал і функції.**
 
 ```js
-class Base {
-  constructor() {
-    console.log(this.describe()); // викличеться метод підкласу
-  }
-  describe() {
-    return "Base";
-  }
-}
-class Derived extends Base {
-  value = "ready";
-  describe() {
-    return `Derived, value = ${this.value}`; // поле підкласу ще не ініціалізоване
-  }
-}
-new Derived(); // Derived, value = undefined
+const add = (a, b) => ({ amount: a.amount + b.amount, currency: a.currency });
+console.log(add({ amount: 100, currency: "UAH" }, { amount: 1.5, currency: "USD" }));
 ```
 
-## 12. Reflect.construct та вбудовані конструктори
+```text
+{ amount: 101.5, currency: 'UAH' }
+```
+
+Сто копійок і півтора цента дали 101,5 копійки. Ніщо не заперечило.
+
+**Спосіб 2. Клас із перевіркою.**
 
 ```js
-// Reflect.construct — програмний виклик `new` (з можливістю задати new.target)
-console.log(Reflect.construct(Person, ["Olya", 20]).greet()); // Hello, I'm Olya
-// Використовується в Proxy-пастці construct (common/data-structures/Proxy/Proxy.md).
-
-// вбудовані конструктори працюють за тим самим принципом:
-//   new Map(), new Set(), new Date(), new Error(), new Array(3)
-// але обгортки примітивів new String("a"), new Number(1), new Boolean(false)
-// створюють об'єкти і майже завжди є помилкою (common/type-coercion.md):
-console.log(typeof new String("a")); // object
-console.log(typeof String(1)); // string — без new це просто перетворення
-console.log(new Boolean(false) ? "truthy" : "falsy"); // truthy — об'єкт завжди truthy
+class Money {
+  constructor(amount, currency) {
+    if (!Number.isInteger(amount)) throw new TypeError("amount must be in minor units");
+    Object.assign(this, { amount, currency });
+  }
+  add(other) {
+    if (other.currency !== this.currency) throw new TypeError(`${this.currency} + ${other.currency}`);
+    return new Money(this.amount + other.amount, this.currency);
+  }
+}
+const price = new Money(100, "UAH");
+price.amount = 1.5;
+console.log(price);
 ```
 
-## Підсумок
+```text
+Money { amount: 1.5, currency: 'UAH' }
+```
 
-- Constructor — функція/клас, що викликається з `new` і ініціалізує новий об'єкт (`this`); спільні методи лежать на `prototype`.
-- `new` робить 4 кроки: створити об'єкт із прототипом `Constructor.prototype`, викликати конструктор з `this` = цей об'єкт, взяти повернений об'єкт (примітиви ігноруються), інакше — створений об'єкт.
-- `return` об'єкта з конструктора перебиває `this` (на цьому будується Singleton), примітив ігнорується.
-- Забутий `new` у функції-конструкторі «витікає» у `globalThis`; захист — `new.target`, strict mode або `class` (без `new` кидає `TypeError`).
-- `class` — синтаксичний цукор над конструктор-функціями та прототипами; додає приватні поля (`#`), `static`, `extends`/`super`.
-- У похідному класі `super()` — до використання `this`; без явного конструктора JS додає `constructor(...args) { super(...args) }`.
-- `new.target` дозволяє робити абстрактні класи.
-- Методи на прототипі економлять пам'ять; методи в конструкторі (arrow-поля) дублюються на кожен екземпляр.
-- Конструктор має або створити валідний об'єкт, або кинути помилку; він не може бути `async` і не перевантажується — для цього статичні фабричні методи (`fromString`, `create`).
-- Не викликайте з конструктора перевизначувані методи: поля підкласу ще не ініціалізовані.
-- Не використовуйте `new String`/`Number`/`Boolean` — це об'єкти-обгортки.
+Народився правильним, а далі його зіпсували присвоєнням.
+
+**Спосіб 3. Клас, що береже інваріант усе життя.**
+
+```js
+class Money {
+  static #known = new Set(["UAH", "USD"]);
+  #amount;
+  #currency;
+  constructor(amount, currency) {
+    if (!Number.isSafeInteger(amount)) throw new TypeError("amount must be in minor units");
+    if (!Money.#known.has(currency)) throw new RangeError(`unknown currency ${currency}`);
+    this.#amount = amount;
+    this.#currency = currency;
+  }
+  static parse(text) {
+    const m = /^(\d+)(?:\.(\d{1,2}))? ([A-Z]{3})$/.exec(text);
+    if (!m) throw new SyntaxError(`bad money "${text}"`);
+    return new Money(Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0")), m[3]);
+  }
+  add(other) {
+    if (other.#currency !== this.#currency) throw new TypeError(`${this.#currency} + ${other.#currency}`);
+    return new Money(this.#amount + other.#amount, this.#currency);
+  }
+  toString() { return `${(this.#amount / 100).toFixed(2)} ${this.#currency}`; }
+}
+console.log(String(Money.parse("19.9 UAH").add(Money.parse("0.10 UAH"))));
+try {
+  Money.parse("1 USD").add(Money.parse("1 UAH"));
+} catch (e) {
+  console.log(e.message);
+}
+```
+
+```text
+20.00 UAH
+USD + UAH
+```
+
+**Урок:** конструктор — це **єдині двері**. Перевірка на дверях має сенс, лише коли немає вікон: поля приватні, чужі дані скопійовані, зміни дають новий об'єкт.
+
+## Кілька способів зрозуміти
+
+- **Пологовий будинок.** Назовні виходять лише здорові; решта — повідомленням про помилку.
+- **Форма для лиття.** Дані — метал, клас — форма, об'єкт — виливок.
+- **Функція «дані → об'єкт або виняток».** Відкиньте `new`, і лишиться саме це.
+- **Посилання на прототип плюс ініціалізація.** Механічний погляд: чотири кроки `new`.
+
+## Передбачте
+
+**1.** `class A { x = this.y; y = 1; }` — що в `new A().x`?
+
+*Міркування:* поля ініціалізуються згори вниз; коли рахують `x`, поля `y` ще немає. Буде `undefined`.
+
+**2.** `class B extends A { constructor() {} }` — що станеться при `new B()`?
+
+*Міркування:* `super()` не покликано, об'єкта немає, і при виході з конструктора буде `ReferenceError`. Без власного конструктора клас отримав би правильний сам.
+
+**3.** `class P { tags = []; }` і функція `P` з `P.prototype.tags = []`. У якому випадку два об'єкти ділять масив?
+
+*Міркування:* у другому: масив один, на прототипі. Поле класу створюється наново для кожного.
+
+```js
+class A { x = this.y; y = 1; }
+console.log(new A());
+class B extends A { constructor() {} }
+try {
+  new B();
+} catch (e) {
+  console.log(e.name);
+}
+function P() {}
+P.prototype.tags = [];
+new P().tags.push("shared");
+console.log(new P().tags);
+```
+
+```text
+A { x: undefined, y: 1 }
+ReferenceError
+[ 'shared' ]
+```
+
+## Типові помилки
+
+- **Напівготовий об'єкт** і метод `init()`, про який треба пам'ятати.
+- **Мережа, файли, таймери в конструкторі**: не перехопити, не скасувати, не перевірити.
+- **Зберегти чужий масив** без копії.
+- **Вісім позиційних параметрів.**
+- **Виклик перевизначуваного методу** з конструктора предка.
+- **Клас-мішок** лише з конструктором і полями, де досить літерала.
+
+## Шпаргалка
+
+- `new`: створити з прототипом → викликати → повернений об'єкт перебиває створений.
+- Поля ініціалізуються до тіла конструктора, у нащадка — одразу після `super()`.
+- Конструктор робить цілий об'єкт або кидає виняток.
+- Асинхронне, розбір, інші варіанти — статичні методи з іменами.
+- `new this(…)` у статичних методах, щоб працювало спадкування.
+- `new.target` — абстрактний клас; `#поля` і копії — недоторканний інваріант.
 
 ## Задачі для закріплення
 
-14 задач від простих до складних. Спробуйте відповісти самостійно, потім звіряйтесь із відповідями в кінці розділу. Код виконуйте в консолі браузера чи в Node.js 24.
-
 ### Рівень 1. Основи
 
-**1.** Що робить конструктор-функція при виклику з `new`?
+**1.** Чому метод кладуть на прототип, а не створюють у конструкторі?
+
+**2.** Що поверне `new F()`, якщо `F` закінчується `return [1]`? А `return 1`?
+
+**3.** Чим небезпечний `this.items = items`?
+
+### Рівень 2. Розібратися
+
+**4.** Що виведе код?
 
 ```js
-(() => { function P(n) { this.n = n; } const p = new P('a'); return [p.n, Object.getPrototypeOf(p) === P.prototype, p instanceof P]; })()
+class A { constructor() { this.kind = new.target.name; } }
+class B extends A {}
+console.log(new A().kind, new B().kind, Reflect.construct(A, [], B) instanceof B);
 ```
 
-**2.** Що станеться при виклику конструктора без `new` (strict)?
+**5.** Клас має метод `async init()`. Як зробити, щоб неготового об'єкта не існувало?
 
-```js
-(() => { 'use strict'; function P(n) { this.n = n; } try { P('a'); } catch (e) { return e.name; } })()
-```
+**6.** Чому `new Boolean(false)` у `if` спрацьовує як «так»?
 
-**3.** Додайте захист від виклику без `new` через `new.target`.
+### Рівень 3. Написати
 
-```js
-function P(n) { if (!new.target) return new P(n); this.n = n; }
-```
+**7.** Власний `new` для функцій-конструкторів, що приймає й `Reflect`-подібний третій параметр (прототип чийого класу взяти).
 
-**4.** Реалізуйте конструктор із методом у прототипі і порівняйте з методом у конструкторі.
+**8.** Клас `Email`, який неможливо створити з неправильної адреси; однакові адреси мають порівнюватися методом `equals`.
 
-```js
-function A() { this.own = function () {}; } A.prototype.shared = function () {};
-```
-
-### Рівень 2. Деталі й поведінка
-
-**5.** Побудуйте клас-аналог із `static` фабрикою `from`.
-
-```js
-class User { constructor(n, a) { this.n = n; this.a = a; } static from({ name, age }) { return new User(name, age); } }
-```
-
-**6.** Побудуйте конструктор із приватним станом через замикання.
-
-```js
-function Counter() { let c = 0; this.inc = () => ++c; this.get = () => c; }
-```
-
-**7.** Побудуйте конструктор із параметрами за замовчуванням і деструктуризацією.
-
-```js
-class Cfg { constructor({ host = 'localhost', port = 80 } = {}) { this.host = host; this.port = port; } }
-```
-
-**8.** Покажіть `Object.create` як альтернативу конструктору.
-
-```js
-const proto = { hi() { return 'hi ' + this.n; } }; const mk = (n) => Object.assign(Object.create(proto), { n })
-```
-
-### Рівень 3. Нюанси та пастки
-
-**9.** Реалізуйте конструктор, що повертає той самий об'єкт для однакового ключа (кеш).
-
-```js
-class Sym { static #c = new Map(); constructor(k) { if (Sym.#c.has(k)) return Sym.#c.get(k); this.k = k; Sym.#c.set(k, this); } }
-```
-
-**10.** Що поверне `constructor.name` та властивість `constructor` у прототипі?
-
-```js
-(() => { function Animal() {} const a = new Animal(); return [a.constructor.name, Animal.prototype.constructor === Animal]; })()
-```
-
-**11.** Що станеться, якщо конструктор повертає об'єкт?
-
-```js
-(() => { function P() { this.a = 1; return { b: 2 }; } return new P(); })()
-```
-
-**12.** Як працює `Reflect.construct` із `newTarget`?
-
-```js
-(() => { class A { constructor() { this.t = new.target.name; } } class B {} return [Reflect.construct(A, [], B).t, Reflect.construct(A, []).t]; })()
-```
-
-### Рівень 4. Практика
-
-**13.** Чим конструктор-функція відрізняється від `class`?
-
-**14.** Яку роль виконує `new.target`?
+**9.** Клас `Temperature` зі статичними `celsius`, `fahrenheit`, що зберігає кельвіни й не допускає нижче нуля.
 
 ### Відповіді
 
-1. `['a', true, true]`
-2. `'TypeError'`
-3. Виклик `[P('a').n, new P('b').n, P('c') instanceof P]` → `['a', 'b', true]`
-4. Виклик `(() => { const a = new A(), b = new A(); return [a.own === b.own, a.shared === b.shared]; })()` → `[false, true]`
-5. Виклик `User.from({ name: 'A', age: 3 })` → `{ n: 'A', a: 3 }`
-6. Виклик `(() => { const x = new Counter(); x.inc(); x.inc(); return [x.get(), x.c]; })()` → `[2, undefined]`
-7. Виклик `[new Cfg(), new Cfg({ port: 8080 }), new Cfg({ host: 'x', port: 1 })]` → `[{ host: 'localhost', port: 80 }, { host: 'localhost', port: 8080 }, { host: 'x', port: 1 }]`
-8. Виклик `[mk('a').hi(), Object.getPrototypeOf(mk('b')) === proto]` → `['hi a', true]`
-9. Виклик `[new Sym('a') === new Sym('a'), new Sym('a') === new Sym('b')]` → `[true, false]`
-10. `['Animal', true]`
-11. `{ b: 2 }`
-12. `['B', 'A']`
-13. Клас не можна викликати без `new`, методи не enumerable, тіло — у strict mode, є `extends`/`super` та приватні поля; функція-конструктор гнучкіша, але схильна до помилок
-14. Показує, чи функцію викликали через `new` і з яким конструктором; використовують для захисту й абстрактних класів
+1. На прототипі він один на всі екземпляри; у конструкторі — нова функція щоразу. Виняток — коли потрібен прив'язаний `this`.
+
+2. Масив `[1]`: повернений об'єкт перебиває. Для `1` — звичайний екземпляр `F`.
+
+3. Той, хто передав масив, може змінити його потім, повз перевірки класу. Копіюйте: `[...items]`.
+
+4. `A B true`. Третій параметр `Reflect.construct` задає `new.target`, а з нього береться прототип.
+
+5. Зробити конструктор таким, що приймає вже готове, а асинхронне перенести в `static async create()`. Конструктор за потреби захищають приватним жетоном.
+
+6. Це об'єкт, а всі об'єкти правдиві. Вміст при перетворенні на `boolean` не дивляться.
+
+7. Один із розв'язків:
+
+   ```js
+   const create = (Constructor, args, target = Constructor) => {
+     const obj = Object.create(target.prototype);
+     const result = Constructor.apply(obj, args);
+     return Object(result) === result ? result : obj;
+   };
+   function Animal(name) { this.name = name; }
+   class Dog { bark() { return `${this.name}: woof`; } }
+   console.log(create(Animal, ["Rex"]) instanceof Animal, create(Animal, ["Rex"], Dog).bark());
+   ```
+
+   ```text
+   true Rex: woof
+   ```
+
+   `Object(x) === x` правдиве лише для об'єктів і функцій.
+
+8. Один із розв'язків:
+
+   ```js
+   class Email {
+     #value;
+     constructor(text) {
+       const value = String(text).trim().toLowerCase();
+       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new TypeError(`bad email "${text}"`);
+       this.#value = value;
+     }
+     equals(other) { return #value in other && other.#value === this.#value; }
+     toString() { return this.#value; }
+   }
+   const a = new Email(" Ann@Example.com ");
+   console.log(String(a), a.equals(new Email("ann@example.com")), a.equals({}));
+   ```
+
+   ```text
+   ann@example.com true false
+   ```
+
+   `#value in other` перевіряє, чи це справді `Email`, не кидаючи винятку.
+
+9. Один із розв'язків:
+
+   ```js
+   class Temperature {
+     #kelvin;
+     constructor(kelvin) {
+       if (!(kelvin >= 0)) throw new RangeError("below absolute zero");
+       this.#kelvin = kelvin;
+     }
+     static celsius(c) { return new this(c + 273.15); }
+     static fahrenheit(f) { return this.celsius(((f - 32) * 5) / 9); }
+     get celsius() { return Math.round((this.#kelvin - 273.15) * 100) / 100; }
+   }
+   console.log(Temperature.fahrenheit(212).celsius);
+   for (const c of [-300, NaN]) {
+     try {
+       Temperature.celsius(c);
+     } catch (e) {
+       console.log(e.message);
+     }
+   }
+   ```
+
+   ```text
+   100
+   below absolute zero
+   below absolute zero
+   ```
+
+   Умова `!(kelvin >= 0)` ловить і `NaN`; `kelvin < 0` його пропустила б.
