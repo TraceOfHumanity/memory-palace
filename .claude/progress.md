@@ -27,8 +27,8 @@
 Програма користувача на рік — `mathematics/Програма року — зміст.md` (394 пункти, у кожного є нотатка). Список, який він надіслав, обривався на «Математична логіка та доведення → Основи логіки»: решту цього розділу доповнити, коли надішле.
 
 0. Готово 2027-01-02: 8 нових нотаток (`arithmetic/01`, `algebra/18`, `functions/18`, `calculus/14` і `19`, `differential-equations/02`, `geometry-topology/04` і `08`), `arithmetic/02` поглиблено, в `arithmetic/03–09` додано «Урок» і «Передбачте», доповнено `calculus/02`, `05`, `12`, `abstract-algebra/01`, `geometry/20`.
-1. `calculus` — 01, 14, 19 готово (01 — зразок); далі 02–13, 15–18.
-2. `linear-algebra`, `statistics`, `discrete`.
+1. `calculus` — 01–19 готово (2027-01-02; 01 — зразок). Коротші за 3000 слів разом із задачами: 04, 07, 08, 09, 11, 13 — за нагоди додати розв'язаних прикладів.
+2. `linear-algebra` — 01–13 готово (2027-01-02); 10 близько 2900 слів разом із задачами. `statistics` — 01–20 готово (2027-01-02); 09, 14–16 і 20 близько 2900 слів разом із задачами. **Наступне:** `discrete`.
 3. `differential-equations`, `complex-analysis`, `real-analysis`, `abstract-algebra`, `number-theory`, `optimization`, `geometry-topology`, `logic`.
 4. Шкільні розділи: `fractions`, `arithmetic`, `percent`, `powers-roots`, `functions`, `geometry`; потім `algebra` і `foundations`. Пояснення там добрі, бракує переважно «Урок» і «Передбачте».
 
